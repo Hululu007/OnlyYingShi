@@ -1,7 +1,7 @@
 # Only影视 CI 供稿（Mac + iOS，后置）
 # 同步方式：经网页复制到 .github/workflows/flutter-macos-ios.yml。
 # iOS 为未签名 IPA（自签安装）；内嵌 Node 未集成未真机验证，见
-# docs/IOS_NODE.md。Mac 随包 node 子进程打包在下一批补齐。
+# docs/IOS_NODE.md。Mac 随包官方 node 子进程（arm64，pin+哈希校验）。
 name: Flutter Build (macOS + iOS)
 on:
   workflow_dispatch:
@@ -19,6 +19,16 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter build macos --release
+      # Official Node single binary inside the .app
+      # (Contents/MacOS/node/node); Dart resolves <exeDir>/node/node.
+      # NOTE: unsigned/unnotarized build; if notarizing later, the node
+      # binary needs same-team signing + hardened-runtime JIT entitlement.
+      - name: Bundle desktop Node
+        run: |
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
+          echo "app: $APP"
+          bash tool/bundle_desktop_node.sh macos arm64 "$APP/Contents/MacOS"
+          du -sh "$APP"
       - uses: actions/upload-artifact@v4
         with:
           name: OnlyYingShi-Mac

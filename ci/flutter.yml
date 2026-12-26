@@ -30,20 +30,25 @@ jobs:
           else
             echo "::warning::No signing secrets configured; release APK will use DEBUG signing and is not an official build."
           fi
+      # Pinned digidem libnode (24.24.0-0, SHA-256 verified in script);
+      # ~76MB zip is downloaded in CI, never committed to the repo.
+      - name: Fetch Android libnode
+        run: bash tool/fetch_android_node.sh
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       # Split per ABI: arm64 phones/new TVs, armeabi-v7a old TV boxes,
-      # x86_64 emulators. Volume note: stored (extractNativeLibs=false,
-      # ~86-90MB download, no double install space) vs compressed
-      # (~33-35MB download, ~86MB extracted on install) - decide per
-      # channel before first release; default Flutter packaging for now.
+      # x86_64 emulators. Packaging is compressed + extractNativeLibs
+      # (useLegacyPackaging) for smaller downloads; see
+      # docs/ANDROID_NODE.md for measured libnode sizes.
       - name: Build APKs (split per ABI)
         env:
           ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_KEYSTORE_PASSWORD }}
           ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
           ONLY_KEY_PASSWORD: ${{ secrets.ONLY_KEY_PASSWORD }}
         run: flutter build apk --release --split-per-abi
+      - name: APK sizes per ABI
+        run: ls -lh build/app/outputs/flutter-apk/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: OnlyYingShi-Android
@@ -62,8 +67,14 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter build windows --release
-      # TODO(next batch): bundle official node.exe into
-      # build/windows/x64/runner/Release/node/ before zipping.
+      # Official Node single binary next to the exe (node/node.exe);
+      # Dart resolves it before PATH fallback. Pinned + hash-verified.
+      - name: Bundle desktop Node
+        shell: bash
+        run: bash tool/bundle_desktop_node.sh windows x64 build/windows/x64/runner/Release
+      - name: Windows bundle size
+        shell: bash
+        run: du -sh build/windows/x64/runner/Release && ls -lh build/windows/x64/runner/Release/node/
       - uses: actions/upload-artifact@v4
         with:
           name: OnlyYingShi-Windows

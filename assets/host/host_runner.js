@@ -2,6 +2,7 @@
 // prints PORT=<n> for the Dart side. This is the Mac/Windows design;
 // Android/iOS use nodejs-mobile with an equivalent native shim.
 const http = require('http');
+const fs = require('fs');
 const path = require('path');
 
 let server = null;
@@ -23,6 +24,11 @@ async function main() {
     await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
   }
   process.stdout.write('PORT=' + srv.address().port + '\n');
+  // Android :node process has no stdout pipe back to Dart; it polls
+  // this file instead (ONLY_PORT_FILE set by the JNI bridge).
+  if (process.env.ONLY_PORT_FILE) {
+    fs.writeFileSync(process.env.ONLY_PORT_FILE, String(srv.address().port));
+  }
   const shutdown = async () => {
     try { if (mod.stop) await mod.stop(); } catch {}
     process.exit(0);

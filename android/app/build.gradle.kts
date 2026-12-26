@@ -27,6 +27,29 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // libnode (digidem nodejs-mobile) ships these three ABIs;
+        // split-per-abi APKs keep each download single-ABI.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        externalNativeBuild {
+            cmake { cppFlags += "-std=c++17" }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Compressed .so in APK, extracted on install: much smaller
+            // download (libnode is ~85MB unstripped per ABI) at the cost
+            // of install-time extraction space. Stored/no-extract would
+            // roughly triple the download; see docs/ANDROID_NODE.md.
+            useLegacyPackaging = true
+        }
     }
 
     // Release signing: keystore + passwords come from CI Secrets only

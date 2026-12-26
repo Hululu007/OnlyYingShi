@@ -16,3 +16,8 @@ key.properties
 # User-imported source bundles / credentials
 *.md5
 sources/
+
+# Embedded Node binaries: fetched pinned+hash-verified by
+# tool/fetch_android_node.sh / tool/bundle_desktop_node.sh, never committed
+.node-cache/
+android/app/src/main/jniLibs/*/libnode.so
