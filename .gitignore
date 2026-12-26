@@ -1,0 +1,18 @@
+# Flutter/Dart
+.dart_tool/
+build/
+.packages
+pubspec.lock.orig
+*.iml
+.idea/
+# Platform ephemeral / generated
+android/local.properties
+ios/Flutter/ephemeral/
+macos/Flutter/ephemeral/
+# Signing material must never be committed
+*.keystore
+*.jks
+key.properties
+# User-imported source bundles / credentials
+*.md5
+sources/

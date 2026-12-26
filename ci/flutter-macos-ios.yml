@@ -1,0 +1,47 @@
+# Only影视 CI 供稿（Mac + iOS，后置）
+# 同步方式：经网页复制到 .github/workflows/flutter-macos-ios.yml。
+# iOS 为未签名 IPA（自签安装）；内嵌 Node 未集成未真机验证，见
+# docs/IOS_NODE.md。Mac 随包 node 子进程打包在下一批补齐。
+name: Flutter Build (macOS + iOS)
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Decode binary assets
+        run: bash tool/decode_binary_assets.sh
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter build macos --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-Mac
+          path: build/macos/Build/Products/Release/
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Decode binary assets
+        run: bash tool/decode_binary_assets.sh
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r OnlyYingShi-iOS-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-iOS-Unsigned
+          path: OnlyYingShi-iOS-unsigned.ipa
