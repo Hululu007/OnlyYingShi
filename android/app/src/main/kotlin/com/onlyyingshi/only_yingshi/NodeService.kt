@@ -10,6 +10,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Process
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
@@ -21,12 +22,17 @@ import kotlin.concurrent.thread
  * one. Business traffic goes over loopback HTTP; IPC here is only
  * start/stop + port/error reporting.
  *
- * Start flow: MainActivity sends MSG_START with bundle/data/runner paths
- * and a replyTo Messenger. We launch libnode on a thread running
- * host_runner.js (same contract as desktop); it writes the loopback
- * port to ONLY_PORT_FILE, which we poll and report as MSG_PORT.
- * If Node exits before writing a port, we report MSG_ERROR with the
- * exit code instead of hanging or faking success.
+ * Start is idempotent: a repeat MSG_START for the same bundle while
+ * starting joins the waiter list; once running it immediately replies
+ * the same port. (Previously any second start - e.g. user tapping
+ * retry after a failure, or auto-start racing a manual start - hit
+ * "node already started in this process" forever, because `started`
+ * was set before validation and never reset while this process lived.)
+ *
+ * Failure is terminal for this process: after reporting the error we
+ * kill ourselves so every flag dies with the process and the next
+ * bind is a genuinely fresh start. Same when Node exits after having
+ * reported a port (crash recovery).
  */
 class NodeService : Service() {
     companion object {
@@ -37,19 +43,20 @@ class NodeService : Service() {
         private const val PORT_TIMEOUT_MS = 90_000L
     }
 
+    private data class Waiter(val replyTo: Messenger?, val requestId: Int)
+
     @Volatile private var started = false
+    @Volatile private var runningPort: Int? = null
+    @Volatile private var runningBundle: String? = null
     @Volatile private var nodeExitCode: Int? = null
+    private val waiters = mutableListOf<Waiter>()
+    private val failureHandled = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val handler = Handler(Looper.getMainLooper()) { msg: Message ->
         when (msg.what) {
             MSG_START -> {
-                val replyTo = msg.replyTo
-                if (started) {
-                    replyError(replyTo, "node already started in this process")
-                } else {
-                    started = true
-                    startNode(msg.data, replyTo)
-                }
+                handleStart(msg)
                 true
             }
             MSG_STOP -> {
@@ -62,6 +69,40 @@ class NodeService : Service() {
         }
     }
 
+    private fun handleStart(msg: Message) {
+        val bundlePath = msg.data.getString("bundlePath").orEmpty()
+        val dataDir = msg.data.getString("dataDir").orEmpty()
+        val runnerPath = msg.data.getString("runnerPath").orEmpty()
+        val waiter = Waiter(msg.replyTo, msg.data.getInt("requestId"))
+        // Validate BEFORE marking started: a bad request must not
+        // poison this process for every later retry.
+        if (bundlePath.isEmpty() || dataDir.isEmpty() || runnerPath.isEmpty()) {
+            replyError(waiter, "bundlePath/dataDir/runnerPath required")
+            return
+        }
+        val port = runningPort
+        if (port != null) {
+            if (runningBundle == bundlePath) {
+                reply(waiter, MSG_PORT) { putInt("port", port) }
+            } else {
+                replyError(waiter, "node is running a different bundle; stop it first")
+            }
+            return
+        }
+        if (started) {
+            if (runningBundle == bundlePath) {
+                synchronized(waiters) { waiters.add(waiter) }
+            } else {
+                replyError(waiter, "node is starting a different bundle; stop it first")
+            }
+            return
+        }
+        started = true
+        runningBundle = bundlePath
+        synchronized(waiters) { waiters.add(waiter) }
+        startNode(bundlePath, dataDir, runnerPath)
+    }
+
     private val messenger = Messenger(handler)
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
@@ -69,14 +110,7 @@ class NodeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
         START_NOT_STICKY
 
-    private fun startNode(data: Bundle, replyTo: Messenger?) {
-        val bundlePath = data.getString("bundlePath").orEmpty()
-        val dataDir = data.getString("dataDir").orEmpty()
-        val runnerPath = data.getString("runnerPath").orEmpty()
-        if (bundlePath.isEmpty() || dataDir.isEmpty() || runnerPath.isEmpty()) {
-            replyError(replyTo, "bundlePath/dataDir/runnerPath required")
-            return
-        }
+    private fun startNode(bundlePath: String, dataDir: String, runnerPath: String) {
         val dataFile = File(dataDir).apply { mkdirs() }
         val tmpDir = File(cacheDir, "node-tmp").apply { mkdirs() }
         val portFile = File(dataFile, ".only-port")
@@ -90,11 +124,17 @@ class NodeService : Service() {
                 )
             } catch (t: Throwable) {
                 // UnsatisfiedLinkError etc.: libnode missing/broken.
-                nodeExitCode = -1
-                replyError(replyTo, "libnode failed to start: ${t.message}")
-                return@thread
+                // Port thread observes nodeExitCode and reports once.
+                -1
             }
             nodeExitCode = code
+            if (runningPort != null) {
+                // Node exited after serving: die so the main process
+                // sees the disconnect and can bind a fresh :node.
+                mainHandler.postDelayed(
+                    { Process.killProcess(Process.myPid()) }, 300
+                )
+            }
         }
 
         thread(name = "only-node-port", isDaemon = true) {
@@ -103,30 +143,50 @@ class NodeService : Service() {
                 val port = portFile.takeIf { it.exists() }
                     ?.readText()?.trim()?.toIntOrNull()
                 if (port != null && port > 0) {
-                    reply(replyTo, MSG_PORT) { putInt("port", port) }
+                    runningPort = port
+                    val pending = synchronized(waiters) {
+                        val copy = waiters.toList(); waiters.clear(); copy
+                    }
+                    pending.forEach { w ->
+                        reply(w, MSG_PORT) { putInt("port", port) }
+                    }
                     return@thread
                 }
                 nodeExitCode?.let { code ->
-                    replyError(replyTo, "node exited ($code) before reporting a port")
+                    failAll("node exited ($code) before reporting a port")
                     return@thread
                 }
                 Thread.sleep(100)
             }
-            replyError(replyTo, "node did not report a port within ${PORT_TIMEOUT_MS / 1000}s")
+            failAll("node did not report a port within ${PORT_TIMEOUT_MS / 1000}s")
         }
     }
 
-    private fun reply(to: Messenger?, what: Int, fill: Bundle.() -> Unit) {
-        if (to == null) return
+    /** Report failure to every waiter, then die so retry starts fresh. */
+    private fun failAll(message: String) {
+        if (!failureHandled.compareAndSet(false, true)) return
+        val pending = synchronized(waiters) {
+            val copy = waiters.toList(); waiters.clear(); copy
+        }
+        pending.forEach { replyError(it, message) }
+        // Give the IPC replies a moment to land before dying.
+        mainHandler.postDelayed({ Process.killProcess(Process.myPid()) }, 300)
+    }
+
+    private fun reply(to: Waiter, what: Int, fill: Bundle.() -> Unit) {
+        val target = to.replyTo ?: return
         val msg = Message.obtain(null, what)
-        msg.data = Bundle().apply(fill)
+        msg.data = Bundle().apply {
+            fill()
+            putInt("requestId", to.requestId)
+        }
         try {
-            to.send(msg)
+            target.send(msg)
         } catch (_: Exception) {
             // Main process gone; nothing useful to do.
         }
     }
 
-    private fun replyError(to: Messenger?, message: String) =
+    private fun replyError(to: Waiter, message: String) =
         reply(to, MSG_ERROR) { putString("error", message) }
 }

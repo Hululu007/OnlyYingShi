@@ -3,6 +3,10 @@
 状态：第一批只有 MethodChannel 占位，`startNode` 明确返回
 NODE_NOT_INTEGRATED。未集成、未真机验证，不要宣称 iOS 可用。
 
+CI 现状：`ci/flutter-macos-ios.yml` 的 iOS job 可出未签名 IPA
+（`OnlyYingShi-iOS-unsigned-no-node.ipa`，Payload 方式），仅界面可验；
+供稿尚未网页同步、尚未云构建真跑，见 `docs/MACOS_IOS_CI.md`。
+
 ## 硬限制（阶段0实查）
 - digidem NodeMobile.xcframework：V8 jitless（无 JIT，WASM 靠 polyfill）、
   进程内运行、无子进程、Node 不可重启、源崩溃 = App 闪退、

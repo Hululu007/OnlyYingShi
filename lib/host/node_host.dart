@@ -56,13 +56,37 @@ class DesktopNodeHost implements NodeHost {
     _states.add(s);
   }
 
+  Future<int>? _starting;
+
+  bool _sameTarget(String bundlePath, String dataDir) =>
+      _bundlePath == bundlePath && _dataDir == dataDir;
+
   @override
   Future<int> start({required String bundlePath, required String dataDir}) async {
+    // Idempotent: already running the same bundle -> reuse the port;
+    // concurrent starts for the same bundle merge into one spawn.
+    if (_state == NodeHostState.running &&
+        _port != null &&
+        _sameTarget(bundlePath, dataDir)) {
+      return _port!;
+    }
+    final inFlight = _starting;
+    if (inFlight != null && _sameTarget(bundlePath, dataDir)) return inFlight;
+    if (_state == NodeHostState.restarting && _sameTarget(bundlePath, dataDir)) {
+      return _portReady!.future;
+    }
+    if (_proc != null || inFlight != null) await stop();
     _bundlePath = bundlePath;
     _dataDir = dataDir;
     _stopping = false;
     _restarts = 0;
-    return _spawn();
+    final future = _spawn();
+    _starting = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_starting, future)) _starting = null;
+    }
   }
 
   Future<int> _spawn() async {
@@ -88,6 +112,7 @@ class DesktopNodeHost implements NodeHost {
     proc.stderr.transform(utf8.decoder).listen((e) { lastStderr += e; });
     unawaited(proc.exitCode.then((code) async {
       if (_stopping || gen != _generation) return; // stale process from before a restart
+      _port = null;
       _set(NodeHostState.crashed);
       if (!(_portReady?.isCompleted ?? true)) {
         _portReady!.completeError(StateError('node host exited ($code) before PORT: $lastStderr'));
@@ -111,6 +136,7 @@ class DesktopNodeHost implements NodeHost {
   @override
   Future<void> stop() async {
     _stopping = true;
+    _starting = null;
     _generation++; // invalidate pending exit handlers
     final proc = _proc;
     _proc = null;
@@ -140,6 +166,10 @@ class MethodChannelNodeHost implements NodeHost {
   final MethodChannel _channel;
   NodeHostState _state = NodeHostState.stopped;
   int? _port;
+  String? _bundlePath;
+  String? _dataDir;
+  Future<int>? _starting;
+  Future<void>? _stopping;
   final _states = StreamController<NodeHostState>.broadcast();
 
   @override
@@ -154,8 +184,36 @@ class MethodChannelNodeHost implements NodeHost {
     _states.add(s);
   }
 
+  bool _sameTarget(String bundlePath, String dataDir) =>
+      _bundlePath == bundlePath && _dataDir == dataDir;
+
   @override
   Future<int> start({required String bundlePath, required String dataDir}) async {
+    // Idempotent start (root-cause fix for "node already started"):
+    // running the same bundle -> reuse port; concurrent same-bundle
+    // starts merge into the in-flight future; a different bundle first
+    // stops the old :node process and waits for it to die.
+    if (_state == NodeHostState.running &&
+        _port != null &&
+        _sameTarget(bundlePath, dataDir)) {
+      return _port!;
+    }
+    final inFlight = _starting;
+    if (inFlight != null && _sameTarget(bundlePath, dataDir)) return inFlight;
+    if (_stopping != null) await _stopping;
+    if (_state == NodeHostState.running || _starting != null) await stop();
+    _bundlePath = bundlePath;
+    _dataDir = dataDir;
+    final future = _doStart(bundlePath, dataDir);
+    _starting = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_starting, future)) _starting = null;
+    }
+  }
+
+  Future<int> _doStart(String bundlePath, String dataDir) async {
     _set(NodeHostState.starting);
     try {
       final port = await _channel.invokeMethod<int>('startNode', {
@@ -169,19 +227,43 @@ class MethodChannelNodeHost implements NodeHost {
       _set(NodeHostState.running);
       return port;
     } catch (e) {
+      // Failure cleanup: kill the :node process so its "started" flag
+      // dies with it and a retry binds a fresh process instead of
+      // hitting "node already started in this process".
+      _port = null;
       _set(NodeHostState.crashed);
+      try {
+        await _channel.invokeMethod<void>('stopNode');
+      } catch (_) {}
+      _bundlePath = null;
+      _dataDir = null;
+      _set(NodeHostState.stopped);
       rethrow;
     }
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() {
+    // Concurrent stops merge; native stopNode now completes only after
+    // the :node process death is confirmed (or its safety timeout).
+    return _stopping ??= _doStop().whenComplete(() => _stopping = null);
+  }
+
+  Future<void> _doStop() async {
+    final inFlight = _starting;
+    if (inFlight != null) {
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
     try {
       await _channel.invokeMethod<void>('stopNode');
     } catch (_) {
       // iOS cannot stop/restart in-process Node; surface via state only.
     }
     _port = null;
+    _bundlePath = null;
+    _dataDir = null;
     _set(NodeHostState.stopped);
   }
 }

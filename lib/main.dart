@@ -18,7 +18,7 @@ import 'host/source_manager.dart';
 import 'models.dart';
 import 'player/player_page.dart';
 
-const kVersion = '1.0.1';
+const kVersion = '1.0.2';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
 
@@ -39,6 +39,8 @@ class OnlyApp extends StatelessWidget {
           scaffoldBackgroundColor: kObsidian,
           colorScheme: const ColorScheme.dark(
               primary: kAccent, surface: Color(0xFF14161C)),
+          focusColor: kAccent.withValues(alpha: 0.28),
+          hoverColor: Colors.white.withValues(alpha: 0.08),
           useMaterial3: true,
         ),
         home: const ShellPage(),
@@ -66,6 +68,8 @@ class _ShellPageState extends State<ShellPage> {
   bool _starting = false;
   String? _error;
   SourceRuntime? _runtime;
+  NodeHost? _host; // single host for the app lifetime: creating a fresh
+  // host per attempt orphaned the native :node process on failure.
 
   static const _tabs = [
     (Icons.home_outlined, '首页'),
@@ -93,8 +97,10 @@ class _ShellPageState extends State<ShellPage> {
   }
 
   Future<NodeHost> _makeHost() async {
+    final existing = _host;
+    if (existing != null) return existing;
     if (Platform.isAndroid || Platform.isIOS) {
-      return MethodChannelNodeHost(
+      return _host = MethodChannelNodeHost(
           const MethodChannel('com.onlyyingshi.only_yingshi/node'));
     }
     final exeDir = File(Platform.resolvedExecutable).parent.path;
@@ -107,7 +113,8 @@ class _ShellPageState extends State<ShellPage> {
     await runner.writeAsString(
         await rootBundle.loadString('assets/host/host_runner.js'),
         flush: true);
-    return DesktopNodeHost(nodeBinary: nodeBinary, hostRunnerPath: runner.path);
+    return _host =
+        DesktopNodeHost(nodeBinary: nodeBinary, hostRunnerPath: runner.path);
   }
 
   Future<void> _startSource(SourceConfig config) async {
@@ -116,10 +123,15 @@ class _ShellPageState extends State<ShellPage> {
       _starting = true;
       _error = null;
     });
+    NodeHost? host;
     try {
-      await _runtime?.host.stop();
-      _runtime?.client.close();
-      final host = await _makeHost();
+      final sameSource = _runtime?.config.id == config.id;
+      if (!sameSource) {
+        await _runtime?.host.stop();
+        _runtime?.client.close();
+        if (mounted) setState(() => _runtime = null);
+      }
+      host = await _makeHost();
       final port = await host.start(
         bundlePath: await _manager.bundlePath(config.id),
         dataDir: await _manager.dataDir(config.id),
@@ -127,17 +139,47 @@ class _ShellPageState extends State<ShellPage> {
       final client = CatClient(port);
       final sites = await client.sites();
       if (mounted) {
-        setState(() => _runtime = SourceRuntime(config, host, client, sites));
+        setState(() => _runtime = SourceRuntime(config, host!, client, sites));
       }
     } catch (e) {
+      // Failure cleanup so retry starts from a clean state.
+      try {
+        await host?.stop();
+      } catch (_) {}
       if (mounted) {
-        setState(() => _error = '源启动失败：$e\n'
-            '安卓/iOS 内嵌 Node 原生桥为第一批骨架，真机验证未过；'
-            '桌面端请确认随包 node 存在或 PATH 里有 node。');
+        setState(() {
+          _runtime = null;
+          _error = _friendlyStartError(e);
+        });
       }
     } finally {
       if (mounted) setState(() => _starting = false);
     }
+  }
+
+  /// Stop the running source if it is [sourceId] (before delete/disable,
+  /// so its data dir is never deleted under a live Node process).
+  Future<void> _stopRunningSource(String sourceId) async {
+    if (_runtime?.config.id != sourceId) return;
+    await _runtime?.host.stop();
+    _runtime?.client.close();
+    if (mounted) setState(() => _runtime = null);
+  }
+
+  String _friendlyStartError(Object e) {
+    final detail = '$e';
+    final String hint;
+    if (detail.contains('NODE_TIMEOUT')) {
+      hint = '源启动超时，可能是源较慢或已失效，请重试；反复超时请换一个源。';
+    } else if (detail.contains('NODE_PROCESS_DIED')) {
+      hint = '源进程已退出，请重试；反复退出可能是源与当前版本不兼容。';
+    } else if (detail.contains('NODE_SUPERSEDED') ||
+        detail.contains('NODE_STOPPED')) {
+      hint = '启动已被新的操作取代，请重新点启动。';
+    } else {
+      hint = '源启动失败，请重试；若反复失败，检查源地址是否有效，或换一个源试试。';
+    }
+    return '$hint\n技术详情：$detail';
   }
 
   @override
@@ -164,6 +206,7 @@ class _ShellPageState extends State<ShellPage> {
           manager: _manager,
           runtime: _runtime,
           onStartSource: _startSource,
+          onStopRunningSource: _stopRunningSource,
           onChanged: () => setState(() {})),
       const SettingsPage(),
     ];
@@ -219,6 +262,8 @@ class _GlassRail extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
+                          focusColor: kAccent.withValues(alpha: 0.28),
+                          autofocus: i == index,
                           onTap: () => onTap(i),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -275,6 +320,7 @@ class _GlassBottomBar extends StatelessWidget {
                 for (var i = 0; i < tabs.length; i++)
                   Expanded(
                     child: InkWell(
+                      focusColor: kAccent.withValues(alpha: 0.28),
                       onTap: () => onTap(i),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -339,46 +385,80 @@ class StageBackdrop extends StatelessWidget {
       ]);
 }
 
-class PosterCard extends StatelessWidget {
+class PosterCard extends StatefulWidget {
   const PosterCard({super.key, required this.item, required this.onTap});
   final VodItem item;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+  State<PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<PosterCard> {
+  bool _focused = false;
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return Focus(
+      onFocusChange: (v) => setState(() => _focused = v),
+      child: AnimatedScale(
+        scale: _focused ? 1.045 : 1,
+        duration: const Duration(milliseconds: 140),
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(12),
+          focusColor: Colors.transparent,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
               child: Container(
-                width: double.infinity,
-                color: const Color(0xFF1B1E26),
-                child: item.pic != null && item.pic!.isNotEmpty
-                    ? Image.network(item.pic!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const Center(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: _focused ? kAccent : Colors.transparent,
+                      width: 2.5),
+                  boxShadow: _focused
+                      ? [
+                          BoxShadow(
+                              color: kAccent.withValues(alpha: 0.35),
+                              blurRadius: 18)
+                        ]
+                      : null,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: double.infinity,
+                    color: const Color(0xFF1B1E26),
+                    child: item.pic != null && item.pic!.isNotEmpty
+                        ? Image.network(item.pic!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const Center(
+                                child: Icon(Icons.movie_outlined,
+                                    color: Colors.white24, size: 36)))
+                        : const Center(
                             child: Icon(Icons.movie_outlined,
-                                color: Colors.white24, size: 36)))
-                    : const Center(
-                        child: Icon(Icons.movie_outlined,
-                            color: Colors.white24, size: 36)),
+                                color: Colors.white24, size: 36)),
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(item.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-          if (item.remarks != null && item.remarks!.isNotEmpty)
-            Text(item.remarks!,
+            const SizedBox(height: 8),
+            Text(item.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Colors.white54)),
-        ]),
-      );
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: _focused ? FontWeight.w800 : FontWeight.w600)),
+            if (item.remarks != null && item.remarks!.isNotEmpty)
+              Text(item.remarks!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(fontSize: 12, color: Colors.white54)),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 class HomePage extends StatefulWidget {
@@ -408,14 +488,25 @@ class _HomePageState extends State<HomePage> {
   String? _tid;
   bool _loading = false;
   String? _error;
+  int _loadGen = 0;
 
   @override
   void didUpdateWidget(HomePage old) {
     super.didUpdateWidget(old);
-    if (old.runtime != widget.runtime && widget.runtime != null) {
-      _pickSite(widget.runtime!.sites
-          .where((s) => widget.runtime!.config.siteEnabled(s.key))
-          .firstOrNull);
+    if (old.runtime != widget.runtime) {
+      if (widget.runtime == null) {
+        _loadGen++;
+        _site = null;
+        _classes = [];
+        _items = [];
+        _tid = null;
+        _loading = false;
+        _error = null;
+      } else {
+        _pickSite(widget.runtime!.sites
+            .where((s) => widget.runtime!.config.siteEnabled(s.key))
+            .firstOrNull);
+      }
     }
   }
 
@@ -427,6 +518,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _pickSite(CatSite? site) async {
     if (site == null || widget.runtime == null) return;
+    final gen = ++_loadGen;
     setState(() {
       _site = site;
       _loading = true;
@@ -434,6 +526,7 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       final home = await widget.runtime!.client.home(site);
+      if (!mounted || gen != _loadGen) return;
       _classes = ((home['class'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => e.cast<String, dynamic>())
@@ -441,25 +534,28 @@ class _HomePageState extends State<HomePage> {
       _items = _parseItems(home);
       _tid = null;
     } catch (e) {
-      _error = '站点首页加载失败：$e';
+      if (gen == _loadGen) _error = '站点首页加载失败，请重试。技术详情：$e';
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted && gen == _loadGen) setState(() => _loading = false);
   }
 
   Future<void> _pickClass(String tid) async {
     if (_site == null || widget.runtime == null) return;
+    final gen = ++_loadGen;
     setState(() {
       _tid = tid;
       _loading = true;
       _error = null;
     });
     try {
-      _items =
+      final items =
           _parseItems(await widget.runtime!.client.category(_site!, tid));
+      if (!mounted || gen != _loadGen) return;
+      _items = items;
     } catch (e) {
-      _error = '分类加载失败：$e';
+      if (gen == _loadGen) _error = '分类加载失败，请重试。技术详情：$e';
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted && gen == _loadGen) setState(() => _loading = false);
   }
 
   @override
@@ -497,6 +593,9 @@ class _HomePageState extends State<HomePage> {
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
               const Text('正在启动猫源本地服务…'),
+              const SizedBox(height: 8),
+              const Text('首次启动要加载整包，可能需要十几秒，请稍候',
+                  style: TextStyle(color: Colors.white54, fontSize: 13)),
             ] else ...[
               const Icon(Icons.cloud_off_outlined,
                   size: 44, color: Colors.white38),
@@ -505,10 +604,19 @@ class _HomePageState extends State<HomePage> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70)),
               const SizedBox(height: 18),
-              FilledButton(
-                  onPressed: () =>
-                      widget.onStartSource(widget.manager.sources.first),
-                  child: const Text('启动第一个源')),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                FilledButton.icon(
+                    onPressed: () => widget.onStartSource(widget.manager.sources
+                        .where((s) => s.enabled)
+                        .firstOrNull ??
+                        widget.manager.sources.first),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('重试启动')),
+                const SizedBox(width: 12),
+                OutlinedButton(
+                    onPressed: widget.onImportTap,
+                    child: const Text('去配置')),
+              ]),
             ],
           ]),
         ),
@@ -579,8 +687,20 @@ class _HomePageState extends State<HomePage> {
           SliverToBoxAdapter(
               child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text(_error!,
-                      style: const TextStyle(color: Colors.orangeAccent))))
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_error!,
+                            style:
+                                const TextStyle(color: Colors.orangeAccent)),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                            onPressed: () => _tid == null
+                                ? _pickSite(_site)
+                                : _pickClass(_tid!),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('重试')),
+                      ])))
         else if (_items.isEmpty)
           const SliverToBoxAdapter(
               child: Padding(
@@ -643,6 +763,12 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final j = await widget.runtime.client.detail(widget.site, widget.item.id);
       final list = ((j['list'] as List?) ?? const []).whereType<Map>();
@@ -650,7 +776,7 @@ class _DetailPageState extends State<DetailPage> {
       _lines = parsePlayLines(_detail?['vod_play_from'] as String?,
           _detail?['vod_play_url'] as String?);
     } catch (e) {
-      _error = '详情加载失败：$e';
+      _error = '详情加载失败，请重试。技术详情：$e';
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -666,7 +792,7 @@ class _DetailPageState extends State<DetailPage> {
       if (req == null || (parse != null && parse != 0 && parse != '0')) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(parse != null && parse != 0
-                ? '该线路需要外部解析（parse=$parse），第一批未支持'
+                ? '该线路需要外部解析（parse=$parse），暂未支持，请换一条线路'
                 : '播放接口未返回直链')));
         return;
       }
@@ -746,12 +872,21 @@ class _DetailPageState extends State<DetailPage> {
                 const SizedBox(height: 16),
                 if (_loading)
                   const Center(child: CircularProgressIndicator())
-                else if (_error != null)
+                else if (_error != null) ...[
                   Text(_error!,
-                      style: const TextStyle(color: Colors.orangeAccent))
+                      style: const TextStyle(color: Colors.orangeAccent)),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('重试')),
+                ]
                 else ...[
                   if ((_detail?['vod_content'] as String?)?.isNotEmpty == true)
-                    Text('${_detail!['vod_content']}',
+                    Text(
+                        '${_detail!['vod_content']}'
+                            .replaceAll(RegExp(r'<[^>]*>'), '')
+                            .trim(),
                         style: const TextStyle(
                             color: Colors.white70, height: 1.7)),
                   const SizedBox(height: 22),
@@ -801,13 +936,23 @@ class _SearchPageState extends State<SearchPage> {
   final _ctrl = TextEditingController();
   bool _loading = false;
   String? _error;
+  bool _searched = false;
+  int _searchGen = 0;
   List<(CatSite, VodItem)> _results = [];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _search() async {
     final kw = _ctrl.text.trim();
     final runtime = widget.runtime;
     if (kw.isEmpty || runtime == null) return;
+    final gen = ++_searchGen;
     setState(() {
+      _searched = true;
       _loading = true;
       _error = null;
       _results = [];
@@ -818,14 +963,14 @@ class _SearchPageState extends State<SearchPage> {
     await Future.wait(sites.map((s) async {
       try {
         final items = await runtime.client.search(s, kw);
-        if (mounted) {
+        if (mounted && gen == _searchGen) {
           setState(() => _results = [..._results, ...items.map((e) => (s, e))]);
         }
       } catch (e) {
         errors.add('${s.name}: $e');
       }
     }));
-    if (mounted) {
+    if (mounted && gen == _searchGen) {
       setState(() {
         _loading = false;
         if (_results.isEmpty && errors.isNotEmpty) {
@@ -873,9 +1018,9 @@ class _SearchPageState extends State<SearchPage> {
                   style: const TextStyle(color: Colors.orangeAccent))),
         Expanded(
           child: _results.isEmpty && !_loading
-              ? const Center(
-                  child:
-                      Text('暂无结果', style: TextStyle(color: Colors.white38)))
+              ? Center(
+                  child: Text(_searched ? '暂无结果，换个关键词试试' : '输入片名后回车，跨全部站点聚合搜索',
+                      style: const TextStyle(color: Colors.white38)))
               : GridView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   gridDelegate:
@@ -957,11 +1102,13 @@ class ConfigPage extends StatefulWidget {
     required this.manager,
     required this.runtime,
     required this.onStartSource,
+    required this.onStopRunningSource,
     required this.onChanged,
   });
   final SourceManager manager;
   final SourceRuntime? runtime;
   final Future<void> Function(SourceConfig) onStartSource;
+  final Future<void> Function(String) onStopRunningSource;
   final VoidCallback onChanged;
   @override
   State<ConfigPage> createState() => _ConfigPageState();
@@ -971,6 +1118,13 @@ class _ConfigPageState extends State<ConfigPage> {
   final _urlCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   bool _busy = false;
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _import() async {
     final url = _urlCtrl.text.trim();
@@ -1062,6 +1216,7 @@ class _ConfigPageState extends State<ConfigPage> {
                   Switch(
                     value: s.enabled,
                     onChanged: (v) async {
+                      if (!v) await widget.onStopRunningSource(s.id);
                       await widget.manager.setSourceEnabled(s.id, v);
                       widget.onChanged();
                       if (mounted) setState(() {});
@@ -1071,6 +1226,7 @@ class _ConfigPageState extends State<ConfigPage> {
                       icon: const Icon(Icons.delete_outline),
                       tooltip: '删除',
                       onPressed: () async {
+                        await widget.onStopRunningSource(s.id);
                         await widget.manager.removeSource(s.id);
                         widget.onChanged();
                         if (mounted) setState(() {});
@@ -1122,7 +1278,7 @@ class _SettingsPageState extends State<SettingsPage> {
             contentPadding: EdgeInsets.zero,
             title: const Text('TV 硬解模式'),
             subtitle: const Text(
-                '部分盒子 auto-safe 绿屏时切换 mediacodec 或关闭硬解（第一批骨架，播放页接入待真机验证）'),
+                '部分盒子 auto-safe 绿屏时切换 mediacodec 或关闭硬解'),
             trailing: DropdownButton<String>(
               value: _hwdec,
               items: const [

@@ -15,77 +15,127 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /**
- * Dart <-> :node process bridge.
+ * Dart <-> :node process bridge, with an explicit start/stop state
+ * machine (idle / starting / running / stopping).
  *
- * startNode(bundlePath, dataDir): extracts host_runner.js from Flutter
- * assets, binds NodeService (spawning the :node process), asks it to
- * start embedded libnode, and completes with the loopback port once the
- * service reports MSG_PORT. Errors (libnode load failure, bundle exit
- * before port, timeout, :node process death) complete with an error
- * verbatim - never a fake port.
- *
- * stopNode: tells the service to kill its own process (Node cannot
- * restart in-process), unbinds, and the next startNode binds fresh.
- * That is also the crash-recovery path.
+ * Root-cause fix for the real-device "node already started in this
+ * process" error: previously a failed start left the :node process
+ * bound and marked started, Dart created a fresh host object per
+ * attempt (so nothing ever called stop), and the retry was sent to
+ * the same live process, which rejected it forever. Now:
+ *  - start is idempotent: same bundle while running returns the
+ *    cached port; concurrent same-bundle starts merge;
+ *  - a different bundle (or a start queued during stop) first stops
+ *    the old process and waits for its death to be confirmed via
+ *    onServiceDisconnected before binding a fresh one;
+ *  - a start error moves to stopping and kills the :node process, so
+ *    retry always binds fresh;
+ *  - stopNode completes only after process death (5s safety timeout),
+ *    so Dart can safely start again immediately after awaiting it;
+ *  - replies carry a requestId so a stale reply from a previous
+ *    generation cannot complete a newer start.
  */
 class MainActivity : FlutterActivity() {
+    private enum class NodeState { IDLE, STARTING, RUNNING, STOPPING }
+
+    private data class QueuedStart(
+        val bundlePath: String,
+        val dataDir: String,
+        val results: MutableList<MethodChannel.Result>,
+    )
+
+    private var state = NodeState.IDLE
     private var nodeMessenger: Messenger? = null
     private var bound = false
-    private var pendingResult: MethodChannel.Result? = null
+    private var connection: ServiceConnection? = null
+    private var currentBundle: String? = null
+    private var currentDataDir: String? = null
+    private var currentPort: Int? = null
+    private var generation = 0
+    private val pendingResults = mutableListOf<MethodChannel.Result>()
     private var pendingStart: Message? = null
+    private val stopWaiters = mutableListOf<MethodChannel.Result?>()
+    private var queuedStart: QueuedStart? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val replyMessenger = Messenger(Handler(Looper.getMainLooper()) { msg ->
-        val result = pendingResult
-        pendingResult = null
-        when (msg.what) {
-            NodeService.MSG_PORT -> result?.success(msg.data.getInt("port"))
-            NodeService.MSG_ERROR -> result?.error(
-                "NODE_START_FAILED", msg.data.getString("error"), null
-            )
+        // Ignore stale replies from an earlier generation (e.g. a
+        // start that already timed out and was cleaned up).
+        if (msg.data.getInt("requestId") == generation) when (msg.what) {
+            NodeService.MSG_PORT -> {
+                if (state == NodeState.STARTING) {
+                    val port = msg.data.getInt("port")
+                    state = NodeState.RUNNING
+                    currentPort = port
+                    val results = pendingResults.toList()
+                    pendingResults.clear()
+                    results.forEach { it.success(port) }
+                }
+            }
+            NodeService.MSG_ERROR -> {
+                if (state == NodeState.STARTING) {
+                    val error = msg.data.getString("error")
+                    val results = pendingResults.toList()
+                    pendingResults.clear()
+                    results.forEach { it.error("NODE_START_FAILED", error, null) }
+                    // The :node process is poisoned (Node starts once
+                    // per process): kill it so retry binds fresh.
+                    beginStop(null)
+                }
+            }
         }
         true
     })
 
-    // Fresh ServiceConnection per bind: after stopNode kills the :node
+    // Fresh ServiceConnection per bind: after stop kills the :node
     // process, its disconnect callback must not fail a newer start.
-    private var connection: ServiceConnection? = null
-
     private fun newConnection(): ServiceConnection {
         lateinit var conn: ServiceConnection
         conn = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            if (connection !== conn) return
-            nodeMessenger = Messenger(service)
-            bound = true
-            pendingStart?.let { start ->
-                pendingStart = null
-                try {
-                    nodeMessenger?.send(start)
-                } catch (e: Exception) {
-                    failPending("NODE_IPC", e.message)
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (connection !== conn) return
+                nodeMessenger = Messenger(service)
+                bound = true
+                pendingStart?.let { start ->
+                    pendingStart = null
+                    try {
+                        nodeMessenger?.send(start)
+                    } catch (e: Exception) {
+                        failStart("NODE_IPC", e.message)
+                    }
                 }
             }
-        }
 
-        override fun onServiceDisconnected(name: ComponentName?) {
-            if (connection !== conn) return
-            // :node process died (crash or stop). If a start was still
-            // pending, surface it instead of hanging Dart forever.
-            nodeMessenger = null
-            bound = false
-            connection = null
-            failPending("NODE_PROCESS_DIED", "node process exited before reporting a port")
-        }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (connection !== conn) return
+                // :node process died (stop, crash, or failure cleanup).
+                nodeMessenger = null
+                bound = false
+                connection = null
+                when (state) {
+                    NodeState.STOPPING -> finishStop()
+                    NodeState.STARTING ->
+                        failStart("NODE_PROCESS_DIED", "node process exited before reporting a port")
+                    NodeState.RUNNING -> {
+                        // Crashed while serving: next start binds fresh.
+                        state = NodeState.IDLE
+                        currentPort = null
+                        currentBundle = null
+                        currentDataDir = null
+                    }
+                    NodeState.IDLE -> Unit
+                }
+            }
         }
         return conn
     }
 
-    private fun failPending(code: String, message: String?) {
-        val result = pendingResult
-        pendingResult = null
+    private fun failStart(code: String, message: String?) {
+        val results = pendingResults.toList()
+        pendingResults.clear()
         pendingStart = null
-        result?.error(code, message, null)
+        results.forEach { it.error(code, message, null) }
+        if (state == NodeState.STARTING) beginStop(null)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -100,10 +150,7 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("dataDir"),
                     result,
                 )
-                "stopNode" -> {
-                    stopNode()
-                    result.success(null)
-                }
+                "stopNode" -> beginStop(result)
                 else -> result.notImplemented()
             }
         }
@@ -114,27 +161,77 @@ class MainActivity : FlutterActivity() {
             result.error("BAD_ARGS", "bundlePath/dataDir required", null)
             return
         }
-        if (pendingResult != null) {
-            result.error("NODE_BUSY", "a node start is already in progress", null)
-            return
+        val sameTarget = currentBundle == bundlePath && currentDataDir == dataDir
+        when (state) {
+            NodeState.RUNNING -> {
+                if (sameTarget && currentPort != null) {
+                    result.success(currentPort)
+                } else {
+                    queueStart(bundlePath, dataDir, result)
+                    beginStop(null)
+                }
+            }
+            NodeState.STARTING -> {
+                if (sameTarget) {
+                    pendingResults.add(result)
+                } else {
+                    queueStart(bundlePath, dataDir, result)
+                    // Cancel the in-flight start; its waiters get a
+                    // clear error instead of hanging.
+                    val results = pendingResults.toList()
+                    pendingResults.clear()
+                    results.forEach {
+                        it.error("NODE_SUPERSEDED", "start superseded by another source", null)
+                    }
+                    beginStop(null)
+                }
+            }
+            NodeState.STOPPING -> queueStart(bundlePath, dataDir, result)
+            NodeState.IDLE -> beginStart(bundlePath, dataDir, mutableListOf(result))
         }
+    }
+
+    private fun queueStart(bundlePath: String, dataDir: String, result: MethodChannel.Result) {
+        val queued = queuedStart
+        if (queued != null && queued.bundlePath == bundlePath && queued.dataDir == dataDir) {
+            queued.results.add(result)
+        } else {
+            queued?.results?.forEach {
+                it.error("NODE_SUPERSEDED", "start superseded by another source", null)
+            }
+            queuedStart = QueuedStart(bundlePath, dataDir, mutableListOf(result))
+        }
+    }
+
+    private fun beginStart(
+        bundlePath: String,
+        dataDir: String,
+        results: MutableList<MethodChannel.Result>,
+    ) {
         val runnerPath = try {
             extractHostRunner()
         } catch (e: Exception) {
-            result.error("NODE_RUNNER", "host_runner.js extract failed: ${e.message}", null)
+            results.forEach {
+                it.error("NODE_RUNNER", "host_runner.js extract failed: ${e.message}", null)
+            }
             return
         }
-        pendingResult = result
+        state = NodeState.STARTING
+        currentBundle = bundlePath
+        currentDataDir = dataDir
+        currentPort = null
+        pendingResults.addAll(results)
+        val gen = ++generation
         val msg = Message.obtain(null, NodeService.MSG_START)
         msg.replyTo = replyMessenger
         msg.data.putString("bundlePath", bundlePath)
         msg.data.putString("dataDir", dataDir)
         msg.data.putString("runnerPath", runnerPath)
+        msg.data.putInt("requestId", gen)
         // Safety net above NodeService's own 90s port timeout.
         mainHandler.postDelayed({
-            if (pendingResult === result) {
-                failPending("NODE_TIMEOUT", "node start timed out")
-                stopNode()
+            if (state == NodeState.STARTING && generation == gen) {
+                failStart("NODE_TIMEOUT", "node start timed out")
             }
         }, 120_000)
         val messenger = nodeMessenger
@@ -142,7 +239,7 @@ class MainActivity : FlutterActivity() {
             try {
                 messenger.send(msg)
             } catch (e: Exception) {
-                failPending("NODE_IPC", e.message)
+                failStart("NODE_IPC", e.message)
             }
         } else {
             pendingStart = msg
@@ -152,11 +249,65 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun stopNode() {
-        try {
-            nodeMessenger?.send(Message.obtain(null, NodeService.MSG_STOP))
-        } catch (_: Exception) {
+    /** Stop and wait for :node death; completes [result] afterwards. */
+    private fun beginStop(result: MethodChannel.Result?) {
+        when (state) {
+            NodeState.IDLE -> {
+                cleanupBinding()
+                result?.success(null)
+            }
+            NodeState.STOPPING -> stopWaiters.add(result)
+            NodeState.STARTING, NodeState.RUNNING -> {
+                if (state == NodeState.STARTING && pendingResults.isNotEmpty()) {
+                    // Explicit stop during start (not the error path,
+                    // which clears pending first): fail the waiters.
+                    val results = pendingResults.toList()
+                    pendingResults.clear()
+                    results.forEach {
+                        it.error("NODE_STOPPED", "node start cancelled by stop", null)
+                    }
+                }
+                state = NodeState.STOPPING
+                stopWaiters.add(result)
+                pendingStart = null
+                try {
+                    nodeMessenger?.send(Message.obtain(null, NodeService.MSG_STOP))
+                } catch (_: Exception) {
+                }
+                if (!bound) {
+                    // Bind never completed: nothing to wait for.
+                    finishStop()
+                    return
+                }
+                // Safety timeout: if death is never confirmed, unbind
+                // and proceed; NodeService idempotency covers a
+                // same-bundle rebind to a lingering process.
+                val conn = connection
+                mainHandler.postDelayed({
+                    if (state == NodeState.STOPPING && connection === conn) {
+                        finishStop()
+                    }
+                }, 5_000)
+            }
         }
+    }
+
+    private fun finishStop() {
+        cleanupBinding()
+        state = NodeState.IDLE
+        currentPort = null
+        currentBundle = null
+        currentDataDir = null
+        val waiters = stopWaiters.toList()
+        stopWaiters.clear()
+        waiters.forEach { it?.success(null) }
+        queuedStart?.let { queued ->
+            queuedStart = null
+            beginStart(queued.bundlePath, queued.dataDir, queued.results)
+        }
+    }
+
+    private fun cleanupBinding() {
         connection?.let { conn ->
             try {
                 unbindService(conn)
@@ -166,7 +317,10 @@ class MainActivity : FlutterActivity() {
         connection = null
         bound = false
         nodeMessenger = null
-        stopService(Intent(this, NodeService::class.java))
+        try {
+            stopService(Intent(this, NodeService::class.java))
+        } catch (_: Exception) {
+        }
     }
 
     private fun extractHostRunner(): String {

@@ -48,6 +48,12 @@
   `Contents/MacOS/node/node`；Dart 先解析随包路径，开发期回退
   ONLY_NODE_BINARY / PATH。Mac 未公证；将来公证需同团队签名 +
   hardened runtime JIT entitlement（未验证）。
+- Mac CI 供稿 `ci/flutter-macos-ios.yml`：node 架构随 runner
+  （macos-latest=arm64 正式包，macos-15-intel=x64 排队回退），
+  随包后 ad-hoc 重签名修复签名封印，ditto 打 zip 并打印体积；
+  尚未网页同步/云构建真跑。已知未验证风险：Release.entitlements
+  沙盒只有 network.client、无 network.server，node 子进程
+  localhost 监听是否被拒待实机，详见 `docs/MACOS_IOS_CI.md`。
 
 ## 验证清单（真机，未过）
 - [ ] CI 云构建（workflow 网页同步后）量分 ABI APK 体积并回填 README

@@ -11,7 +11,7 @@
         android:label="Only影视"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:banner="@drawable/tv_banner"
+        android:banner="@drawable/tv_banner_png"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:extractNativeLibs="true">
@@ -37,8 +37,7 @@
         </activity>
         <!-- Node bundle runs in its own process: crash isolation and
              restart-by-killing-the-process (Node can start only once
-             per process). Native bridge is batch-1 skeleton; libnode
-             integration is next batch, see docs/ANDROID_NODE.md. -->
+             per process). See docs/ANDROID_NODE.md. -->
         <service
             android:name=".NodeService"
             android:process=":node"
