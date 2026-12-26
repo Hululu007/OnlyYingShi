@@ -18,7 +18,7 @@ import 'host/source_manager.dart';
 import 'models.dart';
 import 'player/player_page.dart';
 
-const kVersion = '1.0.3';
+const kVersion = '1.0.4';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
 

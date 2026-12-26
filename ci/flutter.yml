@@ -1,9 +1,11 @@
 # Only影视 CI 供稿（安卓 + Windows 先行）
 # 同步方式：GitHub App 无 workflows 权限，本文件需经网页复制到
 # .github/workflows/flutter.yml 后生效（HupuHub 同款流程）。
-# 签名：ONLY_KEYSTORE_B64 / ONLY_KEYSTORE_PASSWORD / ONLY_KEY_ALIAS /
-# ONLY_KEY_PASSWORD 四个 Secrets；未配置时 release 用 debug 签名，
-# 不是正式包，覆盖安装正式包会失败，日志会明示。
+# 签名：正式 keystore 以 AES-256 加密入仓 assets/keystore.enc.b64，
+# 解密密码与别名只存 GitHub Secrets（ONLY_SIGNING_PASSWORD /
+# ONLY_KEY_ALIAS）。缺任一 Secret 时构建直接失败，绝不回退 debug
+# 签名出包（每台 CI 机器 debug 密钥不同，覆盖安装必冲突）。
+# 证书 SHA-256 指纹见 docs/SIGNING.md，每版核对不变。
 name: Flutter Build (Android + Windows)
 on:
   push:
@@ -20,16 +22,18 @@ jobs:
           channel: stable
       - name: Decode binary assets (icons / gradle wrapper)
         run: bash tool/decode_binary_assets.sh
-      - name: Restore keystore from Secrets (if configured)
+      - name: Decrypt release keystore (fail if secrets missing)
         env:
-          ONLY_KEYSTORE_B64: ${{ secrets.ONLY_KEYSTORE_B64 }}
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
         run: |
-          if [ -n "$ONLY_KEYSTORE_B64" ]; then
-            echo "$ONLY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/only.keystore"
-            echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.keystore" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No signing secrets configured; release APK will use DEBUG signing and is not an official build."
+          if [ -z "$ONLY_SIGNING_PASSWORD" ] || [ -z "$ONLY_KEY_ALIAS" ]; then
+            echo "::error::Signing secrets ONLY_SIGNING_PASSWORD / ONLY_KEY_ALIAS not configured; refusing to build a debug-signed release."
+            exit 1
           fi
+          base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.p12" >> "$GITHUB_ENV"
       # Pinned digidem libnode (24.24.0-0, SHA-256 verified in script);
       # ~76MB zip is downloaded in CI, never committed to the repo.
       - name: Fetch Android libnode
@@ -43,9 +47,9 @@ jobs:
       # docs/ANDROID_NODE.md for measured libnode sizes.
       - name: Build APKs (split per ABI)
         env:
-          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_KEYSTORE_PASSWORD }}
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
           ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
-          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_KEY_PASSWORD }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
         run: flutter build apk --release --split-per-abi
       - name: APK sizes per ABI
         run: ls -lh build/app/outputs/flutter-apk/*.apk
