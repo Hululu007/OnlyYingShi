@@ -6,8 +6,29 @@ const fs = require('fs');
 const path = require('path');
 
 let server = null;
+// Request-scoped error boundary: the bundle handler is raw http; an
+// async throw inside it (e.g. while building /config) otherwise becomes
+// an unhandled rejection that kills the whole Node process, and Dart
+// only sees "Connection reset by peer" with no cause. Catch per
+// request, log the full stack, answer 500 JSON, keep serving.
 globalThis.catServerFactory = (handler) => {
-  server = http.createServer(handler);
+  server = http.createServer(async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (e) {
+      reportError('HOST_REQUEST_ERROR ' + req.method + ' ' + req.url, e);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: String((e && e.stack) || e).slice(0, 2000) }));
+      } else {
+        try { res.destroy(); } catch {}
+      }
+    }
+  });
+  server.on('clientError', (e, socket) => {
+    reportError('HOST_CLIENT_ERROR', e);
+    try { socket.destroy(); } catch {}
+  });
   return server;
 };
 globalThis.catDartServerPort = () => 0;

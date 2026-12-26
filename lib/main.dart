@@ -18,7 +18,7 @@ import 'host/source_manager.dart';
 import 'models.dart';
 import 'player/player_page.dart';
 
-const kVersion = '1.0.4';
+const kVersion = '1.0.5';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
 
@@ -132,11 +132,21 @@ class _ShellPageState extends State<ShellPage> {
         if (mounted) setState(() => _runtime = null);
       }
       host = await _makeHost();
+      final dataDir = await _manager.dataDir(config.id);
+      // Embedded Node on Android has no system CA store path, so a
+      // bundle fetching https (guide-shell payload, remote config)
+      // fails TLS verification. Ship a CA bundle into the data dir;
+      // native/desktop hosts point NODE_EXTRA_CA_CERTS at it.
+      try {
+        await File('$dataDir/ca-certificates.crt').writeAsString(
+            await rootBundle.loadString('assets/host/ca-certificates.crt'),
+            flush: true);
+      } catch (_) {}
       final port = await host.start(
         bundlePath: await _manager.bundlePath(config.id),
-        dataDir: await _manager.dataDir(config.id),
+        dataDir: dataDir,
       );
-      final client = CatClient(port);
+      final client = CatClient(port, logFilePath: '$dataDir/node.log');
       final sites = await client.sites();
       if (mounted) {
         setState(() => _runtime = SourceRuntime(config, host!, client, sites));

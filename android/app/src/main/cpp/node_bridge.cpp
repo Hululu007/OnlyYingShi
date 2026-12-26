@@ -51,6 +51,12 @@ Java_com_onlyyingshi_only_1yingshi_NodeBridge_nativeStartNode(
   setenv("NODE_COMPILE_CACHE_PORTABLE", "1", 1);
   // Cap V8 heap: low-end TV boxes OOM-kill the whole process otherwise.
   setenv("NODE_OPTIONS", "--max-old-space-size-percentage=50", 1);
+  // Android has no /etc/ssl/certs for Node's TLS verifier; Dart drops
+  // a CA bundle in the data dir before start (see lib/main.dart).
+  const std::string ca_path = data + "/ca-certificates.crt";
+  if (access(ca_path.c_str(), F_OK) == 0) {
+    setenv("NODE_EXTRA_CA_CERTS", ca_path.c_str(), 1);
+  }
   if (chdir(data.c_str()) != 0) {
     LOGE("chdir to data dir failed");
   }

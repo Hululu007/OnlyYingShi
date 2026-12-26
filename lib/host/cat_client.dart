@@ -41,39 +41,90 @@ class VodItem {
 }
 
 class CatClient {
-  CatClient(this.port, {HttpClient? http}) : _http = http ?? HttpClient();
+  CatClient(this.port, {HttpClient? http, this.logFilePath})
+      : _http = http ?? HttpClient();
   final int port;
+  /// <dataDir>/node.log on Android (stdout/stderr of the bundle).
+  /// Appended to request errors so /config failures show the real
+  /// cause instead of a bare "Connection reset by peer".
+  final String? logFilePath;
   final HttpClient _http;
 
   String _abs(String api) =>
       api.startsWith('http') ? api : 'http://127.0.0.1:$port${api.startsWith('/') ? '' : '/'}$api';
 
-  Future<dynamic> _getJson(String url) async {
-    final req = await _http.getUrl(Uri.parse(url));
-    final res = await req.close();
-    final body = await res.transform(utf8.decoder).join();
-    if (res.statusCode != 200) {
-      throw HttpException('GET $url -> ${res.statusCode}', uri: Uri.parse(url));
+  Future<String> _logTail() async {
+    final p = logFilePath;
+    if (p == null) return '';
+    try {
+      // Give the :node process a moment to flush its stack to disk.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final text = (await File(p).readAsString()).trim();
+      if (text.isEmpty) return '';
+      return '\nnode.log:\n${text.substring(text.length > 2000 ? text.length - 2000 : 0)}';
+    } catch (_) {
+      return '';
     }
-    return jsonDecode(body);
+  }
+
+  Future<dynamic> _getJson(String url) async {
+    try {
+      final req = await _http.getUrl(Uri.parse(url));
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != 200) {
+        throw HttpException(
+            'GET $url -> ${res.statusCode}: ${body.length > 2000 ? body.substring(0, 2000) : body}',
+            uri: Uri.parse(url));
+      }
+      return jsonDecode(body);
+    } catch (e) {
+      throw HttpException('$e${await _logTail()}', uri: Uri.parse(url));
+    }
   }
 
   Future<Map<String, dynamic>> _postJson(String url, Map<String, dynamic> payload) async {
-    final req = await _http.postUrl(Uri.parse(url));
-    req.headers.contentType = ContentType.json;
-    req.write(jsonEncode(payload));
-    final res = await req.close();
-    final body = await res.transform(utf8.decoder).join();
-    if (res.statusCode != 200) {
-      throw HttpException('POST $url -> ${res.statusCode}', uri: Uri.parse(url));
+    try {
+      final req = await _http.postUrl(Uri.parse(url));
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(payload));
+      final res = await req.close();
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != 200) {
+        throw HttpException(
+            'POST $url -> ${res.statusCode}: ${body.length > 2000 ? body.substring(0, 2000) : body}',
+            uri: Uri.parse(url));
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      return {'data': decoded};
+    } catch (e) {
+      throw HttpException('$e${await _logTail()}', uri: Uri.parse(url));
     }
-    final decoded = jsonDecode(body);
-    if (decoded is Map<String, dynamic>) return decoded;
-    return {'data': decoded};
   }
 
   Future<List<CatSite>> sites() async {
-    final j = await _getJson('http://127.0.0.1:$port/config');
+    // Bounded retry: some bundles report the port while /config is
+    // still lazy-initialising (first hit reset/refused, then fine).
+    // A dead process still fails after the retries, with node.log.
+    Object? lastError;
+    dynamic j;
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        j = await _getJson('http://127.0.0.1:$port/config');
+        lastError = null;
+        break;
+      } catch (e) {
+        lastError = e;
+        final s = '$e';
+        final retryable = s.contains('Connection reset') ||
+            s.contains('Connection refused') ||
+            s.contains('Connection closed');
+        if (!retryable || attempt == 5) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+      }
+    }
+    if (lastError != null) throw lastError;
     final video = (j is Map ? j['video'] : null) as Map?;
     final list = (video?['sites'] ?? (j is Map ? j['sites'] : null) ?? []) as List;
     return list

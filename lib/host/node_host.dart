@@ -98,7 +98,11 @@ class DesktopNodeHost implements NodeHost {
       nodeBinary,
       [hostRunnerPath, _bundlePath!],
       workingDirectory: _dataDir,
-      environment: {'ONLY_DATA_DIR': _dataDir!},
+      environment: {
+        'ONLY_DATA_DIR': _dataDir!,
+        if (File('$_dataDir/ca-certificates.crt').existsSync())
+          'NODE_EXTRA_CA_CERTS': '$_dataDir/ca-certificates.crt',
+      },
     );
     _proc = proc;
     proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
