@@ -1,0 +1,8 @@
+# Pin line endings so checkouts are identical on every platform.
+# Without this, Windows (core.autocrlf) rewrites text files to CRLF:
+# GNU base64 then rejects the CR in .b64 assets ("invalid input",
+# Windows CI run 51970259535), and bash scripts can break the same way.
+*.b64 text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
