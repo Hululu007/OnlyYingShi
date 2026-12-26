@@ -10,6 +10,11 @@ set_target_properties(node PROPERTIES
 
 add_library(only_node_bridge SHARED node_bridge.cpp)
 target_compile_features(only_node_bridge PRIVATE cxx_std_17)
-target_link_libraries(only_node_bridge node log)
+# libnode.so has DT_NEEDED libc++_shared.so; linking c++_shared here
+# (with ANDROID_STL=c++_shared in build.gradle.kts) makes AGP package
+# libc++_shared.so into the APK. Without it System.loadLibrary("node")
+# throws UnsatisfiedLinkError on device (v1.0.2 real-device failure:
+# "node exited (-1) before reporting a port", the -1 masking the throw).
+target_link_libraries(only_node_bridge node log c++_shared)
 # 16KB page-size alignment for our own shim too (libnode already is).
 target_link_options(only_node_bridge PRIVATE "-Wl,-z,max-page-size=16384")

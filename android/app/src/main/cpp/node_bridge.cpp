@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <fcntl.h>
 #include <unistd.h>
 #include <vector>
 
@@ -52,6 +53,23 @@ Java_com_onlyyingshi_only_1yingshi_NodeBridge_nativeStartNode(
   setenv("NODE_OPTIONS", "--max-old-space-size-percentage=50", 1);
   if (chdir(data.c_str()) != 0) {
     LOGE("chdir to data dir failed");
+  }
+  // Capture Node stdout/stderr to <data>/node.log: on Android there is
+  // no pipe back to Dart, so without this a bundle throw / process.exit
+  // is invisible and the UI can only show a bare exit code. NodeService
+  // reads the tail of this file into the error detail on failure.
+  // ONLY_ERROR_FILE lets host_runner.js write the full stack there too.
+  const std::string log_path = data + "/node.log";
+  setenv("ONLY_ERROR_FILE", log_path.c_str(), 1);
+  const int log_fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+  if (log_fd >= 0) {
+    dup2(log_fd, STDOUT_FILENO);
+    dup2(log_fd, STDERR_FILENO);
+    if (log_fd > STDERR_FILENO) close(log_fd);
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+  } else {
+    LOGE("open node.log failed");
   }
 
   std::vector<std::string> args = {"node", runner, bundle};

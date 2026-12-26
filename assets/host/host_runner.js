@@ -36,7 +36,19 @@ async function main() {
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 }
+function reportError(tag, e) {
+  // Full stack, capped: on Android stderr is dup2'd to node.log and
+  // ONLY_ERROR_FILE points at the same file, so the UI error detail
+  // shows the real cause instead of a bare exit code.
+  const text = tag + ' ' + String((e && e.stack) || e).slice(0, 4000) + '\n';
+  try { process.stderr.write(text); } catch {}
+  if (process.env.ONLY_ERROR_FILE) {
+    try { fs.appendFileSync(process.env.ONLY_ERROR_FILE, text); } catch {}
+  }
+}
+process.on('uncaughtException', (e) => { reportError('HOST_UNCAUGHT', e); process.exit(1); });
+process.on('unhandledRejection', (e) => { reportError('HOST_UNHANDLED_REJECTION', e); process.exit(1); });
 main().catch((e) => {
-  process.stderr.write('HOST_ERROR ' + e.name + ' ' + String(e.message).slice(0, 300) + '\n');
+  reportError('HOST_ERROR', e);
   process.exit(1);
 });

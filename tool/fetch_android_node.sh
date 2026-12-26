@@ -56,3 +56,24 @@ else
   echo "readelf not found; skipping 16KB alignment check"
 fi
 echo "Android libnode $VERSION ready in $JNILIBS"
+
+# Regression guard (v1.0.2 real-device failure): libnode.so DT_NEEDEDs
+# libc++_shared.so. If the app does not package it (ANDROID_STL=c++_shared
+# + linking c++_shared in CMake), System.loadLibrary("node") throws
+# UnsatisfiedLinkError and Node never starts. Fail the build loudly here
+# instead of shipping an APK that cannot load Node.
+if command -v readelf >/dev/null 2>&1; then
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    if readelf -d "$JNILIBS/$abi/libnode.so" | grep -q 'libc++_shared\.so'; then
+      grep -q 'ANDROID_STL=c++_shared' "$ROOT/android/app/build.gradle.kts" || {
+        echo "ERROR: $abi libnode needs libc++_shared.so but ANDROID_STL=c++_shared missing in build.gradle.kts" >&2
+        exit 1
+      }
+      grep -q 'c++_shared' "$ROOT/android/app/src/main/cpp/CMakeLists.txt" || {
+        echo "ERROR: $abi libnode needs libc++_shared.so but CMakeLists does not link c++_shared" >&2
+        exit 1
+      }
+    fi
+  done
+  echo "libc++_shared packaging guard OK"
+fi

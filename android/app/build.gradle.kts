@@ -34,7 +34,12 @@ android {
         // CMake still receives ANDROID_ABI per split variant, so
         // jniLibs/<abi>/libnode.so is picked up correctly per APK.
         externalNativeBuild {
-            cmake { cppFlags += "-std=c++17" }
+            cmake {
+                cppFlags += "-std=c++17"
+                // Package libc++_shared.so: libnode.so DT_NEEDEDs it;
+                // missing it = UnsatisfiedLinkError at loadLibrary("node").
+                arguments += "-DANDROID_STL=c++_shared"
+            }
         }
     }
 
