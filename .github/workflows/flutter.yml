@@ -1,0 +1,70 @@
+# Only影视 CI 供稿（安卓 + Windows 先行）
+# 同步方式：GitHub App 无 workflows 权限，本文件需经网页复制到
+# .github/workflows/flutter.yml 后生效（HupuHub 同款流程）。
+# 签名：ONLY_KEYSTORE_B64 / ONLY_KEYSTORE_PASSWORD / ONLY_KEY_ALIAS /
+# ONLY_KEY_PASSWORD 四个 Secrets；未配置时 release 用 debug 签名，
+# 不是正式包，覆盖安装正式包会失败，日志会明示。
+name: Flutter Build (Android + Windows)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Decode binary assets (icons / gradle wrapper)
+        run: bash tool/decode_binary_assets.sh
+      - name: Restore keystore from Secrets (if configured)
+        env:
+          ONLY_KEYSTORE_B64: ${{ secrets.ONLY_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ONLY_KEYSTORE_B64" ]; then
+            echo "$ONLY_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/only.keystore"
+            echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secrets configured; release APK will use DEBUG signing and is not an official build."
+          fi
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      # Split per ABI: arm64 phones/new TVs, armeabi-v7a old TV boxes,
+      # x86_64 emulators. Volume note: stored (extractNativeLibs=false,
+      # ~86-90MB download, no double install space) vs compressed
+      # (~33-35MB download, ~86MB extracted on install) - decide per
+      # channel before first release; default Flutter packaging for now.
+      - name: Build APKs (split per ABI)
+        env:
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_KEYSTORE_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-Android
+          path: build/app/outputs/flutter-apk/*.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Decode binary assets
+        shell: bash
+        run: bash tool/decode_binary_assets.sh
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter build windows --release
+      # TODO(next batch): bundle official node.exe into
+      # build/windows/x64/runner/Release/node/ before zipping.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-Windows
+          path: build/windows/x64/runner/Release/
