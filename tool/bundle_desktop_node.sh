@@ -43,8 +43,75 @@ else
 fi
 
 BASE="node-v${VERSION}-$([ "$PLATFORM" = windows ] && echo win || echo darwin)-${ARCH}"
+
+# Extract node.exe + LICENSE (flat) from the Windows zip. Git Bash on
+# CI runners has no unzip, so use a fallback chain: real Python
+# (py launcher, then python3, then python - each probed, because the
+# Microsoft Store placeholder stubs fail the probe), PowerShell
+# Expand-Archive, 7z, and finally unzip where it exists.
+extract_windows_node() {
+  local zip="$CACHE/$FILE" out="$DEST/node"
+  local members=("$BASE/node.exe" "$BASE/LICENSE")
+
+  local py_cmd=()
+  if command -v py >/dev/null 2>&1 && py -3 -c 'import zipfile' >/dev/null 2>&1; then
+    py_cmd=(py -3)
+  elif command -v python3 >/dev/null 2>&1 && python3 -c 'import zipfile' >/dev/null 2>&1; then
+    py_cmd=(python3)
+  elif command -v python >/dev/null 2>&1 && python -c 'import zipfile' >/dev/null 2>&1; then
+    py_cmd=(python)
+  fi
+  if [ "${#py_cmd[@]}" -gt 0 ]; then
+    "${py_cmd[@]}" - "$zip" "$out" "${members[@]}" <<'PYEOF'
+import os, shutil, sys, zipfile
+zip_path, out, members = sys.argv[1], sys.argv[2], sys.argv[3:]
+os.makedirs(out, exist_ok=True)
+with zipfile.ZipFile(zip_path) as zf:
+    names = set(zf.namelist())
+    for member in members:
+        if member not in names:
+            sys.exit(f"missing {member} in {zip_path}")
+        with zf.open(member) as src, open(os.path.join(out, os.path.basename(member)), "wb") as dst:
+            shutil.copyfileobj(src, dst)
+PYEOF
+    return
+  fi
+
+  local ps=""
+  if command -v powershell >/dev/null 2>&1; then ps="powershell";
+  elif command -v pwsh >/dev/null 2>&1; then ps="pwsh"; fi
+  if [ -n "$ps" ]; then
+    local win_zip="$zip" win_tmp
+    if command -v cygpath >/dev/null 2>&1; then win_zip="$(cygpath -w "$zip")"; fi
+    local tmp
+    tmp="$(mktemp -d)"
+    win_tmp="$tmp"
+    if command -v cygpath >/dev/null 2>&1; then win_tmp="$(cygpath -w "$tmp")"; fi
+    "$ps" -NoProfile -NonInteractive -Command \
+      "Expand-Archive -LiteralPath '$win_zip' -DestinationPath '$win_tmp' -Force"
+    mv "$tmp/$BASE/node.exe" "$tmp/$BASE/LICENSE" "$out/"
+    rm -rf "$tmp"
+    return
+  fi
+
+  if command -v 7z >/dev/null 2>&1; then
+    7z e -y -bso0 -bsp0 -o"$out" "$zip" "${members[@]}" >/dev/null
+    return
+  fi
+  if command -v 7za >/dev/null 2>&1; then
+    7za e -y -bso0 -bsp0 -o"$out" "$zip" "${members[@]}" >/dev/null
+    return
+  fi
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -o -q -j "$zip" "${members[@]}" -d "$out"
+    return
+  fi
+  echo "no zip extractor found (need python, PowerShell, 7z or unzip)" >&2
+  exit 1
+}
+
 if [ "$PLATFORM" = windows ]; then
-  unzip -o -q -j "$CACHE/$FILE" "$BASE/node.exe" "$BASE/LICENSE" -d "$DEST/node"
+  extract_windows_node
   mv "$DEST/node/LICENSE" "$DEST/node/NODE-LICENSE.txt"
   ls -lh "$DEST/node/node.exe"
 else

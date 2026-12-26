@@ -27,9 +27,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // libnode (digidem nodejs-mobile) ships these three ABIs;
-        // split-per-abi APKs keep each download single-ABI.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // No ndk.abiFilters here: `flutter build apk --split-per-abi`
+        // makes the Flutter Gradle plugin set splits.abi filters
+        // (arm64-v8a / armeabi-v7a / x86_64, Flutter's default target
+        // platforms), and AGP rejects abiFilters alongside splits.
+        // CMake still receives ANDROID_ABI per split variant, so
+        // jniLibs/<abi>/libnode.so is picked up correctly per APK.
         externalNativeBuild {
             cmake { cppFlags += "-std=c++17" }
         }
