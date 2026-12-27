@@ -215,6 +215,22 @@ class _ShellPageState extends State<ShellPage> {
         dataDir: dataDir,
       );
       final client = CatClient(port, logFilePath: '$dataDir/node.log');
+      // Stale-port recovery: if the :node process died/restarted on a
+      // new port, old pages get refused; restart source once and hand
+      // the client the new port instead of erroring forever.
+      client.onDead = () async {
+        await host!.stop();
+        final newPort = await host.start(
+            bundlePath: await _manager.bundlePath(config.id),
+            dataDir: dataDir);
+        client.port = newPort;
+        final freshSites = await client.sites();
+        if (mounted) {
+          setState(() =>
+              _runtime = SourceRuntime(config, host, client, freshSites));
+        }
+        return newPort;
+      };
       final sites = await client.sites();
       if (mounted) {
         setState(() => _runtime = SourceRuntime(config, host!, client, sites));
@@ -784,9 +800,7 @@ class _HomePageState extends State<HomePage> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_error!,
-                            style:
-                                const TextStyle(color: Colors.orangeAccent)),
+                        ErrorDetail(error: _error!),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
                             onPressed: () => _tid == null
@@ -861,6 +875,17 @@ class _DetailPageState extends State<DetailPage> {
         _error = null;
       });
     }
+    // Douban/info sites: detail API triggers a slow full search
+    // inside the bundle (40s+ then 500). Skip it, go straight to
+    // bounded aggregate search for playable results.
+    final isInfoSite = widget.site.name.contains('豆瓣') ||
+        widget.site.key.toLowerCase().contains('douban');
+    if (isInfoSite) {
+      _lines = [];
+      unawaited(_loadAlternatives());
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
     try {
       final j = await widget.runtime.client.detail(widget.site, widget.item.id);
       final list = ((j['list'] as List?) ?? const []).whereType<Map>();
@@ -884,12 +909,13 @@ class _DetailPageState extends State<DetailPage> {
         .where((s) =>
             s.key != widget.site.key &&
             widget.runtime.config.siteEnabled(s.key))
-        .take(40)
+        .take(12)
         .toList();
     final found = <(CatSite, VodItem)>[];
     await Future.wait(sites.map((s) async {
       try {
-        for (final it in await widget.runtime.client.search(s, kw)) {
+        for (final it in await widget.runtime.client
+            .search(s, kw, timeout: const Duration(seconds: 8))) {
           if (it.name.contains(kw) && !isGenericVodName(it.name)) {
             found.add((s, it));
           }
@@ -998,8 +1024,7 @@ class _DetailPageState extends State<DetailPage> {
                 if (_loading)
                   const Center(child: CircularProgressIndicator())
                 else if (_error != null) ...[
-                  Text(_error!,
-                      style: const TextStyle(color: Colors.orangeAccent)),
+                  ErrorDetail(error: _error!),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                       onPressed: _load,
@@ -1176,8 +1201,7 @@ class _SearchPageState extends State<SearchPage> {
         if (_error != null)
           Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(_error!,
-                  style: const TextStyle(color: Colors.orangeAccent))),
+              child: ErrorDetail(error: _error!)),
         Expanded(
           child: _results.isEmpty && !_loading
               ? Center(

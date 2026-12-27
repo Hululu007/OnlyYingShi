@@ -5,6 +5,7 @@
 //   POST {site.api}/category|search|detail|play  (same POST-JSON shape;
 //        search/detail/play shapes NOT yet verified against a real bundle,
 //        parsing here is deliberately tolerant)
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -48,7 +49,11 @@ class VodItem {
 class CatClient {
   CatClient(this.port, {HttpClient? http, this.logFilePath})
       : _http = http ?? HttpClient();
-  final int port;
+  int port;
+  /// Called once when the loopback service is dead (refused/reset):
+  /// restarts the source and returns the NEW port. Fixes stale-port
+  /// pages after the :node process restarted on another port.
+  Future<int> Function()? onDead;
   /// `dataDir/node.log` on Android (stdout/stderr of the bundle).
   /// Appended to request errors so /config failures show the real
   /// cause instead of a bare "Connection reset by peer".
@@ -72,11 +77,14 @@ class CatClient {
     }
   }
 
-  Future<dynamic> _getJson(String url) async {
+  Future<dynamic> _getJson(String url,
+      {Duration timeout = const Duration(seconds: 20),
+      bool recovered = false}) async {
     try {
-      final req = await _http.getUrl(Uri.parse(url));
-      final res = await req.close();
-      final body = await res.transform(utf8.decoder).join();
+      final req = await _http.getUrl(Uri.parse(url)).timeout(timeout);
+      final res = await req.close().timeout(timeout);
+      final body =
+          await res.transform(utf8.decoder).join().timeout(timeout);
       if (res.statusCode != 200) {
         throw HttpException(
             'GET $url -> ${res.statusCode}: ${body.length > 2000 ? body.substring(0, 2000) : body}',
@@ -84,17 +92,39 @@ class CatClient {
       }
       return jsonDecode(body);
     } catch (e) {
-      throw HttpException('$e${await _logTail()}', uri: Uri.parse(url));
+      if (!recovered && onDead != null && _isDead(e)) {
+        port = await onDead!();
+        return _getJson(url.replaceFirst(RegExp(r'127\.0\.0\.1:\d+'),
+            '127.0.0.1:$port'),
+            timeout: timeout, recovered: true);
+      }
+      throw HttpException(_friendly(e, timeout) + await _logTail(),
+          uri: Uri.parse(url));
     }
   }
 
-  Future<Map<String, dynamic>> _postJson(String url, Map<String, dynamic> payload) async {
+  bool _isDead(Object e) {
+    final s = '$e';
+    return s.contains('Connection refused') ||
+        s.contains('Connection reset') ||
+        s.contains('Connection closed');
+  }
+
+  String _friendly(Object e, Duration timeout) => e is TimeoutException
+      ? '请求超时（${timeout.inSeconds}秒），源站响应太慢，请重试或换站点。技术详情：$e'
+      : '$e';
+
+  Future<Map<String, dynamic>> _postJson(String url,
+      Map<String, dynamic> payload,
+      {Duration timeout = const Duration(seconds: 15),
+      bool recovered = false}) async {
     try {
-      final req = await _http.postUrl(Uri.parse(url));
+      final req = await _http.postUrl(Uri.parse(url)).timeout(timeout);
       req.headers.contentType = ContentType.json;
       req.write(jsonEncode(payload));
-      final res = await req.close();
-      final body = await res.transform(utf8.decoder).join();
+      final res = await req.close().timeout(timeout);
+      final body =
+          await res.transform(utf8.decoder).join().timeout(timeout);
       if (res.statusCode != 200) {
         throw HttpException(
             'POST $url -> ${res.statusCode}: ${body.length > 2000 ? body.substring(0, 2000) : body}',
@@ -104,7 +134,17 @@ class CatClient {
       if (decoded is Map<String, dynamic>) return decoded;
       return {'data': decoded};
     } catch (e) {
-      throw HttpException('$e${await _logTail()}', uri: Uri.parse(url));
+      if (!recovered && onDead != null && _isDead(e)) {
+        port = await onDead!();
+        return _postJson(
+            url.replaceFirst(
+                RegExp(r'127\.0\.0\.1:\d+'), '127.0.0.1:$port'),
+            payload,
+            timeout: timeout,
+            recovered: true);
+      }
+      throw HttpException(_friendly(e, timeout) + await _logTail(),
+          uri: Uri.parse(url));
     }
   }
 
@@ -156,8 +196,11 @@ class CatClient {
   Future<Map<String, dynamic>> category(CatSite s, String tid, {int page = 1, Map<String, dynamic> filters = const {}}) =>
       _postJson('${_abs(s.api)}/category', {'tid': tid, 'pg': page, 'filter': true, 'filters': filters});
 
-  Future<List<VodItem>> search(CatSite s, String keyword, {int page = 1}) async {
-    final j = await _postJson('${_abs(s.api)}/search', {'wd': keyword, 'pg': page, 'quick': false});
+  Future<List<VodItem>> search(CatSite s, String keyword,
+      {int page = 1, Duration timeout = const Duration(seconds: 15)}) async {
+    final j = await _postJson(
+        '${_abs(s.api)}/search', {'wd': keyword, 'pg': page, 'quick': false},
+        timeout: timeout);
     final list = (j['list'] ?? []) as List;
     return list.whereType<Map>().map((e) => VodItem.fromJson(e.cast<String, dynamic>())).toList();
   }
