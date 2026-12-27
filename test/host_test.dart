@@ -134,6 +134,34 @@ void main() {
       ]);
       expect(sorted.first.item.id, '2');
     });
+    test('play url alternating quality array', () {
+      final req = playRequestFromPayload('t', {
+        'url': [
+          '原画',
+          'http://127.0.0.1:9988/spider/x/3/proxy/quark/src/down/a.bin',
+          '超清',
+          'http://127.0.0.1:9988/spider/x/3/proxy/quark/trans/b.mp4',
+        ],
+        'header': {'Cookie': 'c', 'User-Agent': 'ua'},
+      });
+      expect(req!.qualities.length, 2);
+      expect(req.qualities.first.name, '原画');
+      expect(req.url, contains('/proxy/quark/'));
+      expect(req.headers['Cookie'], 'c');
+    });
+
+    test('indexs flag marks info site', () {
+      final site = CatSite.fromJson({
+        'key': 'nodejs_douban',
+        'name': '豆瓣|首页',
+        'type': 3,
+        'indexs': 1,
+        'api': '/spider/douban/3',
+      });
+      expect(site.isIndexSite, isTrue);
+      expect(isNonVideoSite(site), isTrue);
+    });
+
     test('playRequestFromPayload forwards headers', () {
       final req = playRequestFromPayload('t', {
         'parse': 0,

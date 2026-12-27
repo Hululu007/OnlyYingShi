@@ -73,6 +73,10 @@ List<SiteSearchHit> sortHits(String keyword, List<SiteSearchHit> hits) {
   return out;
 }
 
+/// Sites that ate a full timeout are skipped for 10 minutes
+/// (UnBox-style), so repeat searches stay fast.
+final _timeoutBlacklist = <String, DateTime>{};
+
 class AggregateSearch {
   AggregateSearch(this.client);
   final CatClient client;
@@ -89,16 +93,18 @@ class AggregateSearch {
   Stream<SearchProgress> run(
     List<CatSite> sites,
     String keyword, {
-    int concurrency = 14,
-    Duration siteTimeout = const Duration(seconds: 7),
+    int concurrency = 16,
+    Duration siteTimeout = const Duration(seconds: 12),
     bool requireTitleMatch = false,
   }) async* {
     _cancelled = false;
     final total = sites.length;
     final queue = <CatSite>[];
     var skipped = 0;
+    final now = DateTime.now();
+    _timeoutBlacklist.removeWhere((_, until) => until.isBefore(now));
     for (final s in sites) {
-      if (isNonVideoSite(s)) {
+      if (isNonVideoSite(s) || _timeoutBlacklist.containsKey(s.key)) {
         skipped++;
       } else {
         queue.add(s);
@@ -139,6 +145,10 @@ class AggregateSearch {
             final dedupe = '${site.key}|${it.id}|${it.name}';
             if (seen.add(dedupe)) hits.add(SiteSearchHit(site, it));
           }
+        } on TimeoutException {
+          _timeoutBlacklist[site.key] = DateTime.now().add(
+            const Duration(minutes: 10),
+          );
         } catch (_) {
           // One slow/dead site must not sink the aggregate.
         }

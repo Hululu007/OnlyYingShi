@@ -5,13 +5,16 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
+import 'host/action_server.dart';
 import 'host/cat_client.dart';
 import 'host/credential_store.dart';
 import 'host/pan_providers.dart';
@@ -24,6 +27,8 @@ import 'player/player_page.dart';
 const kVersion = '1.0.7';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
+final navigatorKey = GlobalKey<NavigatorState>();
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// Poster anti-hotlink headers: many CDNs 403 without Referer/UA.
 Map<String, String> posterHeaders(String url) {
@@ -218,6 +223,8 @@ class OnlyApp extends StatelessWidget {
   const OnlyApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: navigatorKey,
+    scaffoldMessengerKey: messengerKey,
     title: 'Only影视',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
@@ -270,7 +277,73 @@ class _ShellPageState extends State<ShellPage> {
   @override
   void initState() {
     super.initState();
+    actionServer.handler = _handleBundleAction;
     _init();
+  }
+
+  /// messageToDart actions from the running bundle.
+  Future<Object?> _handleBundleAction(
+    String action,
+    Map<String, dynamic> opt,
+  ) async {
+    switch (action) {
+      case 'toast':
+        final msg = '${opt['message'] ?? ''}';
+        if (msg.isNotEmpty) {
+          messengerKey.currentState?.showSnackBar(SnackBar(content: Text(msg)));
+        }
+        return null;
+      case 'openInternalWebview':
+      case 'openExternalWebview':
+        final url = '${opt['url'] ?? ''}';
+        if (url.startsWith('http')) {
+          navigatorKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => BundleWebPage(url: url, title: '源页面'),
+            ),
+          );
+        }
+        return null;
+      case 'saveProfile':
+        final store = SecureCredentialStore();
+        for (final e in opt.entries) {
+          await store.save('profile_${e.key}', jsonEncode(e.value));
+        }
+        return null;
+      case 'queryProfile':
+        final store = SecureCredentialStore();
+        final out = <String, dynamic>{};
+        for (final k in opt.keys) {
+          final v = await store.read('profile_$k');
+          if (v != null) {
+            try {
+              out[k] = jsonDecode(v);
+            } catch (_) {
+              out[k] = v;
+            }
+          }
+        }
+        return out;
+      case 'urlPush':
+        final url = '${opt['url'] ?? ''}';
+        if (url.startsWith('http')) {
+          navigatorKey.currentState?.push(
+            MaterialPageRoute<void>(
+              builder: (_) => PlayerPage(
+                request: PlayRequest(
+                  title: '${opt['name'] ?? '推送播放'}',
+                  url: url,
+                ),
+              ),
+            ),
+          );
+        }
+        return null;
+      case 'getPlayInfo':
+        return <String, dynamic>{};
+      default:
+        return null;
+    }
   }
 
   Future<void> _init() async {
@@ -336,6 +409,13 @@ class _ShellPageState extends State<ShellPage> {
           await rootBundle.loadString('assets/host/ca-certificates.crt'),
           flush: true,
         );
+      } catch (_) {}
+      // Action bridge: host_runner forwards messageToDart calls to
+      // this port (read from dart_port.txt in the data dir).
+      try {
+        final dartPort = await actionServer.start();
+        await File('$dataDir/dart_port.txt')
+            .writeAsString('$dartPort', flush: true);
       } catch (_) {}
       final port = await host.start(
         bundlePath: await _manager.bundlePath(config.id),
@@ -1354,7 +1434,10 @@ class _DetailPageState extends State<DetailPage> {
     // Douban/info sites: detail API triggers a slow full search
     // inside the bundle (40s+ then 500). Skip it, go straight to
     // bounded aggregate search for playable results.
+    // Protocol-declared info site (indexs=1, e.g. Douban); name
+    // check kept only as fallback for bundles that omit the flag.
     final isInfoSite =
+        widget.site.isIndexSite ||
         widget.site.name.contains('豆瓣') ||
         widget.site.key.toLowerCase().contains('douban');
     if (isInfoSite) {
@@ -1969,6 +2052,45 @@ class LibraryPage extends StatelessWidget {
   );
 }
 
+/// In-app WebView for the bundle's own config center (root of the
+/// local service) and bundle-requested pages. Drive QR login happens
+/// there; credentials are stored by the bundle itself.
+class BundleWebPage extends StatefulWidget {
+  const BundleWebPage({super.key, required this.url, required this.title});
+  final String url;
+  final String title;
+  @override
+  State<BundleWebPage> createState() => _BundleWebPageState();
+}
+
+class _BundleWebPageState extends State<BundleWebPage> {
+  WebViewController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.isWindows) {
+      _controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..loadRequest(Uri.parse(widget.url));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: _controller == null
+        ? Padding(
+            padding: const EdgeInsets.all(24),
+            child: SelectableText(
+              '当前平台暂不支持内嵌网页，请在浏览器打开：\n${widget.url}',
+              style: const TextStyle(height: 1.7),
+            ),
+          )
+        : WebViewWidget(controller: _controller!),
+  );
+}
+
 class ConfigPage extends StatefulWidget {
   const ConfigPage({
     super.key,
@@ -2283,6 +2405,31 @@ class _ConfigPageState extends State<ConfigPage> {
           '凭据加密存在本机安全存储，启动时注入源，不进日志、不上传。'
           '配置常用的即可，不必全部配置。',
           style: TextStyle(color: Colors.white60, height: 1.6),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: widget.runtime == null
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BundleWebPage(
+                      url: 'http://127.0.0.1:${widget.runtime!.client.port}/',
+                      title: '源配置中心',
+                    ),
+                  ),
+                ),
+          icon: const Icon(Icons.settings_suggest_outlined),
+          label: Text(
+            widget.runtime == null
+                ? '源启动后可打开源配置中心扫码登录网盘'
+                : '打开源配置中心（扫码登录夸克/UC/115/阿里并入库）',
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          '推荐用上面的源配置中心扫码登录（源自带页面，凭据由源自己保存）；'
+          '下面的扫码/粘贴是兜底方式。',
+          style: TextStyle(color: Colors.white38, fontSize: 12, height: 1.6),
         ),
         const SizedBox(height: 10),
         for (final provider in kPanProviders)

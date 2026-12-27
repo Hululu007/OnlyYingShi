@@ -31,8 +31,43 @@ globalThis.catServerFactory = (handler) => {
   });
   return server;
 };
-globalThis.catDartServerPort = () => 0;
-globalThis.messageToDart = async () => null;
+function dartPort() {
+  if (process.env.ONLY_DART_PORT) return Number(process.env.ONLY_DART_PORT);
+  try {
+    const f = path.join(process.cwd(), 'dart_port.txt');
+    return Number(fs.readFileSync(f, 'utf8').trim()) || 0;
+  } catch { return 0; }
+}
+globalThis.catDartServerPort = () => dartPort();
+// Source -> shell actions (toast/openInternalWebview/saveProfile/
+// queryProfile/urlPush/getPlayInfo...). Forwarded to the Dart action
+// server on loopback; the JSON result is returned to the bundle, so
+// queryProfile/getPlayInfo get real values instead of null.
+globalThis.messageToDart = async (msg) => {
+  const port = dartPort();
+  if (!port) return null;
+  try {
+    const body = JSON.stringify(msg || {});
+    const result = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { host: '127.0.0.1', port, path: '/action', method: 'POST',
+          headers: { 'content-type': 'application/json',
+                     'content-length': Buffer.byteLength(body) } },
+        (res) => {
+          let data = '';
+          res.on('data', (c) => { data += c; });
+          res.on('end', () => resolve(data));
+        });
+      req.on('error', reject);
+      req.setTimeout(15000, () => req.destroy(new Error('action timeout')));
+      req.end(body);
+    });
+    try { return JSON.parse(result); } catch { return result; }
+  } catch (e) {
+    reportError('HOST_ACTION_ERROR', e);
+    return null;
+  }
+};
 
 async function main() {
   const bundle = path.resolve(process.argv[2]);

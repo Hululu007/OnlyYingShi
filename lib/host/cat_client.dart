@@ -16,17 +16,27 @@ class CatSite {
     required this.key,
     required this.name,
     required this.api,
+    this.indexs = 0,
+    this.type = 3,
     this.raw = const {},
   });
   final String key;
   final String name;
   final String api;
+
+  /// Protocol flag: indexs=1 marks an index/info site (e.g. Douban);
+  /// clicking its items jumps to aggregate search instead of detail.
+  final int indexs;
+  final int type;
+  bool get isIndexSite => indexs == 1;
   final Map<String, dynamic> raw;
 
   factory CatSite.fromJson(Map<String, dynamic> j) => CatSite(
     key: '${j['key'] ?? ''}',
     name: '${j['name'] ?? j['key'] ?? ''}',
     api: '${j['api'] ?? ''}',
+    indexs: j['indexs'] is num ? (j['indexs'] as num).toInt() : 0,
+    type: j['type'] is num ? (j['type'] as num).toInt() : 3,
     raw: j,
   );
 }
