@@ -1143,7 +1143,7 @@ class _PlayerPageState extends State<PlayerPage> {
             : (ep?.url ?? ''),
         title: widget.vod.title,
         flag: _currentSource?.name ?? '',
-        episodeName: ep?.name ?? '',
+        episodeName: '${ep?.name ?? ''} ${ep?.panFileName ?? ''}',
         cover: widget.vod.posterUrl,
         siteKey: widget.vod.siteKey,
         vodId: widget.vod.id,
@@ -2834,6 +2834,19 @@ class _PlayerPageState extends State<PlayerPage> {
           break;
         }
       }
+    }
+    // Bundle config advertises danmuSearchUrl on its nominal loopback
+    // port (e.g. 2333); the running bundle may listen elsewhere.
+    final bundleUri = Uri.tryParse(widget.sourceManager.activeBundleUrl ?? '');
+    final danmuUri = Uri.tryParse(danmuSearchUrl);
+    if (bundleUri != null &&
+        danmuUri != null &&
+        (danmuUri.host == '127.0.0.1' || danmuUri.host == 'localhost') &&
+        bundleUri.hasPort &&
+        danmuUri.port != bundleUri.port) {
+      danmuSearchUrl = danmuUri
+          .replace(host: bundleUri.host, port: bundleUri.port)
+          .toString();
     }
     try {
       final result = await DanmakuLoader().loadForPlayback(

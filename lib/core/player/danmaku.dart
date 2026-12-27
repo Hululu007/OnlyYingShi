@@ -1227,7 +1227,9 @@ class DanmakuRequestContext {
       title: title,
       episodeName: episodeName,
       episodeIndex: episodeIndex,
-      episodeNumber: episodeIndex == null ? null : episodeIndex + 1,
+      episodeNumber:
+          DanmakuMatcher.extractEpisodeNumber(episodeName) ??
+          (episodeIndex == null ? null : episodeIndex + 1),
       id: id,
       siteKey: siteKey,
       flag: flag,
@@ -1250,9 +1252,9 @@ class DanmakuRequestContext {
   final String flag;
 
   int? get effectiveEpisodeNumber =>
+      DanmakuMatcher.extractEpisodeNumber(episodeName) ??
       episodeNumber ??
-      (episodeIndex == null ? null : episodeIndex! + 1) ??
-      DanmakuMatcher.extractEpisodeNumber(episodeName);
+      (episodeIndex == null ? null : episodeIndex! + 1);
 
   int? get effectiveEpisodeIndex =>
       episodeIndex ??

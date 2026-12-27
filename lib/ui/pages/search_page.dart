@@ -688,21 +688,19 @@ class SearchPageState extends State<SearchPage> {
     final prefix = withKeyword ? '「$_activeKeyword」· ' : '';
     final sites = '已搜 ${_searchedSiteKeys.length}/$_totalSearchableSites 站';
     if (_filteringLowRelevance) {
-      return '$prefix精确 $_exactCount 条 · 高相关共 $_highRelevanceCount 条 · '
-          '已隐藏低相关 $_hiddenCount 条（共 $_totalResultCount 条）· $sites';
+      return '$prefix精确 $_exactCount 条 · $sites';
     }
     if (_relevanceFilterActive && _hiddenCount > 0) {
-      return '$prefix已显示全部 $_totalResultCount 条'
-          '（含低相关 $_hiddenCount 条）· $sites';
+      return '$prefix全部 $_totalResultCount 条 · $sites';
     }
     if (_activeKeyword.isNotEmpty &&
         !PinyinSuggestService.isPinyinInitialQuery(_activeKeyword) &&
         _totalResultCount > 0 &&
         _highRelevanceCount == 0 &&
         !_isSearching) {
-      return '$prefix未找到精确/高相关 · 显示全部 $_totalResultCount 条 · $sites';
+      return '$prefix全部 $_totalResultCount 条 · $sites';
     }
-    return '$prefix已聚合 $_totalResultCount 条 · $sites';
+    return '$prefix$_totalResultCount 条 · $sites';
   }
 
   /// Expand/collapse toggle for the held-back low-relevance rows; `null`
@@ -795,7 +793,7 @@ class SearchPageState extends State<SearchPage> {
         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
       ),
       child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         children: [
           _buildSiteRailTile(
             key: const ValueKey('search_site_all'),
@@ -810,7 +808,7 @@ class SearchPageState extends State<SearchPage> {
             onTap: () => setState(() => _selectedSiteFilter = ''),
           ),
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             child: Divider(height: 1, color: CupoColors.hairline),
           ),
           for (final site in sites)
@@ -848,7 +846,7 @@ class SearchPageState extends State<SearchPage> {
     FocusNode? focusNode,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: 1),
       child: CupoFocusableBox(
         key: key,
         focusNode: focusNode,
@@ -856,8 +854,8 @@ class SearchPageState extends State<SearchPage> {
         builder: (_, focused, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           padding: EdgeInsets.symmetric(
-            horizontal: narrow ? 4 : 10,
-            vertical: narrow ? 5 : 8,
+            horizontal: narrow ? 3 : 8,
+            vertical: narrow ? 3 : 5,
           ),
           decoration: BoxDecoration(
             color: selected
@@ -881,7 +879,7 @@ class SearchPageState extends State<SearchPage> {
                   children: [
                     Icon(
                       icon,
-                      size: 15,
+                      size: 13,
                       color: selected
                           ? CupoColors.red
                           : CupoColors.textSecondary,
@@ -894,7 +892,7 @@ class SearchPageState extends State<SearchPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selected ? Colors.white : CupoColors.textPrimary,
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: selected
                             ? FontWeight.w700
                             : FontWeight.w500,
@@ -1232,6 +1230,7 @@ class SearchPageState extends State<SearchPage> {
                         onChanged: _onSearchTextChanged,
                         style: const TextStyle(color: CupoColors.textPrimary),
                         decoration: const InputDecoration(
+                          hintStyle: TextStyle(fontSize: 12.5),
                           hintText: '按确认键唤起系统键盘输入中文',
                           prefixIcon: Icon(
                             Icons.search_rounded,
@@ -1716,8 +1715,10 @@ class SearchPageState extends State<SearchPage> {
                                 onSubmitted: _startSearch,
                                 style: const TextStyle(
                                   color: CupoColors.textPrimary,
+                                  fontSize: 13,
                                 ),
                                 decoration: InputDecoration(
+                                  hintStyle: TextStyle(fontSize: 12.5),
                                   hintText:
                                       widget.sourceManager.hasCloudDriveBound
                                       ? '搜索片名、剧集、演员（已绑网盘，4K 源优先置顶）'
