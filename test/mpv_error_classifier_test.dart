@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:only_yingshi/core/player/mpv_error_classifier.dart';
 import 'package:only_yingshi/core/player/player_aspect_mode.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
@@ -480,8 +482,17 @@ void main() {
     });
   });
 
-  test('app version metadata matches 1.0.9+10 release bump', () {
-    expect(kAppVersion, '1.0.9');
-    expect(kAppBuildNumber, 10);
+  test('app version metadata matches pubspec version', () {
+    // Read pubspec dynamically so this guard never goes stale on a
+    // version bump; it only fails when the compiled constants drift
+    // from the single source of truth in pubspec.yaml.
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(
+      r'^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$',
+      multiLine: true,
+    ).firstMatch(pubspec);
+    expect(match, isNotNull, reason: 'pubspec.yaml version line not found');
+    expect(kAppVersion, match!.group(1));
+    expect(kAppBuildNumber, int.parse(match.group(2)!));
   });
 }

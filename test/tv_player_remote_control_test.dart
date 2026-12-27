@@ -200,10 +200,13 @@ void main() {
       await _press(t, down);
       expect(find.byKey(const Key('player_tv_remote_hint')), findsOneWidget);
       _focused('play_pause');
+      // Order matches the OSD pill row in player_page.dart; the danmaku
+      // pill sits between speed and dovi since v1.1.0.
       for (final id in [
         'next_ep',
         'quality',
         'speed',
+        'danmaku',
         'dovi',
         'tracks',
         'aspect',
@@ -217,6 +220,7 @@ void main() {
       }
       await _press(t, left);
       await _press(t, left);
+      await _press(t, left);
       _focused('tracks');
       await _press(t, ok);
       expect(find.text('立体声 2.0'), findsOneWidget);
@@ -224,7 +228,7 @@ void main() {
       await t.pumpAndSettle();
       await _press(t, LogicalKeyboardKey.contextMenu);
       _focused('play_pause');
-      for (var i = 0; i < 7; i++) {
+      for (var i = 0; i < 8; i++) {
         await _press(t, right);
       }
       await _press(t, ok);
