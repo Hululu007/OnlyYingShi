@@ -270,8 +270,9 @@ class _PosterCardState extends State<PosterCard> {
                                           ),
                                           decoration: BoxDecoration(
                                             color: const Color(0xCC0A0B0E),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
                                             border: Border.all(
                                               color: CupoColors.hairlineStrong,
                                               width: 0.7,
@@ -302,11 +303,14 @@ class _PosterCardState extends State<PosterCard> {
                                         ),
                                         decoration: BoxDecoration(
                                           color: const Color(0xD90A0B0E),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
                                         ),
                                         child: Text(
                                           parsedScore.toStringAsFixed(1),
+                                          maxLines: 1,
+                                          softWrap: false,
                                           style: const TextStyle(
                                             color: CupoColors.gold,
                                             fontSize: 10.5,
@@ -363,12 +367,14 @@ class _PosterCardState extends State<PosterCard> {
                                             color: sourceBadge.isPan
                                                 ? const Color(0xDE1B1409)
                                                 : const Color(0xDE0B2019),
-                                            borderRadius:
-                                                BorderRadius.circular(5),
+                                            borderRadius: BorderRadius.circular(
+                                              5,
+                                            ),
                                             border: Border.all(
                                               color: sourceBadge.isPan
-                                                  ? CupoColors.gold
-                                                      .withValues(alpha: 0.78)
+                                                  ? CupoColors.gold.withValues(
+                                                      alpha: 0.78,
+                                                    )
                                                   : const Color(0xCC4ADE80),
                                               width: 0.75,
                                             ),
@@ -400,7 +406,10 @@ class _PosterCardState extends State<PosterCard> {
                                   color: Colors.white.withValues(alpha: 0.2),
                                   alignment: Alignment.centerLeft,
                                   child: FractionallySizedBox(
-                                    widthFactor: widget.progress!.clamp(0.02, 1.0),
+                                    widthFactor: widget.progress!.clamp(
+                                      0.02,
+                                      1.0,
+                                    ),
                                     child: Container(color: CupoColors.red),
                                   ),
                                 ),
@@ -411,16 +420,20 @@ class _PosterCardState extends State<PosterCard> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    displayTitle.isNotEmpty ? displayTitle : widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _active
-                          ? Colors.white
-                          : CupoColors.textPrimary.withValues(alpha: 0.92),
-                      fontSize: 13,
-                      fontWeight: _active ? FontWeight.w700 : FontWeight.w500,
+                  SizedBox(
+                    height: 34,
+                    child: Text(
+                      displayTitle.isNotEmpty ? displayTitle : widget.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _active
+                            ? Colors.white
+                            : CupoColors.textPrimary.withValues(alpha: 0.92),
+                        fontSize: 13,
+                        fontWeight: _active ? FontWeight.w700 : FontWeight.w500,
+                        height: 1.25,
+                      ),
                     ),
                   ),
                   if (widget.subtitle.isNotEmpty) ...[
@@ -450,25 +463,29 @@ class _PosterCardState extends State<PosterCard> {
         PosterUrlSanitizer.isPlaceholderUrl(url)) {
       return _buildPlaceholder();
     }
-    final provider = widget.debugImageProvider ??
-        CachedNetworkImageProvider(url,
-            headers: MediaMetaService.imageHeadersFor(url));
-    return LayoutBuilder(builder: (context, constraints) {
-      final displayWidth = constraints.maxWidth;
-      int? width;
-      if (displayWidth.isFinite && displayWidth > 0) {
-        final pixels =
-            displayWidth * MediaQuery.devicePixelRatioOf(context) * 1.04;
-        width = max(64, (pixels / 64).ceil() * 64);
-      }
-      return _GuardedPosterImage(
-        imageProvider: ResizeImage.resizeIfNeeded(width, null, provider),
-        placeholder: _buildPlaceholder(),
-        onInvalidImage: () => _notifyPosterInvalid(
-          url.isNotEmpty ? url : 'debug://poster',
-        ),
-      );
-    });
+    final provider =
+        widget.debugImageProvider ??
+        CachedNetworkImageProvider(
+          url,
+          headers: MediaMetaService.imageHeadersFor(url),
+        );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final displayWidth = constraints.maxWidth;
+        int? width;
+        if (displayWidth.isFinite && displayWidth > 0) {
+          final pixels =
+              displayWidth * MediaQuery.devicePixelRatioOf(context) * 1.04;
+          width = max(64, (pixels / 64).ceil() * 64);
+        }
+        return _GuardedPosterImage(
+          imageProvider: ResizeImage.resizeIfNeeded(width, null, provider),
+          placeholder: _buildPlaceholder(),
+          onInvalidImage: () =>
+              _notifyPosterInvalid(url.isNotEmpty ? url : 'debug://poster'),
+        );
+      },
+    );
   }
 
   Widget _buildPlaceholder() {
@@ -477,7 +494,7 @@ class _PosterCardState extends State<PosterCard> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF1A1E29), Color(0xFF11131A)],
+          colors: [Color(0xFF232838), Color(0xFF14171F), Color(0xFF2A1216)],
         ),
       ),
       alignment: Alignment.center,
@@ -485,10 +502,15 @@ class _PosterCardState extends State<PosterCard> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.movie_creation_outlined,
-            color: CupoColors.textMuted,
-            size: 28,
+          Text(
+            TitleCleaner.cleanTitle(widget.title).isEmpty
+                ? 'Only'
+                : TitleCleaner.cleanTitle(widget.title).characters.first,
+            style: const TextStyle(
+              color: CupoColors.red,
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -496,10 +518,7 @@ class _PosterCardState extends State<PosterCard> {
             maxLines: 2,
             textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: CupoColors.textMuted,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: CupoColors.textMuted, fontSize: 11),
           ),
         ],
       ),

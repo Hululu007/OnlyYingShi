@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -327,6 +328,11 @@ class _DetailPageState extends State<DetailPage> {
   bool _reversedOrder = false;
   int _selectedRouteIndex = 0;
   int _selectedChunkIndex = 0;
+  final List<VodItem> _sameTitleResults = [];
+  bool _sameTitleSearching = false;
+  bool _sameTitleDone = false;
+  StreamSubscription<SearchChunk>? _sameTitleSub;
+  int _sameTitleSeq = 0;
 
   @override
   void initState() {
@@ -388,14 +394,91 @@ class _DetailPageState extends State<DetailPage> {
           _selectedRouteIndex = 0;
         }
       });
+      if (_vod.playSources.isEmpty) _startSameTitleSearch();
     } catch (e) {
       if (mounted) {
         setState(() {
           _isLoadingDetail = false;
           _detailError = '详情加载失败：$e';
         });
+        _startSameTitleSearch();
       }
     }
+  }
+
+  @override
+  void dispose() {
+    _sameTitleSub?.cancel();
+    super.dispose();
+  }
+
+  void _startSameTitleSearch() {
+    if (_sameTitleSearching || _sameTitleDone) return;
+    final kw = TitleCleaner.cleanTitle(_vod.title);
+    if (kw.isEmpty) return;
+    final seq = ++_sameTitleSeq;
+    final targetKey = TitleCleaner.normalizeKey(kw);
+    setState(() => _sameTitleSearching = true);
+    _sameTitleSub?.cancel();
+    _sameTitleSub = widget.sourceManager
+        .searchStream(kw, concurrency: 16)
+        .listen(
+          (chunk) {
+            if (!mounted || seq != _sameTitleSeq) return;
+            if (chunk.completed) {
+              setState(() {
+                _sameTitleSearching = false;
+                _sameTitleDone = true;
+              });
+              return;
+            }
+            final fresh = <VodItem>[];
+            for (final item in chunk.items) {
+              if (item.siteKey == _vod.siteKey && item.id == _vod.id) continue;
+              final key = TitleCleaner.normalizeKey(
+                TitleCleaner.cleanTitle(item.title),
+              );
+              if (key != targetKey && !key.contains(targetKey)) continue;
+              if (_sameTitleResults.any(
+                (e) => e.siteKey == item.siteKey && e.id == item.id,
+              )) {
+                continue;
+              }
+              fresh.add(item);
+            }
+            if (fresh.isNotEmpty) {
+              setState(() => _sameTitleResults.addAll(fresh));
+            }
+          },
+          onDone: () {
+            if (!mounted || seq != _sameTitleSeq) return;
+            setState(() {
+              _sameTitleSearching = false;
+              _sameTitleDone = true;
+            });
+          },
+          onError: (_) {
+            if (!mounted || seq != _sameTitleSeq) return;
+            setState(() {
+              _sameTitleSearching = false;
+              _sameTitleDone = true;
+            });
+          },
+        );
+  }
+
+  Future<void> _openSameTitleResult(VodItem item) async {
+    _sameTitleSub?.cancel();
+    setState(() {
+      _vod = _withOrderedRoutes(item);
+      _sameTitleResults.clear();
+      _sameTitleSearching = false;
+      _sameTitleDone = false;
+      _selectedRouteIndex = 0;
+      _selectedChunkIndex = 0;
+      _refreshLocalState();
+    });
+    await _loadMetadataAndDetail();
   }
 
   Future<void> _toggleFavorite() async {
@@ -519,6 +602,32 @@ class _DetailPageState extends State<DetailPage> {
     };
   }
 
+  List<String> _detailTags({
+    required String effectiveYear,
+    required String cleanRemark,
+  }) {
+    final seen = <String>{};
+    final tags = <String>[];
+    void add(String raw) {
+      for (final part in raw.split(RegExp(r'[/／,，、|·]'))) {
+        final tag = part.trim();
+        if (tag.isEmpty) continue;
+        final key = tag.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+        if (seen.add(key)) tags.add(tag);
+      }
+    }
+
+    add(effectiveYear);
+    add(_vod.area);
+    add(_vod.typeName);
+    for (final genre in _meta?.genres ?? const <String>[]) {
+      add(genre);
+    }
+    add(_vod.siteName);
+    add(cleanRemark);
+    return tags;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWide = CupoBreakpoints.isWide(context);
@@ -625,16 +734,13 @@ class _DetailPageState extends State<DetailPage> {
                                             background: CupoColors.gold
                                                 .withValues(alpha: 0.16),
                                           ),
-                                        if (effectiveYear.isNotEmpty)
-                                          _MetaPill(text: effectiveYear),
-                                        if (_vod.area.isNotEmpty)
-                                          _MetaPill(text: _vod.area),
-                                        if (_vod.typeName.isNotEmpty)
-                                          _MetaPill(text: _vod.typeName),
-                                        if (_vod.siteName.isNotEmpty)
-                                          _MetaPill(text: _vod.siteName),
-                                        if (showRemarkPill)
-                                          _MetaPill(text: cleanRemark),
+                                        for (final tag in _detailTags(
+                                          effectiveYear: effectiveYear,
+                                          cleanRemark: showRemarkPill
+                                              ? cleanRemark
+                                              : '',
+                                        ))
+                                          _MetaPill(text: tag),
                                       ],
                                     ),
                                   ],
@@ -895,7 +1001,7 @@ class _DetailPageState extends State<DetailPage> {
     if (_vod.playSources.isEmpty || activeSource == null) {
       final msg = _detailError.isNotEmpty
           ? _detailError
-          : '当前站点未解析到可播放线路，可重试加载或点击「搜同名」切换其他站源。';
+          : '当前站点未解析到可播放线路，已自动聚合搜索同名资源，点下面任意结果即可播放。';
       return Container(
         key: const ValueKey('detail_empty_error_card'),
         padding: const EdgeInsets.all(20),
@@ -937,6 +1043,118 @@ class _DetailPageState extends State<DetailPage> {
               ],
             ),
             const SizedBox(height: 14),
+            if (_sameTitleSearching)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: CupoColors.red,
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    Text(
+                      '正在全站聚合搜索同名资源…',
+                      style: TextStyle(
+                        color: CupoColors.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (_sameTitleResults.isNotEmpty) ...[
+              Text(
+                '可播放同名资源（${_sameTitleResults.length}）',
+                style: const TextStyle(
+                  color: CupoColors.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final item in _sameTitleResults.take(30))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: CupoFocusableBox(
+                    onTap: () => _openSameTitleResult(item),
+                    builder: (_, focused, hovered) => Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: focused || hovered
+                            ? CupoColors.surfaceElevated
+                            : CupoColors.canvas,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: focused ? Colors.white : CupoColors.hairline,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.play_circle_fill_rounded,
+                            color: CupoColors.red,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              TitleCleaner.cleanTitle(item.title),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: CupoColors.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            item.siteName,
+                            style: const TextStyle(
+                              color: CupoColors.gold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          if (item.remarks.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                item.remarks,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 6),
+            ] else if (_sameTitleDone && !_sameTitleSearching)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  '全站暂未搜到同名可播放资源，可重试加载。',
+                  style: TextStyle(
+                    color: CupoColors.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
             Wrap(
               spacing: 12,
               runSpacing: 8,

@@ -656,7 +656,7 @@ class SourceManager extends ChangeNotifier {
   /// Convenience alias for [aggregateSearch].
   Stream<SearchChunk> searchStream(
     String keyword, {
-    int concurrency = 4,
+    int concurrency = 16,
     List<SiteConfig>? sitesOverride,
   }) => aggregateSearch(
     keyword,
@@ -1012,7 +1012,7 @@ class SourceManager extends ChangeNotifier {
   /// `isPanSite: true` so the UI keeps them pinned at the top of search results.
   Stream<SearchChunk> aggregateSearch(
     String keyword, {
-    int concurrency = 4,
+    int concurrency = 16,
     List<SiteConfig>? sitesOverride,
   }) {
     return SearchPosterIndex().search(
@@ -1095,10 +1095,9 @@ class SourceManager extends ChangeNotifier {
             isPanPrioritySite(site) ||
             isWoggPrioritySite(siteName: site.name, siteKey: site.key);
         try {
-          final raw = await request.run(
-            () => _catvodJsEngine.search(site, kw),
-            shared: true,
-          );
+          final raw = await request
+              .run(() => _catvodJsEngine.search(site, kw), shared: true)
+              .timeout(const Duration(seconds: 12));
           if (controller.isClosed) return;
           controller.add(
             SearchChunk(
@@ -1595,7 +1594,7 @@ class SearchPosterIndex {
   Stream<SearchChunk> search(
     SourceManager manager,
     String keyword, {
-    int concurrency = 4,
+    int concurrency = 16,
     List<SiteConfig>? sitesOverride,
   }) => manager._search(keyword, this, concurrency, sitesOverride);
 

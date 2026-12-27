@@ -1154,7 +1154,7 @@ class SearchPageState extends State<SearchPage> {
                         crossAxisCount: columns,
                         mainAxisSpacing: 16,
                         crossAxisSpacing: 14,
-                        childAspectRatio: 0.56,
+                        childAspectRatio: 0.50,
                       ),
                       delegate: SliverChildBuilderDelegate((_, idx) {
                         final (chunk, item) = _resultAt(idx);
@@ -1542,7 +1542,7 @@ class SearchPageState extends State<SearchPage> {
                   crossAxisCount: columns,
                   mainAxisSpacing: 18,
                   crossAxisSpacing: isWide ? 16 : 12,
-                  childAspectRatio: 0.56,
+                  childAspectRatio: 0.50,
                 ),
                 delegate: SliverChildBuilderDelegate((_, idx) {
                   final (chunk, item) = _resultAt(idx);

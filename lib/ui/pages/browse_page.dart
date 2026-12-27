@@ -1033,7 +1033,7 @@ class BrowsePageState extends State<BrowsePage> {
                 crossAxisCount: columns,
                 mainAxisSpacing: 18,
                 crossAxisSpacing: isWide ? 16 : 12,
-                childAspectRatio: 0.56,
+                childAspectRatio: 0.50,
               ),
               delegate: SliverChildBuilderDelegate(
                 (_, idx) {

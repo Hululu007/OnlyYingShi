@@ -368,7 +368,7 @@ class _LibraryPageState extends State<LibraryPage> {
         crossAxisCount: columns,
         mainAxisSpacing: 18,
         crossAxisSpacing: isWide ? 16 : 12,
-        childAspectRatio: isWide ? 0.54 : 0.48,
+        childAspectRatio: isWide ? 0.50 : 0.44,
       ),
       itemCount: history.length,
       itemBuilder: (_, idx) {
@@ -422,7 +422,7 @@ class _LibraryPageState extends State<LibraryPage> {
         crossAxisCount: columns,
         mainAxisSpacing: 18,
         crossAxisSpacing: isWide ? 16 : 12,
-        childAspectRatio: isWide ? 0.56 : 0.50,
+        childAspectRatio: isWide ? 0.50 : 0.46,
       ),
       itemCount: favorites.length,
       itemBuilder: (_, idx) {

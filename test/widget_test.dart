@@ -168,7 +168,7 @@ void main() {
     expect(find.text('TV / 快捷操作'), findsOneWidget);
     expect(find.text('站源与订阅'), findsOneWidget);
     expect(find.text('网盘绑定 (夸克 / UC / 百度)'), findsOneWidget);
-    expect(find.text('Only影视 v1.1.1 · 猫源播放器'), findsOneWidget);
+    expect(find.text('Only影视 v1.1.2 · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -243,6 +243,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('星际穿越'), findsAtLeastNWidgets(1));
 
+    await tester.ensureVisible(find.text('我的收藏 (1)'));
+    await tester.pump();
     await tester.tap(find.text('我的收藏 (1)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -1743,7 +1745,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('tiny_gif_card')),
-          matching: find.byIcon(Icons.movie_creation_outlined),
+          matching: find.text('小'),
         ),
         findsOneWidget,
       );
