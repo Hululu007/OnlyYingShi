@@ -190,6 +190,49 @@ enum DanmakuFancyStyle {
       };
 }
 
+/// One user-added external danmaku API (增删改/启停/排序).
+class DanmakuApiSource {
+  const DanmakuApiSource({
+    this.name = '',
+    required this.url,
+    this.enabled = true,
+  });
+  final String name;
+  final String url;
+  final bool enabled;
+  String get displayName => name.trim().isEmpty ? url : name.trim();
+  DanmakuApiSource copyWith({String? name, String? url, bool? enabled}) =>
+      DanmakuApiSource(
+        name: name ?? this.name,
+        url: url ?? this.url,
+        enabled: enabled ?? this.enabled,
+      );
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'url': url,
+    'enabled': enabled,
+  };
+  factory DanmakuApiSource.fromJson(Object? raw) {
+    if (raw is String) return DanmakuApiSource(url: raw);
+    if (raw is Map) {
+      return DanmakuApiSource(
+        name: '${raw['name'] ?? ''}',
+        url: '${raw['url'] ?? raw['api'] ?? ''}',
+        enabled: raw['enabled'] != false,
+      );
+    }
+    return const DanmakuApiSource(url: '');
+  }
+  @override
+  bool operator ==(Object other) =>
+      other is DanmakuApiSource &&
+      other.name == name &&
+      other.url == url &&
+      other.enabled == enabled;
+  @override
+  int get hashCode => Object.hash(name, url, enabled);
+}
+
 /// User danmaku preferences. Persisted by `StorageService`
 /// (`danmakuSettings` / `setDanmakuSettings`).
 class DanmakuSettings {
@@ -198,6 +241,7 @@ class DanmakuSettings {
     this.autoLoad = true,
     this.sourceMode = DanmakuSourceMode.auto,
     this.customApiUrl = '',
+    this.customApis = const [],
     this.opacity = 0.85,
     this.fontSize = 15.0,
     this.speed = 1.0,
@@ -237,6 +281,16 @@ class DanmakuSettings {
   /// `{episodeName}` / `{id}` placeholders, or a bare endpoint that
   /// receives `name/title/episode/id` query parameters.
   final String customApiUrl;
+
+  /// Multiple user APIs, tried concurrently in list order (priority).
+  final List<DanmakuApiSource> customApis;
+
+  List<DanmakuApiSource> get enabledCustomApis => [
+    for (final a in customApis)
+      if (a.enabled && a.url.trim().isNotEmpty) a,
+    if (customApis.isEmpty && customApiUrl.trim().isNotEmpty)
+      DanmakuApiSource(url: customApiUrl.trim()),
+  ];
 
   /// 0.1–1.0.
   final double opacity;
@@ -403,6 +457,13 @@ class DanmakuSettings {
       autoLoad: autoLoad,
       sourceMode: sourceMode,
       customApiUrl: customApiUrl.trim(),
+      customApis: List.unmodifiable(
+        [
+          for (final a in customApis)
+            if (a.url.trim().isNotEmpty)
+              a.copyWith(name: a.name.trim(), url: a.url.trim()),
+        ].take(20),
+      ),
       opacity: clampOr(opacity, 0.1, 1.0, 0.85),
       fontSize: clampOr(fontSize, 12.0, 24.0, 15),
       speed: clampOr(speed, 0.5, 2.5, 1.0),
@@ -434,6 +495,7 @@ class DanmakuSettings {
     bool? autoLoad,
     DanmakuSourceMode? sourceMode,
     String? customApiUrl,
+    List<DanmakuApiSource>? customApis,
     double? opacity,
     double? fontSize,
     double? speed,
@@ -461,6 +523,7 @@ class DanmakuSettings {
       autoLoad: autoLoad ?? this.autoLoad,
       sourceMode: sourceMode ?? this.sourceMode,
       customApiUrl: customApiUrl ?? this.customApiUrl,
+      customApis: customApis ?? this.customApis,
       opacity: opacity ?? this.opacity,
       fontSize: fontSize ?? this.fontSize,
       speed: speed ?? this.speed,
@@ -516,6 +579,7 @@ class DanmakuSettings {
       'autoLoad': s.autoLoad,
       'sourceMode': s.sourceMode.name,
       'customApiUrl': s.customApiUrl,
+      'customApis': [for (final a in s.customApis) a.toJson()],
       'opacity': s.opacity,
       'fontSize': s.fontSize,
       'speed': s.speed,
@@ -586,6 +650,10 @@ class DanmakuSettings {
       sourceMode: DanmakuSourceMode.fromValue(pick(['sourceMode', 'source'])),
       customApiUrl: (pick(['customApiUrl', 'customApi', 'apiUrl', 'api']) ?? '')
           .toString(),
+      customApis: switch (pick(['customApis', 'apis'])) {
+        List list => [for (final e in list) DanmakuApiSource.fromJson(e)],
+        _ => const <DanmakuApiSource>[],
+      },
       opacity: opacity ?? 0.85,
       fontSize: asDouble(pick(['fontSize', 'size', 'font'])) ?? 15,
       speed: asDouble(pick(['speed', 'speedRate', 'rate'])) ?? 1.0,
@@ -648,6 +716,7 @@ class DanmakuSettings {
       other.autoLoad == autoLoad &&
       other.sourceMode == sourceMode &&
       other.customApiUrl == customApiUrl &&
+      _listEquals(other.customApis, customApis) &&
       other.opacity == opacity &&
       other.fontSize == fontSize &&
       other.speed == speed &&
@@ -676,6 +745,7 @@ class DanmakuSettings {
     autoLoad,
     sourceMode,
     customApiUrl,
+    Object.hashAll(customApis),
     opacity,
     fontSize,
     speed,
@@ -2132,24 +2202,28 @@ abstract final class DanmakuSources {
       );
     }
 
-    final custom = (customApiUrl ?? s.customApiUrl).trim();
-    if (useCustom && custom.isNotEmpty) {
-      candidates.add(
-        DanmakuCandidate(
-          url: buildCustomApiUrl(custom, context),
-          kind: DanmakuSourceKind.customApi,
-          headers: headers,
-        ),
-      );
-      final fongmi = _fongmiFallbackUrl(custom, context);
-      if (fongmi != null) {
+    if (useCustom) {
+      final apis = customApiUrl != null && customApiUrl.trim().isNotEmpty
+          ? [DanmakuApiSource(url: customApiUrl.trim())]
+          : s.enabledCustomApis;
+      for (final api in apis) {
         candidates.add(
           DanmakuCandidate(
-            url: fongmi,
+            url: buildCustomApiUrl(api.url, context),
             kind: DanmakuSourceKind.customApi,
             headers: headers,
           ),
         );
+        final fongmi = _fongmiFallbackUrl(api.url, context);
+        if (fongmi != null) {
+          candidates.add(
+            DanmakuCandidate(
+              url: fongmi,
+              kind: DanmakuSourceKind.customApi,
+              headers: headers,
+            ),
+          );
+        }
       }
     }
 
@@ -2511,7 +2585,7 @@ class DanmakuLoader {
     this._fetcher,
     cupo_http.HttpClient? httpClient,
     this.requestTimeout = const Duration(seconds: 10),
-    this.maxAttempts = 6,
+    this.maxAttempts = 16,
     this.maxSearchDepth = 3,
     this.maxItems = DanmakuParser.defaultMaxItems,
   }) : _http = httpClient;
@@ -2656,12 +2730,30 @@ class DanmakuLoader {
       return null;
     }
 
+    // Custom APIs race concurrently (first non-empty wins); cat/search
+    // candidates keep priority order around them.
+    final customCandidates = [
+      for (final c in candidates)
+        if (c.kind == DanmakuSourceKind.customApi && c.isFetchable) c,
+    ];
+    var customRaced = false;
     for (final candidate in candidates) {
       if (!candidate.isFetchable) {
         searchPageUrl = candidate.url;
         continue;
       }
       if (budget <= 0) break;
+      if (candidate.kind == DanmakuSourceKind.customApi) {
+        if (customRaced) continue;
+        customRaced = true;
+        final results = await Future.wait([
+          for (final c in customCandidates) attempt(c, 0),
+        ]);
+        for (final loaded in results) {
+          if (loaded != null && loaded.items.isNotEmpty) return loaded;
+        }
+        continue;
+      }
       final loaded = await attempt(candidate, 0);
       if (loaded != null && loaded.items.isNotEmpty) return loaded;
     }

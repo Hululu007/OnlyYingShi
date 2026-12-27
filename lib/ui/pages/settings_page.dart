@@ -2242,10 +2242,62 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<DanmakuApiSource?> _editDanmakuApi(DanmakuApiSource? existing) async {
+    final nameController = TextEditingController(text: existing?.name ?? '');
+    final urlController = TextEditingController(text: existing?.url ?? '');
+    final result = await showDialog<DanmakuApiSource>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(existing == null ? '添加弹幕 API' : '编辑弹幕 API'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: '名称（可选）'),
+              ),
+              TextField(
+                controller: urlController,
+                decoration: const InputDecoration(
+                  labelText: 'API 地址',
+                  hintText: 'https://…?title={title}&episode={episode}',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final url = urlController.text.trim();
+              if (url.isEmpty) return;
+              Navigator.of(context).pop(
+                DanmakuApiSource(
+                  name: nameController.text.trim(),
+                  url: url,
+                  enabled: existing?.enabled ?? true,
+                ),
+              );
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    nameController.dispose();
+    urlController.dispose();
+    return result;
+  }
+
   Future<void> _showDanmakuSettings() async {
     final storage = widget.sourceManager.storage;
     var settings = storage.danmakuSettings;
-    final apiController = TextEditingController(text: settings.customApiUrl);
     final blockedController = TextEditingController(
       text: settings.blockedWords.join('，'),
     );
@@ -2332,26 +2384,104 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: apiController,
-                      decoration: const InputDecoration(
-                        labelText: '外接弹幕源 API（可选）',
-                        hintText: 'https://…?title={title}&episode={episode}',
-                        helperText: '支持 {title} {episode} {episodeName} {id} 占位；留空只用猫源弹幕',
-                      ),
-                      onSubmitted: (v) =>
-                          save(settings.copyWith(customApiUrl: v.trim())),
+                    const Text(
+                      '外接弹幕 API（可添加多个，搜索时多源并发，顺序即优先级）',
+                      style: TextStyle(fontSize: 13),
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => save(
-                          settings.copyWith(
-                            customApiUrl: apiController.text.trim(),
-                          ),
+                    const SizedBox(height: 4),
+                    for (var i = 0; i < settings.customApis.length; i++)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: Switch(
+                          value: settings.customApis[i].enabled,
+                          onChanged: (v) {
+                            final list = [...settings.customApis];
+                            list[i] = list[i].copyWith(enabled: v);
+                            save(settings.copyWith(customApis: list));
+                          },
                         ),
-                        child: const Text('保存外接源地址'),
+                        title: Text(
+                          settings.customApis[i].displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          settings.customApis[i].url,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.arrow_upward, size: 16),
+                              tooltip: '上移',
+                              onPressed: i == 0
+                                  ? null
+                                  : () {
+                                      final list = [...settings.customApis];
+                                      final item = list.removeAt(i);
+                                      list.insert(i - 1, item);
+                                      save(settings.copyWith(customApis: list));
+                                    },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.arrow_downward, size: 16),
+                              tooltip: '下移',
+                              onPressed: i == settings.customApis.length - 1
+                                  ? null
+                                  : () {
+                                      final list = [...settings.customApis];
+                                      final item = list.removeAt(i);
+                                      list.insert(i + 1, item);
+                                      save(settings.copyWith(customApis: list));
+                                    },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              tooltip: '编辑',
+                              onPressed: () async {
+                                final edited = await _editDanmakuApi(
+                                  settings.customApis[i],
+                                );
+                                if (edited == null) return;
+                                final list = [...settings.customApis];
+                                list[i] = edited;
+                                await save(settings.copyWith(customApis: list));
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 16),
+                              tooltip: '删除',
+                              onPressed: () {
+                                final list = [...settings.customApis]
+                                  ..removeAt(i);
+                                save(settings.copyWith(customApis: list));
+                              },
+                            ),
+                          ],
+                        ),
                       ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final added = await _editDanmakuApi(null);
+                          if (added == null) return;
+                          await save(
+                            settings.copyWith(
+                              customApis: [...settings.customApis, added],
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('添加弹幕 API'),
+                      ),
+                    ),
+                    const Text(
+                      '支持 {title} {episode} {episodeName} {id} 占位；裸地址自动带片名集数参数',
+                      style: TextStyle(fontSize: 12),
                     ),
                     sectionTitle('显示'),
                     _DanmakuSlider(
@@ -2664,7 +2794,6 @@ class _SettingsPageState extends State<SettingsPage> {
             actions: [
               TextButton(
                 onPressed: () async {
-                  apiController.text = '';
                   blockedController.text = '';
                   roleController.text = '';
                   await save(DanmakuSettings.defaults);
@@ -2680,7 +2809,6 @@ class _SettingsPageState extends State<SettingsPage> {
         },
       ),
     );
-    apiController.dispose();
     blockedController.dispose();
     roleController.dispose();
     customColorController.dispose();

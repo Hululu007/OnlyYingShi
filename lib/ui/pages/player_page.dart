@@ -223,6 +223,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   List<StreamVariant> _variants = const [];
   List<DanmakuItem> _danmakuItems = const [];
   String _danmakuSearchPageUrl = '';
+  final TextEditingController _danmakuSearchTitleController =
+      TextEditingController();
+  final TextEditingController _danmakuSearchEpisodeController =
+      TextEditingController();
   int _danmakuLoadSeq = 0;
   PlayableStream? _activePlayableStream;
   List<playback_models.SubtitleTrack> _externalSubtitles = const [];
@@ -2558,6 +2562,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     widget.sourceManager.storage.danmakuSettingsRevision.removeListener(
       _onDanmakuSettingsChanged,
     );
+    _danmakuSearchTitleController.dispose();
+    _danmakuSearchEpisodeController.dispose();
     CrashBlackBox.instance.recordBreadcrumb('PLAYER', 'dispose');
     _isDisposing = true;
     final snapshot = PlaybackRegistry.instance.current;
@@ -3199,6 +3205,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _loadDanmakuForCurrent(
     PlayableStream stream, {
     bool manual = false,
+    String? titleOverride,
+    int? episodeOverride,
   }) async {
     final seq = ++_danmakuLoadSeq;
     final storage = widget.sourceManager.storage;
@@ -3244,9 +3252,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       final result = await DanmakuLoader().loadForPlayback(
         context: DanmakuRequestContext.fromEpisodeIndex(
-          title: TitleCleaner.cleanTitle(widget.vod.title),
-          episodeName: ep?.name ?? '',
-          episodeIndex: _episodeIndex,
+          title: (titleOverride == null || titleOverride.trim().isEmpty)
+              ? TitleCleaner.cleanTitle(widget.vod.title)
+              : titleOverride.trim(),
+          episodeName: episodeOverride == null
+              ? (ep?.name ?? '')
+              : '第$episodeOverride集',
+          episodeIndex: episodeOverride == null
+              ? _episodeIndex
+              : episodeOverride - 1,
           id: widget.vod.id,
           siteKey: widget.vod.siteKey,
           flag: _currentSource?.name ?? ep?.playFlag ?? '',
@@ -3507,6 +3521,74 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             onSelected: (_) =>
                                 unawaited(apply(s.copyWith(area: area))),
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      '手动搜弹幕',
+                      style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _danmakuSearchTitleController,
+                            style: const TextStyle(
+                              color: CupoColors.textPrimary,
+                              fontSize: 13,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '片名（默认当前影片）',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _danmakuSearchEpisodeController,
+                            keyboardType: TextInputType.number,
+                            style: const TextStyle(
+                              color: CupoColors.textPrimary,
+                              fontSize: 13,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '集数',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton.icon(
+                          key: const ValueKey('player_danmaku_search_btn'),
+                          onPressed: () {
+                            final stream = _activePlayableStream;
+                            if (stream == null) {
+                              _showHudHint('当前无可播放流');
+                              return;
+                            }
+                            Navigator.of(ctx).pop();
+                            unawaited(
+                              _loadDanmakuForCurrent(
+                                stream,
+                                manual: true,
+                                titleOverride:
+                                    _danmakuSearchTitleController.text,
+                                episodeOverride: int.tryParse(
+                                  _danmakuSearchEpisodeController.text.trim(),
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.search_rounded, size: 16),
+                          label: const Text('搜索加载'),
+                        ),
                       ],
                     ),
                     if (_danmakuItems.isEmpty &&
