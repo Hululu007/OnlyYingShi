@@ -168,9 +168,18 @@ void main() {
     expect(find.text('影院设置'), findsOneWidget);
     // Desktop: TV-only quick actions hidden, general groups remain.
     expect(find.text('TV / 快捷操作'), findsNothing);
-    expect(find.text('站源与订阅'), findsOneWidget);
+    expect(find.text('订阅管理'), findsOneWidget);
     expect(find.text('网盘'), findsOneWidget);
-    expect(find.text('Only影视 v1.1.4 · 猫源播放器'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings_master_detail')),
+      findsOneWidget,
+    );
+    // Playback group is first/top by default in Master-Detail.
+    expect(find.text('播放器与弹幕'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Only影视 v1.1.5 · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -921,12 +930,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       // TV-only group hidden on phone; groups converged.
       expect(find.text('TV / 快捷操作'), findsNothing);
-      expect(find.text('站源与订阅'), findsOneWidget);
+      expect(find.text('订阅管理'), findsOneWidget);
       expect(find.text('已导入站源'), findsOneWidget);
       expect(find.text('2 个'), findsOneWidget);
       // 85-site style list is NOT铺 on settings page.
       expect(find.text('影视站甲'), findsNothing);
 
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_site_list_btn')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.byKey(const ValueKey('settings_site_list_btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
@@ -1556,6 +1570,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
+      // Wide Master-Detail: select 网盘 group first.
+      await tester.tap(find.byKey(const ValueKey('settings_group_nav_2')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
 
       expect(find.byKey(const ValueKey('settings_baidu_card')), findsOneWidget);
       expect(find.textContaining('普通免费用户 · 自动 1080P 免限速'), findsOneWidget);
@@ -1703,9 +1721,9 @@ void main() {
       expect(find.text('网盘 · 夸克 / 百度'), findsOneWidget);
 
       // DetailPage sorts bound Baidu route FIRST (detail_route_0), Direct SECOND, Unbound Quark THIRD.
-      expect(find.text('百度网盘 (2) · 已绑定 · 自动: SVIP原画/普通1080P'), findsOneWidget);
-      expect(find.text('非凡m3u8 (1) · 直连'), findsOneWidget);
-      expect(find.text('夸克网盘 (1) · 未绑·点此扫码'), findsOneWidget);
+      expect(find.text('百度网盘 · 4K · HDR · 2集 · 已绑定'), findsOneWidget);
+      expect(find.text('非凡m3u8 · 直连 · 1集'), findsOneWidget);
+      expect(find.text('夸克网盘 · 4K · 1集 · 未绑·点此扫码'), findsOneWidget);
       expect(
         tester
             .widget<CupoFocusPill>(find.byKey(const ValueKey('detail_route_0')))
@@ -2688,6 +2706,9 @@ void main() {
       await tester.tap(find.text('去设置导入'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
       expect(
         find.byKey(const ValueKey('settings_about_update_card')),
@@ -2890,6 +2911,13 @@ void main() {
       );
 
       // Focus bottom check-update button, press Enter -> busy state must NOT drop focus!
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_group_nav_5')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       final checkBtnFinder = find.byKey(
         const ValueKey('settings_check_update_btn'),
       );

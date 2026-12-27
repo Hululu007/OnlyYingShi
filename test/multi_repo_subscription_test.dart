@@ -789,6 +789,10 @@ module.exports = {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
+        // Wide Master-Detail: multi-repo card lives in 站源与订阅 group.
+        await tester.tap(find.byKey(const ValueKey('settings_group_nav_1')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
         // Settings shows multi-repo card with current route and switch CTA
         expect(
           find.byKey(const ValueKey('settings_multi_repo_card')),

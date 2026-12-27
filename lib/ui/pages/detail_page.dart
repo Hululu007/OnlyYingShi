@@ -329,6 +329,11 @@ class _DetailPageState extends State<DetailPage> {
   int _selectedRouteIndex = 0;
   int _selectedChunkIndex = 0;
 
+  /// Episode the user is currently on (history resume point or last
+  /// tapped tile). Switching routes re-matches this episode in the new
+  /// route instead of resetting to episode 1 / chunk 1 (UZN behaviour).
+  int _currentEpisodeIndex = 0;
+
   /// All aggregated same-title candidates with relevance scores against this
   /// page's title. The old `title.contains(keyword)` filter kept every
   /// longer title containing the name (and arrival order buried the exact
@@ -359,7 +364,46 @@ class _DetailPageState extends State<DetailPage> {
         0,
         _vod.playSources.length - 1,
       );
+      final episodes = _vod.playSources[_selectedRouteIndex].episodes;
+      if (episodes.isNotEmpty) {
+        _currentEpisodeIndex = _history!.episodeIndex.clamp(
+          0,
+          episodes.length - 1,
+        );
+        _selectedChunkIndex = _chunkForEpisode(
+          _currentEpisodeIndex,
+          episodes.length,
+        );
+      }
     }
+  }
+
+  int _chunkForEpisode(int episodeIndex, int total) {
+    if (total <= 0) return 0;
+    final displayIndex = _reversedOrder
+        ? total - 1 - episodeIndex.clamp(0, total - 1)
+        : episodeIndex.clamp(0, total - 1);
+    return displayIndex ~/ _pageChunkSize;
+  }
+
+  void _switchRoute(int nextRouteIndex) {
+    if (nextRouteIndex == _selectedRouteIndex ||
+        nextRouteIndex < 0 ||
+        nextRouteIndex >= _vod.playSources.length) {
+      return;
+    }
+    final from = _vod.playSources[_selectedRouteIndex];
+    final to = _vod.playSources[nextRouteIndex];
+    final matched = EpisodePickerHelper.matchEpisodeIndex(
+      from: from.episodes,
+      to: to.episodes,
+      currentIndex: _currentEpisodeIndex,
+    );
+    setState(() {
+      _selectedRouteIndex = nextRouteIndex;
+      _currentEpisodeIndex = matched;
+      _selectedChunkIndex = _chunkForEpisode(matched, to.episodes.length);
+    });
   }
 
   Future<void> _loadMetadataAndDetail() async {
@@ -398,8 +442,21 @@ class _DetailPageState extends State<DetailPage> {
             0,
             _vod.playSources.length - 1,
           );
+          final episodes = _vod.playSources[_selectedRouteIndex].episodes;
+          if (episodes.isNotEmpty) {
+            _currentEpisodeIndex = _history!.episodeIndex.clamp(
+              0,
+              episodes.length - 1,
+            );
+            _selectedChunkIndex = _chunkForEpisode(
+              _currentEpisodeIndex,
+              episodes.length,
+            );
+          }
         } else {
           _selectedRouteIndex = 0;
+          _currentEpisodeIndex = 0;
+          _selectedChunkIndex = 0;
         }
       });
       if (_vod.playSources.isEmpty) _startSameTitleSearch();
@@ -542,6 +599,7 @@ class _DetailPageState extends State<DetailPage> {
       _sameTitleDone = false;
       _selectedRouteIndex = 0;
       _selectedChunkIndex = 0;
+      _currentEpisodeIndex = 0;
       _refreshLocalState();
     });
     await _loadMetadataAndDetail();
@@ -642,19 +700,41 @@ class _DetailPageState extends State<DetailPage> {
     return item.copyWith(playSources: [for (final e in indexed) e.value]);
   }
 
-  String _buildRoutePillLabel(PlaySource source) {
-    final count = source.episodes.length;
+  /// Resource badges for a route, UZN/AinanPlayer-style: type （直连/网盘）,
+  /// quality （原画/4K/HDR/1080P...), episode count and binding state, so
+  /// the right line is recognisable at a glance without opening it.
+  List<String> _routeBadges(PlaySource source) {
     final pan = _detectSourcePanProvider(source);
-    if (pan == null) {
-      final clean = source.name.trim();
-      return clean.contains('直连') ? '$clean ($count)' : '$clean ($count) · 直连';
+    final haystack = StringBuffer(source.name);
+    for (final ep in source.episodes.take(6)) {
+      haystack.write(' ${ep.name} ${ep.panFileName}');
     }
-    final bound = !_routeNeedsCloudBinding(source);
-    final bindTag = bound ? '已绑定' : '未绑·点此扫码';
-    if (pan == PanProvider.baidu) {
-      return '百度网盘 ($count) · $bindTag · 自动: SVIP原画/普通1080P';
-    }
-    return '${pan.displayName} ($count) · $bindTag';
+    final text = haystack.toString().toLowerCase();
+    final badges = <String>[
+      if (pan != null) pan.displayName else '直连',
+      if (text.contains('原画')) '原画',
+      if (text.contains('4k') || text.contains('2160')) '4K',
+      if (text.contains('hdr') || text.contains('杜比视界')) 'HDR',
+      if (text.contains('杜比全景声') || text.contains('atmos')) '全景声',
+      if (!text.contains('4k') &&
+          !text.contains('2160') &&
+          text.contains('1080'))
+        '1080P',
+      if (text.contains('720') && !text.contains('1080')) '720P',
+      '${source.episodes.length}集',
+      if (pan != null) (_routeNeedsCloudBinding(source) ? '未绑·点此扫码' : '已绑定'),
+    ];
+    return badges;
+  }
+
+  String _buildRoutePillLabel(PlaySource source) {
+    final pan = _detectSourcePanProvider(source);
+    final badges = _routeBadges(source).join(' · ');
+    if (pan != null) return badges;
+    final clean = source.name.trim();
+    // Direct routes keep their own name first; badges follow unless the
+    // name already says it all.
+    return clean.isEmpty ? badges : '$clean · $badges';
   }
 
   String _bindingPromptForRoute(PlaySource source) {
@@ -988,9 +1068,14 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _buildActionBar() {
     final hasResume = _history != null && _history!.positionMs > 3000;
-    final primaryLabel = hasResume
+    final onHistoryRoute =
+        _history != null && _selectedRouteIndex == _history!.routeIndex;
+    final primaryLabel = hasResume && onHistoryRoute
         ? '继续播放 ${_history!.episodeName} ${formatPlaybackTime(_history!.positionMs)}'
-        : '立即播放';
+        : (_vod.playSources.isNotEmpty &&
+                  _vod.playSources[_selectedRouteIndex].episodes.length > 1
+              ? '播放第${_currentEpisodeIndex + 1}集'
+              : '立即播放');
 
     return Wrap(
       spacing: 12,
@@ -999,15 +1084,18 @@ class _DetailPageState extends State<DetailPage> {
         FilledButton.icon(
           autofocus: true,
           onPressed: () {
-            if (hasResume) {
-              _openPlayer(
-                routeIndex: _history!.routeIndex,
-                episodeIndex: _history!.episodeIndex,
-                positionMs: _history!.positionMs,
-              );
-            } else {
-              _openPlayer(routeIndex: _selectedRouteIndex, episodeIndex: 0);
-            }
+            // The main button follows the selected route and the matched
+            // current episode; resume position only applies on the exact
+            // history route + episode.
+            final resumeHere =
+                hasResume &&
+                onHistoryRoute &&
+                _currentEpisodeIndex == _history!.episodeIndex;
+            _openPlayer(
+              routeIndex: _selectedRouteIndex,
+              episodeIndex: _currentEpisodeIndex,
+              positionMs: resumeHere ? _history!.positionMs : 0,
+            );
           },
           icon: const Icon(Icons.play_arrow_rounded, size: 22),
           label: Text(primaryLabel),
@@ -1033,7 +1121,15 @@ class _DetailPageState extends State<DetailPage> {
           label: const Text('聚合搜索'),
         ),
         OutlinedButton.icon(
-          onPressed: () => setState(() => _reversedOrder = !_reversedOrder),
+          onPressed: () => setState(() {
+            _reversedOrder = !_reversedOrder;
+            if (_vod.playSources.isNotEmpty) {
+              _selectedChunkIndex = _chunkForEpisode(
+                _currentEpisodeIndex,
+                _vod.playSources[_selectedRouteIndex].episodes.length,
+              );
+            }
+          }),
           icon: const Icon(Icons.swap_vert_rounded, size: 18),
           label: Text(_reversedOrder ? '正序' : '倒序'),
         ),
@@ -1360,16 +1456,55 @@ class _DetailPageState extends State<DetailPage> {
                   label: _buildRoutePillLabel(_vod.playSources[i]),
                   selected: i == _selectedRouteIndex,
                   autoSelectOnFocus: true,
-                  onSelect: () {
-                    setState(() {
-                      _selectedRouteIndex = i;
-                      _selectedChunkIndex = 0;
-                    });
-                  },
+                  onSelect: () => _switchRoute(i),
                 ),
               ],
             ],
           ),
+        ),
+
+        const SizedBox(height: 8),
+        Wrap(
+          key: const ValueKey('detail_route_badges'),
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final badge in _routeBadges(activeSource))
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: CupoColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: CupoColors.hairline),
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    color: CupoColors.gold,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: CupoColors.red.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: CupoColors.red.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Text(
+                '当前第${_currentEpisodeIndex + 1}集',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
 
         if (needsCloudAuth) ...[
@@ -1436,6 +1571,32 @@ class _DetailPageState extends State<DetailPage> {
                     },
                   ),
                 ],
+                const SizedBox(width: 8),
+                CupoFocusPill(
+                  key: const ValueKey('detail_locate_current_episode'),
+                  label: '定位当前集',
+                  selected: false,
+                  autoSelectOnFocus: false,
+                  fontSize: 12,
+                  borderRadius: 8,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  leading: const Icon(
+                    Icons.my_location_rounded,
+                    size: 13,
+                    color: CupoColors.red,
+                  ),
+                  onSelect: () {
+                    setState(() {
+                      _selectedChunkIndex = _chunkForEpisode(
+                        _currentEpisodeIndex,
+                        total,
+                      );
+                    });
+                  },
+                ),
               ],
             ),
           ),
@@ -1458,6 +1619,7 @@ class _DetailPageState extends State<DetailPage> {
                     _history != null &&
                     _history!.routeIndex == _selectedRouteIndex &&
                     _history!.episodeIndex == originalIndex;
+                final isCurrentEp = originalIndex == _currentEpisodeIndex;
                 final fullName = EpisodePickerHelper.fullTitle(
                   activeSource.episodes[originalIndex],
                 );
@@ -1466,11 +1628,14 @@ class _DetailPageState extends State<DetailPage> {
                 return EpisodeInteractiveTile(
                   key: ValueKey('detail_episode_tile_$originalIndex'),
                   fullTitle: fullName,
-                  onTap: () => _openPlayer(
-                    routeIndex: _selectedRouteIndex,
-                    episodeIndex: originalIndex,
-                    positionMs: isResumedEp ? _history!.positionMs : 0,
-                  ),
+                  onTap: () {
+                    setState(() => _currentEpisodeIndex = originalIndex);
+                    _openPlayer(
+                      routeIndex: _selectedRouteIndex,
+                      episodeIndex: originalIndex,
+                      positionMs: isResumedEp ? _history!.positionMs : 0,
+                    );
+                  },
                   builder: (_, focused, hovered) => AnimatedContainer(
                     duration: const Duration(milliseconds: 140),
                     constraints: const BoxConstraints(
@@ -1481,7 +1646,7 @@ class _DetailPageState extends State<DetailPage> {
                       vertical: layout.isLongTitleMode ? 10 : 6,
                     ),
                     decoration: BoxDecoration(
-                      color: isResumedEp
+                      color: isResumedEp || isCurrentEp
                           ? CupoColors.red.withValues(alpha: 0.22)
                           : (focused || hovered
                                 ? CupoColors.surfaceElevated
@@ -1496,8 +1661,8 @@ class _DetailPageState extends State<DetailPage> {
                                         ? Colors.white.withValues(alpha: 0.35)
                                         : CupoColors.hairline)),
                         width: focused
-                            ? (isResumedEp ? 2.4 : 2.0)
-                            : (isResumedEp ? 1.3 : 1.0),
+                            ? (isResumedEp || isCurrentEp ? 2.4 : 2.0)
+                            : (isResumedEp || isCurrentEp ? 1.3 : 1.0),
                       ),
                       boxShadow: focused
                           ? [
@@ -1521,7 +1686,7 @@ class _DetailPageState extends State<DetailPage> {
                             ? MainAxisAlignment.start
                             : MainAxisAlignment.center,
                         children: [
-                          if (isResumedEp) ...[
+                          if (isResumedEp || isCurrentEp) ...[
                             const Icon(
                               Icons.play_arrow_rounded,
                               size: 16,

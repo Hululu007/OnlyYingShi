@@ -57,6 +57,7 @@ class StorageService {
   static const String _kAudioChannelMode = 'cupox.player.audio_channel_mode';
   static const String _kDanmakuSettingsJson =
       'cupox.player.danmaku_settings_json';
+  static const String _kNavAutoHide = 'cupox.nav_auto_hide';
 
   SharedPreferences? _prefs;
   Directory? _supportDir;
@@ -190,6 +191,127 @@ class StorageService {
 
   final watchHistoryRevision = ValueNotifier<int>(0);
   final localWatchHistoryRevision = ValueNotifier<int>(0);
+
+  /// Mobile floating nav auto-hide on scroll (opt-in, default off so the
+  /// bar stays put unless the user enables 滑动隐藏 in settings).
+  bool get navAutoHide => _prefs?.getBool(_kNavAutoHide) ?? false;
+
+  Future<void> setNavAutoHide(bool value) async {
+    await _requirePrefs.setBool(_kNavAutoHide, value);
+  }
+
+  // Generic UZN-style preference settings (player/function/theme/homepage).
+  // Stored under one prefix so backup/reset can treat them uniformly.
+  static const String _kSettingPrefix = 'cupox.setting.';
+
+  bool boolSetting(String key, {bool defaultValue = false}) =>
+      _prefs?.getBool('$_kSettingPrefix$key') ?? defaultValue;
+
+  Future<void> setBoolSetting(String key, bool value) =>
+      _requirePrefs.setBool('$_kSettingPrefix$key', value);
+
+  String stringSetting(String key, {String defaultValue = ''}) =>
+      _prefs?.getString('$_kSettingPrefix$key') ?? defaultValue;
+
+  Future<void> setStringSetting(String key, String value) =>
+      _requirePrefs.setString('$_kSettingPrefix$key', value);
+
+  int intSetting(String key, {int defaultValue = 0}) =>
+      _prefs?.getInt('$_kSettingPrefix$key') ?? defaultValue;
+
+  Future<void> setIntSetting(String key, int value) =>
+      _requirePrefs.setInt('$_kSettingPrefix$key', value);
+
+  double doubleSetting(String key, {double defaultValue = 0}) =>
+      _prefs?.getDouble('$_kSettingPrefix$key') ?? defaultValue;
+
+  Future<void> setDoubleSetting(String key, double value) =>
+      _requirePrefs.setDouble('$_kSettingPrefix$key', value);
+
+  /// Backup export: sites/favorites/history/live/search + preferences.
+  /// Credentials (cloud cookies, TMDB token, subscription URL which may
+  /// embed user:pass) are deliberately excluded.
+  String exportBackupJson() {
+    final prefs = _requirePrefs;
+    final data = <String, Object?>{};
+    for (final key in prefs.getKeys()) {
+      if (key == _kQuarkCookie ||
+          key == _kUcCookie ||
+          key == _kBaiduCookie ||
+          key == _kTmdbToken ||
+          key == _kSubscriptionUrl ||
+          key == _kLanSyncDeviceId) {
+        continue;
+      }
+      data[key] = prefs.get(key);
+    }
+    return jsonEncode({
+      'app': 'OnlyYingShi',
+      'backupVersion': 1,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'data': data,
+    });
+  }
+
+  Future<int> importBackupJson(String raw) async {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map || decoded['data'] is! Map) {
+      throw const FormatException('不是 Only影视 备份文件');
+    }
+    final data = Map<String, dynamic>.from(decoded['data'] as Map);
+    var restored = 0;
+    for (final entry in data.entries) {
+      final value = entry.value;
+      if (value is bool) {
+        await _requirePrefs.setBool(entry.key, value);
+      } else if (value is int) {
+        await _requirePrefs.setInt(entry.key, value);
+      } else if (value is double) {
+        await _requirePrefs.setDouble(entry.key, value);
+      } else if (value is String) {
+        await _requirePrefs.setString(entry.key, value);
+      } else if (value is List) {
+        await _requirePrefs.setStringList(
+          entry.key,
+          value.map((e) => '$e').toList(),
+        );
+      } else {
+        continue;
+      }
+      restored++;
+    }
+    return restored;
+  }
+
+  Future<void> clearFavorites() => _requirePrefs.remove(_kFavoritesJson);
+
+  /// Approximate on-disk footprint per data category for 数据清理.
+  Map<String, int> dataUsageBytes() {
+    int len(String? v) => v?.length ?? 0;
+    final prefs = _requirePrefs;
+    var settings = 0;
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith(_kSettingPrefix)) {
+        settings += '${prefs.get(key)}'.length;
+      }
+    }
+    return {
+      '观看历史': len(prefs.getString(_kWatchHistoryJson)),
+      '追剧收藏': len(prefs.getString(_kFavoritesJson)),
+      '搜索历史': (prefs.getStringList(_kSearchHistory) ?? const []).join().length,
+      '站源配置':
+          len(prefs.getString(_kSitesJson)) +
+          len(prefs.getString(_kMultiRepoConfigJson)),
+      '直播源': len(prefs.getString(_kLiveSourcesJson)),
+      '偏好设置': settings,
+    };
+  }
+
+  Future<void> resetAllData() async {
+    await _requirePrefs.clear();
+    watchHistoryRevision.value++;
+    localWatchHistoryRevision.value++;
+  }
 
   bool get lanHistorySyncEnabled =>
       _requirePrefs.getBool(_kLanHistorySyncEnabled) ?? true;

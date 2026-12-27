@@ -3301,9 +3301,14 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     _nextEpisodePrefetch.clear();
     final nextSource = vod.playSources[nextRouteIndex];
-    final nextEpIdx = nextSource.episodes.isEmpty
-        ? 0
-        : _episodeIndex.clamp(0, nextSource.episodes.length - 1);
+    // UZN-style: switching routes keeps the current episode by episode
+    // marker (S01E05/第05集), not by raw index — routes differ in extras
+    // and ordering, so the same index is often a different episode.
+    final nextEpIdx = EpisodePickerHelper.matchEpisodeIndex(
+      from: _currentSource?.episodes ?? const [],
+      to: nextSource.episodes,
+      currentIndex: _episodeIndex,
+    );
     final keepPos =
         overrideKeepPosMs ??
         (_position.inMilliseconds > 2000

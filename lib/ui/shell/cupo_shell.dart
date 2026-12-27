@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -140,6 +140,9 @@ class _CupoShellState extends State<CupoShell>
   int _searchQueryNonce = 0;
 
   Timer? _tabFocusTimer;
+  Timer? _navHideTimer;
+  bool _bottomBarHidden = false;
+  late bool _navAutoHideEnabled;
   Timer? _exitPromptTimer;
   FocusNode? _lastContentFocusNode;
   int _railOpenedFromTab = 0;
@@ -173,6 +176,7 @@ class _CupoShellState extends State<CupoShell>
       );
       graft.setShellHandler(dispatcher.handle);
     }
+    _navAutoHideEnabled = widget.sourceManager.navAutoHide;
     widget.sourceManager.addListener(_onManagerChanged);
     _hasUpdate = widget.sourceManager.updateService.hasUpdate;
     _navigation = _navigationLabels;
@@ -230,6 +234,7 @@ class _CupoShellState extends State<CupoShell>
     widget.graft?.setShellHandler(null);
     unawaited(widget.sourceManager.lanHistorySync.stop());
     _tabFocusTimer?.cancel();
+    _navHideTimer?.cancel();
     _exitPromptTimer?.cancel();
     widget.sourceManager.removeListener(_onManagerChanged);
     widget.sourceManager.updateService.removeListener(_onUpdateChanged);
@@ -251,7 +256,16 @@ class _CupoShellState extends State<CupoShell>
   void _onManagerChanged() {
     if (!mounted) return;
     final next = _navigationLabels;
-    if (_navigation != next) setState(() => _navigation = next);
+    final navAutoHide = widget.sourceManager.navAutoHide;
+    if (_navigation != next || navAutoHide != _navAutoHideEnabled) {
+      setState(() {
+        _navigation = next;
+        _navAutoHideEnabled = navAutoHide;
+        // Turning the switch off restores the bar immediately.
+        if (!navAutoHide) _bottomBarHidden = false;
+      });
+      if (!navAutoHide) _navHideTimer?.cancel();
+    }
     // During cold boot, HomePage initially renders only a loading spinner while
     // loadHome() fetches Douban / site posters. Pull initial focus onto the
     // first content CTA only once on boot; never re-pull focus later while the
@@ -411,6 +425,36 @@ class _CupoShellState extends State<CupoShell>
     });
   }
 
+  bool _onContentScroll(ScrollNotification notification) {
+    if (!_navAutoHideEnabled) return false;
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification.metrics.pixels <= 0) {
+      _navHideTimer?.cancel();
+      if (_bottomBarHidden) setState(() => _bottomBarHidden = false);
+      return false;
+    }
+    if (notification is UserScrollNotification) {
+      if (notification.direction == ScrollDirection.reverse) {
+        // Finger sliding up / content scrolling down: hide the bar.
+        if (!_bottomBarHidden) setState(() => _bottomBarHidden = true);
+      } else if (notification.direction == ScrollDirection.forward) {
+        _navHideTimer?.cancel();
+        if (_bottomBarHidden) setState(() => _bottomBarHidden = false);
+      }
+    }
+    if (notification is ScrollUpdateNotification ||
+        notification is ScrollEndNotification) {
+      // UZN-style: once scrolling stops, the bar comes back on its own.
+      _navHideTimer?.cancel();
+      _navHideTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted && _bottomBarHidden) {
+          setState(() => _bottomBarHidden = false);
+        }
+      });
+    }
+    return false;
+  }
+
   void _selectTab(
     int index, {
     bool closeRail = false,
@@ -418,7 +462,9 @@ class _CupoShellState extends State<CupoShell>
   }) {
     _tabFocusTimer?.cancel();
     final changed = _selectedIndex != index;
+    _navHideTimer?.cancel();
     setState(() {
+      _bottomBarHidden = false;
       _visited.add(index);
       _selectedIndex = index;
       if (index != 2) _searchReturnTab = null;
@@ -1952,7 +1998,10 @@ class _CupoShellState extends State<CupoShell>
                       bottom: contentBottomClearance,
                     ),
                   ),
-                  child: content,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onContentScroll,
+                    child: content,
+                  ),
                 ),
               ),
             ],
@@ -1961,13 +2010,27 @@ class _CupoShellState extends State<CupoShell>
             left: floatingBarSideMargin,
             right: floatingBarSideMargin,
             bottom: floatingBarBottom,
-            child: _MobileFloatingBar(
-              height: floatingBarHeight,
-              destinations: _destinations,
-              selectedIndex: _selectedIndex,
-              hasUpdate: _hasUpdate,
-              backdrop: (child) => _navigationBackdrop(sigma: 24, child: child),
-              onSelect: _selectTab,
+            child: AnimatedSlide(
+              key: const ValueKey('mobile_bottom_bar_slide'),
+              offset: _bottomBarHidden ? const Offset(0, 1.6) : Offset.zero,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: AnimatedOpacity(
+                opacity: _bottomBarHidden ? 0 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: IgnorePointer(
+                  ignoring: _bottomBarHidden,
+                  child: _MobileFloatingBar(
+                    height: floatingBarHeight,
+                    destinations: _destinations,
+                    selectedIndex: _selectedIndex,
+                    hasUpdate: _hasUpdate,
+                    backdrop: (child) =>
+                        _navigationBackdrop(sigma: 24, child: child),
+                    onSelect: _selectTab,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -1978,15 +2041,25 @@ class _CupoShellState extends State<CupoShell>
 
 /// Mobile true-floating bottom bar: frosted capsule (首页/直播/追剧/设置)
 /// plus a separate search circle, with HupuHub-style press-and-slide
-/// scrubbing — long-press anywhere on the bar, slide horizontally and the
-/// highlight pill follows the finger across every slot (search circle
-/// included); releasing switches to the slot under the finger, while
-/// sliding far off the bar or a gesture cancel rebounds to the current tab
-/// without switching. Plain taps keep working through the item [InkWell]s:
-/// the long-press recognizer only wins the arena after a 300ms hold, so a
-/// quick tap is never delayed or swallowed. Drag state lives here so a
-/// scrub only rebuilds the bar, never the pages behind it. The wide/TV
-/// rail is a separate layout and is untouched by this widget.
+/// scrubbing — press anywhere on the bar and slide horizontally right
+/// away (no hold needed) and the highlight pill follows the finger across
+/// every slot (search circle included); releasing switches to the slot
+/// under the finger, while sliding far off the bar or a gesture cancel
+/// rebounds to the current tab without switching. Plain taps keep working
+/// through the item [InkWell]s: the horizontal-drag recognizer only wins
+/// the arena once the finger actually travels, so a quick tap is never
+/// delayed or swallowed.
+///
+/// Root cause of the v1.1.4 real-device failure: this used a 300ms
+/// long-press recognizer. A long press must stay within touch slop until
+/// the deadline, but the natural press-and-slide motion moves
+/// immediately, so the recognizer was rejected before 300ms and the tap
+/// was cancelled too — nothing happened on device. The widget test passed
+/// only because it held still for 350ms before sliding, which is not how
+/// anyone uses the bar. Scrubbing is therefore tracked directly with a
+/// [Listener] (press, slide, release; holding still first also works),
+/// which also keeps pointer-cancel distinct from release — a drag
+/// recognizer reports both through its end callback.
 class _MobileFloatingBar extends StatefulWidget {
   const _MobileFloatingBar({
     required this.height,
@@ -2022,6 +2095,9 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
   bool _dragging = false;
   bool _dragOutside = false;
   double _dragX = 0;
+  int? _scrubPointer;
+  Offset _downLocal = Offset.zero;
+  DateTime? _scrubEndedAt;
   int _hoverSlot = 0;
   double _barWidth = 0;
 
@@ -2058,31 +2134,36 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
       local.dy < -_MobileFloatingBar._cancelMargin ||
       local.dy > widget.height + _MobileFloatingBar._cancelMargin;
 
-  void _onLongPressStart(LongPressStartDetails details) {
-    HapticFeedback.selectionClick();
+  void _onPointerDown(PointerDownEvent event) {
+    if (_scrubPointer != null) return;
+    _scrubPointer = event.pointer;
+    _downLocal = event.localPosition;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _scrubPointer) return;
+    if (!_dragging && (event.localPosition.dx - _downLocal.dx).abs() < 8) {
+      return;
+    }
+    final hoverSlot = _slotForX(event.localPosition.dx);
+    if (!_dragging || hoverSlot != _hoverSlot) {
+      HapticFeedback.selectionClick();
+    }
     setState(() {
       _dragging = true;
-      _dragOutside = false;
-      _dragX = details.localPosition.dx;
-      _hoverSlot = _slotForX(details.localPosition.dx);
-    });
-  }
-
-  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
-    if (!_dragging) return;
-    final hoverSlot = _slotForX(details.localPosition.dx);
-    if (hoverSlot != _hoverSlot) HapticFeedback.selectionClick();
-    setState(() {
-      _dragX = details.localPosition.dx;
+        _dragX = event.localPosition.dx;
       _hoverSlot = hoverSlot;
-      _dragOutside = _isOutside(details.localPosition);
+      _dragOutside = _isOutside(event.localPosition);
     });
   }
 
-  void _onLongPressEnd(LongPressEndDetails details) {
+  void _onPointerUp(PointerUpEvent event) {
+    if (event.pointer != _scrubPointer) return;
+    _scrubPointer = null;
     if (!_dragging) return;
-    final cancelled = _dragOutside || _isOutside(details.localPosition);
+    final cancelled = _dragOutside || _isOutside(event.localPosition);
     final targetTab = _MobileFloatingBar.slotTabIndices[_hoverSlot];
+    _scrubEndedAt = DateTime.now();
     setState(() {
       _dragging = false;
       _dragOutside = false;
@@ -2093,12 +2174,27 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
     widget.onSelect(targetTab);
   }
 
-  void _onLongPressCancel() {
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _scrubPointer) return;
+    _scrubPointer = null;
     if (!_dragging) return;
+    _scrubEndedAt = DateTime.now();
     setState(() {
       _dragging = false;
       _dragOutside = false;
     });
+  }
+
+  /// A scrub release near a slot boundary can still produce an [InkWell]
+  /// tap for the pressed item; swallow taps right after a scrub ends.
+  void _tapSelect(int tab) {
+    final endedAt = _scrubEndedAt;
+    if (endedAt != null &&
+        DateTime.now().difference(endedAt) <
+            const Duration(milliseconds: 350)) {
+      return;
+    }
+    widget.onSelect(tab);
   }
 
   @override
@@ -2120,26 +2216,12 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
             ? widget.height - 4
             : widget.height - 12;
 
-        return RawGestureDetector(
+        return Listener(
           behavior: HitTestBehavior.opaque,
-          gestures: {
-            LongPressGestureRecognizer:
-                GestureRecognizerFactoryWithHandlers<
-                  LongPressGestureRecognizer
-                >(
-                  () => LongPressGestureRecognizer(
-                    duration: const Duration(milliseconds: 300),
-                    debugOwner: this,
-                  ),
-                  (recognizer) {
-                    recognizer
-                      ..onLongPressStart = _onLongPressStart
-                      ..onLongPressMoveUpdate = _onLongPressMoveUpdate
-                      ..onLongPressEnd = _onLongPressEnd
-                      ..onLongPressCancel = _onLongPressCancel;
-                  },
-                ),
-          },
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerUp,
+          onPointerCancel: _onPointerCancel,
           child: Stack(
             children: [
               // Background shapes only; icons/labels live in the foreground
@@ -2276,7 +2358,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
                                 height: widget.height,
                                 selected: i == effectiveTab,
                                 showBadgeDot: i == 4 && widget.hasUpdate,
-                                onTap: () => widget.onSelect(i),
+                                onTap: () => _tapSelect(i),
                               ),
                           ],
                         ),
@@ -2288,7 +2370,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
                       button: true,
                       child: InkWell(
                         key: const ValueKey('mobile_search_circle_btn'),
-                        onTap: () => widget.onSelect(2),
+                        onTap: () => _tapSelect(2),
                         customBorder: const CircleBorder(),
                         child: SizedBox(
                           width: widget.height,

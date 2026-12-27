@@ -71,6 +71,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final FocusNode _settingsRootFocus = FocusNode(debugLabel: 'SettingsRoot');
 
   String _persistedSubscriptionUrl = '';
+  int _selectedSettingsGroup = 0;
   bool _isImporting = false;
   bool _isRefreshingRepo = false;
   CloudAccountInfo? _quarkAccount;
@@ -214,6 +215,12 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final res = await widget.sourceManager.importSubscription(url);
       if (!mounted) return;
+      final now = DateTime.now();
+      await widget.sourceManager.storage.setStringSetting(
+        'subscription.updated_at',
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} '
+            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+      );
       _syncSubscriptionUrlField(
         widget.sourceManager.storage.isInitialized
             ? widget.sourceManager.storage.subscriptionUrl
@@ -657,6 +664,125 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  // --- UZN-style generic preference rows (persisted + instant) ---
+  Widget _boolSettingRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String settingKey,
+    bool defaultValue = false,
+  }) {
+    final storage = widget.sourceManager.storage;
+    return SettingsSwitchRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: storage.boolSetting(settingKey, defaultValue: defaultValue),
+      onChanged: (v) async {
+        await storage.setBoolSetting(settingKey, v);
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  Widget _choiceSettingRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String settingKey,
+    required Map<String, String> options,
+    required String defaultValue,
+  }) {
+    final storage = widget.sourceManager.storage;
+    final current = storage.stringSetting(
+      settingKey,
+      defaultValue: defaultValue,
+    );
+    return SettingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: options[current] ?? current,
+      onTap: () async {
+        final picked = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(title),
+            children: [
+              for (final e in options.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.of(context).pop(e.key),
+                  child: Row(
+                    children: [
+                      Icon(
+                        e.key == current
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: CupoColors.red,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(e.value),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (picked != null) {
+          await storage.setStringSetting(settingKey, picked);
+          if (mounted) setState(() {});
+        }
+      },
+    );
+  }
+
+  Widget _textSettingRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String settingKey,
+    String hint = '',
+  }) {
+    final storage = widget.sourceManager.storage;
+    final current = storage.stringSetting(settingKey);
+    return SettingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: current.isEmpty ? '未设置' : current,
+      onTap: () async {
+        final controller = TextEditingController(text: current);
+        final saved = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(title),
+            content: TextField(
+              controller: controller,
+              decoration: InputDecoration(hintText: hint),
+              autofocus: true,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        );
+        if (saved == true) {
+          await storage.setStringSetting(settingKey, controller.text.trim());
+          if (mounted) setState(() {});
+        }
+        controller.dispose();
+      },
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Build
   // ---------------------------------------------------------------------------
@@ -672,6 +798,775 @@ class _SettingsPageState extends State<SettingsPage> {
     final quarkBound = initialized && storage.quarkCookie.trim().isNotEmpty;
     final viewPadding = MediaQuery.paddingOf(context);
 
+    // UZN-style settings order, identical on every platform with playback
+    // first: 播放器与弹幕 / 站源与订阅 / 网盘 / 界面与导航（仅手机）/ 关于与更新.
+    // Wide screens render Master-Detail (group list left, selected group
+    // right); phones render the same groups in the same order stacked.
+    final settingsGroups = <({String title, IconData icon, Widget child})>[
+      (
+        title: '播放器与弹幕',
+        icon: Icons.play_circle_outline_rounded,
+        child: SettingsGroupCard(
+          title: '播放器与弹幕',
+          subtitle: '刮削 · 内核解码 · 弹幕',
+          children: [
+            SettingsSwitchRow(
+              icon: Icons.image_search_rounded,
+              title: '启用豆瓣免 Key 高清剧照刮削',
+              subtitle: '自动拉取 16:9 横版剧照、评分与简介，本地磁盘缓存 30 天',
+              value: initialized ? storage.doubanScrapeEnabled : true,
+              onChanged: (v) async {
+                await storage.setDoubanScrapeEnabled(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            SettingsCustomRow(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CupoTvTextField(
+                      controller: _tmdbController,
+                      decoration: const InputDecoration(
+                        labelText: '可选 TMDB API Key / Bearer Token',
+                        hintText: '留空则纯免 Key 走豆瓣高清剧照（按确定编辑）',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await storage.setTmdbToken(_tmdbController.text.trim());
+                      _toast('TMDB 配置已保存');
+                    },
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ),
+            SettingsRow(
+              icon: Icons.cleaning_services_outlined,
+              title: '清空剧照缓存',
+              subtitle: '清除本地缓存的剧照、评分与简介，下次自动重新刮削',
+              value: '$_metaCacheCount 条',
+              onTap: () async {
+                await widget.sourceManager.mediaMetaService.clearAllCache();
+                if (mounted) {
+                  setState(() => _metaCacheCount = 0);
+                  _toast('已清空全部本地剧照缓存');
+                }
+              },
+            ),
+
+            SettingsRow(
+              key: const ValueKey('settings_playback_kernel_row'),
+              icon: Icons.memory_rounded,
+              title: '播放内核',
+              subtitle: Platform.isIOS || Platform.isMacOS
+                  ? '当前 MPV；AetherEngine（ae）为 iOS/Mac 可选内核，接入评估中'
+                  : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
+              value: 'MPV',
+              onTap: _showKernelInfo,
+            ),
+            SettingsSwitchRow(
+              icon: Icons.speed_rounded,
+              title: '启用 GPU 硬件解码 (VideoToolbox / D3D11 / MediaCodec)',
+              value: initialized ? storage.hardwareDecode : true,
+              onChanged: (v) async {
+                await storage.setHardwareDecode(v);
+                if (mounted) setState(() {});
+              },
+            ),
+            ListenableBuilder(
+              listenable: sync,
+              builder: (context, _) {
+                final enabled = initialized && storage.lanHistorySyncEnabled;
+                final count = sync.onlinePeerCount;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: SettingsSwitchRow(
+                        icon: Icons.sync_rounded,
+                        title: '局域网自动同步观看进度',
+                        subtitle: !enabled
+                            ? '同 Wi-Fi 下自动双向同步观影历史与续播进度'
+                            : count == 0
+                            ? '等待发现同 Wi-Fi 设备'
+                            : '已发现 $count 台局域网设备',
+                        value: enabled,
+                        onChanged: sync.setEnabled,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: !enabled || sync.isSyncing
+                          ? null
+                          : () async {
+                              await sync.start();
+                              final synced = await sync.syncNow();
+                              if (!mounted) return;
+                              _toast(
+                                synced > 0
+                                    ? '已同步 $synced 台设备'
+                                    : sync.onlinePeerCount == 0
+                                    ? '等待发现同 Wi-Fi 设备'
+                                    : '同步未成功，请检查网络',
+                              );
+                            },
+                      child: Text(sync.isSyncing ? '同步中' : '立即同步'),
+                    ),
+                  ],
+                );
+              },
+            ),
+            SettingsCustomRow(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.fast_forward_rounded,
+                    size: 19,
+                    color: CupoColors.red,
+                  ),
+                  const SizedBox(width: 12),
+                  const Text(
+                    '默认倍速',
+                    style: TextStyle(
+                      color: CupoColors.textPrimary,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          for (final rate in const [1.0, 1.25, 1.5, 2.0])
+                            CupoFocusPill(
+                              label: '${rate}x',
+                              selected:
+                                  initialized &&
+                                  (storage.defaultSpeed - rate).abs() < 0.01,
+                              fontSize: 12,
+                              borderRadius: 10,
+                              backgroundColor: CupoColors.surfaceElevated,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              onSelect: () async {
+                                await storage.setDefaultSpeed(rate);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SettingsCustomRow(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.aspect_ratio_rounded,
+                    size: 19,
+                    color: CupoColors.red,
+                  ),
+                  const SizedBox(width: 12),
+                  const Text(
+                    '默认画面比例',
+                    style: TextStyle(
+                      color: CupoColors.textPrimary,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          for (final spec in PlayerAspectSpec.cycleOrder)
+                            CupoFocusPill(
+                              label: spec.shortLabel,
+                              selected:
+                                  initialized &&
+                                  storage.aspectRatioMode == spec.id,
+                              fontSize: 12,
+                              borderRadius: 10,
+                              backgroundColor: CupoColors.surfaceElevated,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              onSelect: () async {
+                                await storage.setAspectRatioMode(spec.id);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _choiceSettingRow(
+              icon: Icons.aspect_ratio_rounded,
+              title: '画面填充 / 调整比例',
+              subtitle: '视频画面适配方式，播放页也可临时切换',
+              settingKey: 'player.aspect_fill',
+              options: const {
+                'fit': '适应屏幕',
+                'fill': '填充裁剪',
+                'stretch': '拉伸铺满',
+                'original': '原始比例',
+              },
+              defaultValue: 'fit',
+            ),
+            _boolSettingRow(
+              icon: Icons.screen_rotation_rounded,
+              title: '优先横屏播放',
+              subtitle: '进入播放页自动横屏，退出恢复',
+              settingKey: 'player.prefer_landscape',
+              defaultValue: true,
+            ),
+            _choiceSettingRow(
+              icon: Icons.subtitles_rounded,
+              title: '字幕大小',
+              subtitle: '外挂/内封字幕字号档位',
+              settingKey: 'player.subtitle_size',
+              options: const {
+                'small': '小',
+                'medium': '中',
+                'large': '大',
+                'xlarge': '特大',
+              },
+              defaultValue: 'medium',
+            ),
+            _choiceSettingRow(
+              icon: Icons.opacity_rounded,
+              title: '字幕透明度',
+              subtitle: '字幕文字不透明度',
+              settingKey: 'player.subtitle_opacity',
+              options: const {'100': '100%', '85': '85%', '70': '70%'},
+              defaultValue: '100',
+            ),
+            _choiceSettingRow(
+              icon: Icons.fast_forward_rounded,
+              title: '快进 / 快退秒数',
+              subtitle: '双击或方向键单次跳转时长',
+              settingKey: 'player.seek_seconds',
+              options: const {
+                '5': '5 秒',
+                '10': '10 秒',
+                '15': '15 秒',
+                '30': '30 秒',
+              },
+              defaultValue: '10',
+            ),
+            _choiceSettingRow(
+              icon: Icons.speed_rounded,
+              title: '长按倍速',
+              subtitle: '长按画面临时加速的倍率',
+              settingKey: 'player.long_press_speed',
+              options: const {'1.5': '1.5x', '2': '2x', '3': '3x'},
+              defaultValue: '2',
+            ),
+            _boolSettingRow(
+              icon: Icons.pause_circle_outline_rounded,
+              title: '切后台自动暂停',
+              subtitle: '切到后台或锁屏时暂停，回来手动继续',
+              settingKey: 'player.background_pause',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.history_rounded,
+              title: '续播弹窗提示',
+              subtitle: '有历史进度时弹窗确认从上次位置继续',
+              settingKey: 'player.resume_prompt',
+              defaultValue: false,
+            ),
+            _boolSettingRow(
+              icon: Icons.skip_next_rounded,
+              title: '预加载下一集',
+              subtitle: '接近播完时提前缓冲下一集，减少切集等待',
+              settingKey: 'player.preload_next',
+              defaultValue: true,
+            ),
+            _choiceSettingRow(
+              icon: Icons.timelapse_rounded,
+              title: '预加载触发进度',
+              subtitle: '播放进度达到该比例时开始预加载下一集',
+              settingKey: 'player.preload_trigger',
+              options: const {'70': '70%', '80': '80%', '90': '90%'},
+              defaultValue: '80',
+            ),
+            _choiceSettingRow(
+              icon: Icons.storage_rounded,
+              title: '缓冲上限',
+              subtitle: '播放器前向缓冲时长上限，越大越抗抖动越占内存',
+              settingKey: 'player.buffer_limit',
+              options: const {
+                '30': '30 秒',
+                '60': '60 秒',
+                '120': '120 秒',
+                '300': '300 秒',
+              },
+              defaultValue: '60',
+            ),
+            _boolSettingRow(
+              icon: Icons.wifi_rounded,
+              title: '仅 Wi-Fi 预加载',
+              subtitle: '移动网络下不预加载下一集，省流量',
+              settingKey: 'player.preload_wifi_only',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.info_outline_rounded,
+              title: '播放信息显示',
+              subtitle: '播放页显示网速、码率、帧率与格式徽章',
+              settingKey: 'player.show_info',
+              defaultValue: true,
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_danmaku_row'),
+              icon: Icons.subtitles_rounded,
+              title: '弹幕设置',
+              subtitle: '自动加载猫源弹幕；也可填自定义弹幕 API',
+              value: initialized && storage.danmakuSettings.enabled
+                  ? '已开启'
+                  : '已关闭',
+              onTap: _showDanmakuSettings,
+            ),
+          ],
+        ),
+      ),
+      (
+        title: '订阅管理',
+        icon: Icons.rss_feed_rounded,
+        child: SettingsGroupCard(
+          title: '订阅管理',
+          subtitle: '仅猫源 · 单站 JS / Node 整包 / 多仓',
+          children: [
+            SettingsRow(
+              icon: Icons.verified_rounded,
+              title: '订阅激活状态',
+              subtitle: sites.isEmpty
+                  ? '尚未导入订阅，0 内置源'
+                  : '已激活 ${sites.length} 个站源，当前 ${widget.sourceManager.activeSite?.name ?? '豆瓣发现'}',
+              value: sites.isEmpty ? '未激活' : '已激活',
+              onTap: null,
+            ),
+            SettingsRow(
+              icon: Icons.update_rounded,
+              title: '订阅更新时间',
+              subtitle: '上次成功导入/刷新订阅的时间',
+              value: storage.stringSetting('subscription.updated_at').isEmpty
+                  ? '未记录'
+                  : storage.stringSetting('subscription.updated_at'),
+              onTap: null,
+            ),
+            _choiceSettingRow(
+              icon: Icons.schedule_rounded,
+              title: '启动更新检测时机',
+              subtitle: '订阅与弹幕源在启动时后台检测，下次启动生效，不阻塞启动',
+              settingKey: 'subscription.update_timing',
+              options: const {
+                'background': '后台检测（推荐）',
+                'priority': '优先检测',
+                'manual': '仅手动',
+              },
+              defaultValue: 'background',
+            ),
+            SettingsCustomRow(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CupoTvTextField(
+                      controller: _subUrlController,
+                      decoration: const InputDecoration(
+                        hintText: '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
+                        prefixIcon: Icon(
+                          Icons.link_rounded,
+                          color: CupoColors.textSecondary,
+                        ),
+                      ),
+                      onSubmitted: (_) => _importSubscription(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: _isImporting ? null : _importSubscription,
+                    icon: _isImporting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('一键导入'),
+                  ),
+                ],
+              ),
+            ),
+            SettingsRow(
+              icon: Icons.qr_code_2_rounded,
+              title: '手机扫码推送订阅',
+              subtitle: '手机浏览器扫码推送订阅、Cookie 或 TMDB',
+              accent: CupoColors.gold,
+              onTap: _showLanPushQrDialog,
+            ),
+            SettingsRow(
+              icon: Icons.data_object_rounded,
+              title: '粘贴 JSON 导入',
+              subtitle: '粘贴多仓 / 订阅 JSON 文本直接导入',
+              onTap: _showPasteJsonImportDialog,
+            ),
+            SettingsRow(
+              icon: Icons.add_rounded,
+              title: '手动添加站源',
+              subtitle: '按名称与地址添加单个猫源站',
+              onTap: _showAddSiteDialog,
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_bundle_config_center_btn'),
+              icon: Icons.settings_input_component_rounded,
+              title: '源配置中心（网盘扫码登录）',
+              subtitle: '整包自带配置页 · 网盘扫码登录与站源开关',
+              accent: const Color(0xFF38BDF8),
+              value: widget.sourceManager.bundleUrls.isEmpty
+                  ? '未启动'
+                  : '${widget.sourceManager.bundleUrls.length} 个整包',
+              onTap: _openBundleConfigCenter,
+            ),
+            if (widget.sourceManager.isMultiRepo &&
+                widget.sourceManager.multiRepoConfig != null)
+              SettingsCustomRow(
+                child: _buildMultiRepoBanner(
+                  widget.sourceManager.multiRepoConfig!,
+                ),
+              ),
+            SettingsRow(
+              key: const ValueKey('settings_site_list_btn'),
+              icon: Icons.list_alt_rounded,
+              title: '已导入站源',
+              subtitle: sites.isEmpty
+                  ? '尚未导入站源'
+                  : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开搜索/切换/删除',
+              value: '${sites.length} 个',
+              onTap: sites.isEmpty
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _SiteListPage(
+                          sourceManager: widget.sourceManager,
+                          onOpenConfigCenter: _openBundleConfigCenter,
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+      (
+        title: '网盘',
+        icon: Icons.cloud_outlined,
+        child: SettingsGroupCard(
+          title: '网盘',
+          subtitle: '夸克 / UC / 百度 · 原画转存',
+          children: [
+            SettingsCustomRow(
+              child: _CloudBindCard(
+                title: '夸克网盘 (Quark)',
+                statusText: _checkingQuark
+                    ? '正在校验账号状态...'
+                    : _quarkAccount != null
+                    ? '已绑定：${_quarkAccount!.nickname}'
+                          '${_quarkAccount!.totalBytes > 0 ? ' · 已用 ${formatBytes(_quarkAccount!.usedBytes)} / ${formatBytes(_quarkAccount!.totalBytes)}' : ''}'
+                    : (initialized && storage.quarkCookie.isNotEmpty
+                          ? '已保存 Cookie（点击刷新或重新绑定）'
+                          : '未绑定 · 扫码即享 4K 原画秒播'),
+                bound: initialized && storage.quarkCookie.isNotEmpty,
+                actions: [
+                  FilledButton.icon(
+                    onPressed: _showQuarkQrLoginDialog,
+                    icon: const Icon(Icons.qr_code_rounded, size: 18),
+                    label: const Text('扫码登录'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _showPasteCookieDialog(isQuark: true),
+                    child: const Text('手动粘贴 Cookie'),
+                  ),
+                  if (initialized && storage.quarkCookie.isNotEmpty)
+                    OutlinedButton(
+                      onPressed: () => _clearCloudTemp(isQuark: true),
+                      child: const Text('清理 /CupO-X_Temp'),
+                    ),
+                ],
+              ),
+            ),
+            SettingsCustomRow(
+              child: _CloudBindCard(
+                title: 'UC 网盘 (drive.uc.cn)',
+                statusText: _checkingUc
+                    ? '正在校验账号状态...'
+                    : _ucAccount != null
+                    ? '已绑定：${_ucAccount!.nickname}'
+                          '${_ucAccount!.totalBytes > 0 ? ' · 已用 ${formatBytes(_ucAccount!.usedBytes)} / ${formatBytes(_ucAccount!.totalBytes)}' : ''}'
+                    : (initialized && storage.ucCookie.isNotEmpty
+                          ? '已保存 Cookie'
+                          : '未绑定 · 支持 UC 分享链接原画直链'),
+                bound: initialized && storage.ucCookie.isNotEmpty,
+                actions: [
+                  OutlinedButton.icon(
+                    onPressed: () => _showPasteCookieDialog(isQuark: false),
+                    icon: const Icon(Icons.key_rounded, size: 17),
+                    label: const Text('手动粘贴 Cookie'),
+                  ),
+                  if (initialized && storage.ucCookie.isNotEmpty)
+                    OutlinedButton(
+                      onPressed: () => _clearCloudTemp(isQuark: false),
+                      child: const Text('清理 /CupO-X_Temp'),
+                    ),
+                ],
+              ),
+            ),
+            SettingsCustomRow(
+              child: _CloudBindCard(
+                key: const ValueKey('settings_baidu_card'),
+                title: '百度网盘 (pan.baidu.com)',
+                statusText: _formatBaiduStatusText(
+                  initialized,
+                  initialized ? storage.baiduCookie : '',
+                ),
+                bound: initialized && storage.baiduCookie.trim().isNotEmpty,
+                actions: [
+                  FilledButton.icon(
+                    key: const ValueKey('settings_baidu_qr_btn'),
+                    onPressed: _showBaiduQrLoginDialog,
+                    icon: const Icon(Icons.qr_code_rounded, size: 18),
+                    label: const Text('百度官方扫码'),
+                  ),
+                  OutlinedButton(
+                    key: const ValueKey('settings_baidu_paste_btn'),
+                    onPressed: _showPasteBaiduCookieDialog,
+                    child: const Text('粘贴 Cookie'),
+                  ),
+                  if (initialized && storage.baiduCookie.trim().isNotEmpty)
+                    OutlinedButton(
+                      key: const ValueKey('settings_baidu_clear_temp_btn'),
+                      onPressed: _clearBaiduTemp,
+                      child: const Text('清理 /CupO_Temp'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      (
+        title: '直播',
+        icon: Icons.live_tv_rounded,
+        child: SettingsGroupCard(
+          title: '直播',
+          subtitle: '猫源直播 / m3u 导入 · EPG 节目单',
+          children: [
+            SettingsRow(
+              icon: Icons.live_tv_rounded,
+              title: '直播源',
+              subtitle: '猫源自带直播自动识别，也可在直播页导入 m3u/txt',
+              value: '${storage.getLiveSources().length} 个自导入',
+              onTap: null,
+            ),
+            _boolSettingRow(
+              icon: Icons.event_note_rounded,
+              title: 'EPG 节目单',
+              subtitle: '直播频道显示当前/下一节目信息（源提供时）',
+              settingKey: 'live.epg_enabled',
+              defaultValue: true,
+            ),
+            _textSettingRow(
+              icon: Icons.visibility_off_rounded,
+              title: 'EPG 屏蔽分类',
+              subtitle: '逗号分隔的分类名，这些分类不显示节目单',
+              settingKey: 'live.epg_blocked_categories',
+              hint: '如：购物,广告',
+            ),
+            _boolSettingRow(
+              icon: Icons.refresh_rounded,
+              title: '进入直播自动刷新',
+              subtitle: '每次进入直播页重新拉取频道列表，失败用上次缓存',
+              settingKey: 'live.auto_refresh',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.history_rounded,
+              title: '记住上次分类与频道',
+              subtitle: '下次进入直播回到上次看的分类和频道',
+              settingKey: 'live.remember_last',
+              defaultValue: true,
+            ),
+          ],
+        ),
+      ),
+      (
+        title: '弹幕服务',
+        icon: Icons.subtitles_rounded,
+        child: SettingsGroupCard(
+          title: '弹幕服务',
+          subtitle: '来源 · 样式 · 屏蔽词',
+          children: [
+            _choiceSettingRow(
+              icon: Icons.source_rounded,
+              title: '弹幕来源',
+              subtitle: '猫源自带自动加载、自定义 API，或两者都试',
+              settingKey: 'danmaku.source',
+              options: const {
+                'auto': '自动（猫源优先）',
+                'cat': '仅猫源自带',
+                'custom': '仅自定义 API',
+              },
+              defaultValue: 'auto',
+            ),
+            SettingsRow(
+              icon: Icons.tune_rounded,
+              title: '弹幕详细设置',
+              subtitle: '开关、自定义 API、透明度、字号、速度、显示区域、同屏上限、屏蔽词',
+              value: initialized && storage.danmakuSettings.enabled
+                  ? '已开启'
+                  : '已关闭',
+              onTap: _showDanmakuSettings,
+            ),
+            _boolSettingRow(
+              icon: Icons.vertical_align_top_rounded,
+              title: '顶部弹幕',
+              subtitle: '显示固定在画面顶部的弹幕',
+              settingKey: 'danmaku.show_top',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.vertical_align_bottom_rounded,
+              title: '底部弹幕',
+              subtitle: '显示固定在画面底部的弹幕',
+              settingKey: 'danmaku.show_bottom',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.palette_rounded,
+              title: '彩色弹幕',
+              subtitle: '关闭后所有弹幕统一白色',
+              settingKey: 'danmaku.colorful',
+              defaultValue: true,
+            ),
+            _choiceSettingRow(
+              icon: Icons.format_line_spacing_rounded,
+              title: '弹幕行间距',
+              subtitle: '轨道之间的垂直间距',
+              settingKey: 'danmaku.line_spacing',
+              options: const {'compact': '紧凑', 'normal': '标准', 'loose': '宽松'},
+              defaultValue: 'normal',
+            ),
+            _choiceSettingRow(
+              icon: Icons.border_color_rounded,
+              title: '弹幕描边',
+              subtitle: '文字描边强度，亮画面下更易读',
+              settingKey: 'danmaku.stroke',
+              options: const {'none': '无', 'light': '轻', 'strong': '强'},
+              defaultValue: 'light',
+            ),
+            _choiceSettingRow(
+              icon: Icons.format_bold_rounded,
+              title: '弹幕字体粗细',
+              subtitle: '弹幕文字字重',
+              settingKey: 'danmaku.font_weight',
+              options: const {'normal': '常规', 'bold': '粗体'},
+              defaultValue: 'normal',
+            ),
+            _choiceSettingRow(
+              icon: Icons.timer_rounded,
+              title: '弹幕延迟',
+              subtitle: '弹幕与画面对不齐时整体提前/延后',
+              settingKey: 'danmaku.delay_seconds',
+              options: const {
+                '-5': '提前 5 秒',
+                '-2': '提前 2 秒',
+                '0': '不延迟',
+                '2': '延后 2 秒',
+                '5': '延后 5 秒',
+              },
+              defaultValue: '0',
+            ),
+          ],
+        ),
+      ),
+      if (!isWide)
+        (
+          title: '界面与导航',
+          icon: Icons.swap_vert_rounded,
+          child: SettingsGroupCard(
+            title: '界面与导航',
+            subtitle: '悬浮底栏 · 按住左右滑动切页',
+            children: [
+              SettingsSwitchRow(
+                key: const ValueKey('settings_nav_auto_hide_switch'),
+                icon: Icons.swap_vert_rounded,
+                title: '滑动时隐藏悬浮底栏',
+                subtitle: '上滑浏览时底栏滑出让出画面，停下或下滑时自动回来；关闭则常驻。按住底栏左右滑动切页不受影响',
+                value: initialized && storage.navAutoHide,
+                onChanged: (v) async {
+                  await widget.sourceManager.setNavAutoHide(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+      (
+        title: '关于与更新',
+        icon: Icons.info_outline_rounded,
+        child: SettingsGroupCard(
+          title: '关于与更新',
+          subtitle: '版本、更新与诊断',
+          children: [
+            SettingsCustomRow(child: _buildAboutAndUpdateCard()),
+            SettingsRow(
+              icon: Icons.bug_report_outlined,
+              title: '崩溃诊断日志',
+              subtitle: CrashBlackBox.instance.hadAbnormalPreviousExit
+                  ? '检测到上次异常退出，可查看或扫码导出'
+                  : '查看本机日志或扫码导出诊断报告',
+              value: CrashBlackBox.instance.hadAbnormalPreviousExit
+                  ? '上次异常退出'
+                  : null,
+              onTap: () async {
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => const _CrashDiagnosticsDialog(),
+                );
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+        ),
+      ),
+    ];
+    final selectedGroup = _selectedSettingsGroup.clamp(
+      0,
+      settingsGroups.length - 1,
+    );
+
     return Focus(
       focusNode: _settingsRootFocus,
       canRequestFocus: false,
@@ -685,7 +1580,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
+            constraints: BoxConstraints(maxWidth: isWide ? 1180 : 920),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -699,7 +1594,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '站源与订阅 · 网盘 · 播放器与弹幕 · 关于',
+                  '播放器 · 订阅管理 · 直播 · 弹幕服务 · 网盘 · 关于',
                   style: TextStyle(
                     color: CupoColors.textSecondary,
                     fontSize: 13,
@@ -727,479 +1622,99 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 18),
                 ],
 
-                // 1. Subscription & Sites
-                SettingsGroupCard(
-                  title: '站源与订阅',
-                  subtitle: '仅猫源 · 单站 JS / Node 整包 / 多仓',
-                  children: [
-                    SettingsCustomRow(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: CupoTvTextField(
-                              controller: _subUrlController,
-                              decoration: const InputDecoration(
-                                hintText: '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
-                                prefixIcon: Icon(
-                                  Icons.link_rounded,
-                                  color: CupoColors.textSecondary,
-                                ),
-                              ),
-                              onSubmitted: (_) => _importSubscription(),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          FilledButton.icon(
-                            onPressed: _isImporting
-                                ? null
-                                : _importSubscription,
-                            icon: _isImporting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.download_rounded, size: 18),
-                            label: const Text('一键导入'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SettingsRow(
-                      icon: Icons.qr_code_2_rounded,
-                      title: '手机扫码推送订阅',
-                      subtitle: '手机浏览器扫码推送订阅、Cookie 或 TMDB',
-                      accent: CupoColors.gold,
-                      onTap: _showLanPushQrDialog,
-                    ),
-                    SettingsRow(
-                      icon: Icons.data_object_rounded,
-                      title: '粘贴 JSON 导入',
-                      subtitle: '粘贴多仓 / 订阅 JSON 文本直接导入',
-                      onTap: _showPasteJsonImportDialog,
-                    ),
-                    SettingsRow(
-                      icon: Icons.add_rounded,
-                      title: '手动添加站源',
-                      subtitle: '按名称与地址添加单个猫源站',
-                      onTap: _showAddSiteDialog,
-                    ),
-                    SettingsRow(
-                      key: const ValueKey('settings_bundle_config_center_btn'),
-                      icon: Icons.settings_input_component_rounded,
-                      title: '源配置中心（网盘扫码登录）',
-                      subtitle: '整包自带配置页 · 网盘扫码登录与站源开关',
-                      accent: const Color(0xFF38BDF8),
-                      value: widget.sourceManager.bundleUrls.isEmpty
-                          ? '未启动'
-                          : '${widget.sourceManager.bundleUrls.length} 个整包',
-                      onTap: _openBundleConfigCenter,
-                    ),
-                    if (widget.sourceManager.isMultiRepo &&
-                        widget.sourceManager.multiRepoConfig != null)
-                      SettingsCustomRow(
-                        child: _buildMultiRepoBanner(
-                          widget.sourceManager.multiRepoConfig!,
-                        ),
-                      ),
-                    SettingsRow(
-                      key: const ValueKey('settings_site_list_btn'),
-                      icon: Icons.list_alt_rounded,
-                      title: '已导入站源',
-                      subtitle: sites.isEmpty
-                          ? '尚未导入站源'
-                          : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开搜索/切换/删除',
-                      value: '${sites.length} 个',
-                      onTap: sites.isEmpty
-                          ? null
-                          : () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => _SiteListPage(
-                                  sourceManager: widget.sourceManager,
-                                  onOpenConfigCenter: _openBundleConfigCenter,
-                                ),
-                              ),
-                            ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 18),
-
-                // 2. Quark, UC & Baidu Cloud Binding
-                SettingsGroupCard(
-                  title: '网盘',
-                  subtitle: '夸克 / UC / 百度 · 原画转存',
-                  children: [
-                    SettingsCustomRow(
-                      child: _CloudBindCard(
-                        title: '夸克网盘 (Quark)',
-                        statusText: _checkingQuark
-                            ? '正在校验账号状态...'
-                            : _quarkAccount != null
-                            ? '已绑定：${_quarkAccount!.nickname}'
-                                  '${_quarkAccount!.totalBytes > 0 ? ' · 已用 ${formatBytes(_quarkAccount!.usedBytes)} / ${formatBytes(_quarkAccount!.totalBytes)}' : ''}'
-                            : (initialized && storage.quarkCookie.isNotEmpty
-                                  ? '已保存 Cookie（点击刷新或重新绑定）'
-                                  : '未绑定 · 扫码即享 4K 原画秒播'),
-                        bound: initialized && storage.quarkCookie.isNotEmpty,
-                        actions: [
-                          FilledButton.icon(
-                            onPressed: _showQuarkQrLoginDialog,
-                            icon: const Icon(Icons.qr_code_rounded, size: 18),
-                            label: const Text('扫码登录'),
-                          ),
-                          OutlinedButton(
-                            onPressed: () =>
-                                _showPasteCookieDialog(isQuark: true),
-                            child: const Text('手动粘贴 Cookie'),
-                          ),
-                          if (initialized && storage.quarkCookie.isNotEmpty)
-                            OutlinedButton(
-                              onPressed: () => _clearCloudTemp(isQuark: true),
-                              child: const Text('清理 /CupO-X_Temp'),
-                            ),
-                        ],
-                      ),
-                    ),
-                    SettingsCustomRow(
-                      child: _CloudBindCard(
-                        title: 'UC 网盘 (drive.uc.cn)',
-                        statusText: _checkingUc
-                            ? '正在校验账号状态...'
-                            : _ucAccount != null
-                            ? '已绑定：${_ucAccount!.nickname}'
-                                  '${_ucAccount!.totalBytes > 0 ? ' · 已用 ${formatBytes(_ucAccount!.usedBytes)} / ${formatBytes(_ucAccount!.totalBytes)}' : ''}'
-                            : (initialized && storage.ucCookie.isNotEmpty
-                                  ? '已保存 Cookie'
-                                  : '未绑定 · 支持 UC 分享链接原画直链'),
-                        bound: initialized && storage.ucCookie.isNotEmpty,
-                        actions: [
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                _showPasteCookieDialog(isQuark: false),
-                            icon: const Icon(Icons.key_rounded, size: 17),
-                            label: const Text('手动粘贴 Cookie'),
-                          ),
-                          if (initialized && storage.ucCookie.isNotEmpty)
-                            OutlinedButton(
-                              onPressed: () => _clearCloudTemp(isQuark: false),
-                              child: const Text('清理 /CupO-X_Temp'),
-                            ),
-                        ],
-                      ),
-                    ),
-                    SettingsCustomRow(
-                      child: _CloudBindCard(
-                        key: const ValueKey('settings_baidu_card'),
-                        title: '百度网盘 (pan.baidu.com)',
-                        statusText: _formatBaiduStatusText(
-                          initialized,
-                          initialized ? storage.baiduCookie : '',
-                        ),
-                        bound:
-                            initialized &&
-                            storage.baiduCookie.trim().isNotEmpty,
-                        actions: [
-                          FilledButton.icon(
-                            key: const ValueKey('settings_baidu_qr_btn'),
-                            onPressed: _showBaiduQrLoginDialog,
-                            icon: const Icon(Icons.qr_code_rounded, size: 18),
-                            label: const Text('百度官方扫码'),
-                          ),
-                          OutlinedButton(
-                            key: const ValueKey('settings_baidu_paste_btn'),
-                            onPressed: _showPasteBaiduCookieDialog,
-                            child: const Text('粘贴 Cookie'),
-                          ),
-                          if (initialized &&
-                              storage.baiduCookie.trim().isNotEmpty)
-                            OutlinedButton(
-                              key: const ValueKey(
-                                'settings_baidu_clear_temp_btn',
-                              ),
-                              onPressed: _clearBaiduTemp,
-                              child: const Text('清理 /CupO_Temp'),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 18),
-
-                // 3. Player, danmaku & metadata scraping (one group)
-                SettingsGroupCard(
-                  title: '播放器与弹幕',
-                  subtitle: '刮削 · 内核解码 · 弹幕',
-                  children: [
-                    SettingsSwitchRow(
-                      icon: Icons.image_search_rounded,
-                      title: '启用豆瓣免 Key 高清剧照刮削',
-                      subtitle: '自动拉取 16:9 横版剧照、评分与简介，本地磁盘缓存 30 天',
-                      value: initialized ? storage.doubanScrapeEnabled : true,
-                      onChanged: (v) async {
-                        await storage.setDoubanScrapeEnabled(v);
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                    SettingsCustomRow(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: CupoTvTextField(
-                              controller: _tmdbController,
-                              decoration: const InputDecoration(
-                                labelText: '可选 TMDB API Key / Bearer Token',
-                                hintText: '留空则纯免 Key 走豆瓣高清剧照（按确定编辑）',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          OutlinedButton(
-                            onPressed: () async {
-                              await storage.setTmdbToken(
-                                _tmdbController.text.trim(),
-                              );
-                              _toast('TMDB 配置已保存');
-                            },
-                            child: const Text('保存'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SettingsRow(
-                      icon: Icons.cleaning_services_outlined,
-                      title: '清空剧照缓存',
-                      subtitle: '清除本地缓存的剧照、评分与简介，下次自动重新刮削',
-                      value: '$_metaCacheCount 条',
-                      onTap: () async {
-                        await widget.sourceManager.mediaMetaService
-                            .clearAllCache();
-                        if (mounted) {
-                          setState(() => _metaCacheCount = 0);
-                          _toast('已清空全部本地剧照缓存');
-                        }
-                      },
-                    ),
-
-                    SettingsRow(
-                      key: const ValueKey('settings_playback_kernel_row'),
-                      icon: Icons.memory_rounded,
-                      title: '播放内核',
-                      subtitle: Platform.isIOS || Platform.isMacOS
-                          ? '当前 MPV；AetherEngine（ae）为 iOS/Mac 可选内核，接入评估中'
-                          : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
-                      value: 'MPV',
-                      onTap: _showKernelInfo,
-                    ),
-                    SettingsSwitchRow(
-                      icon: Icons.speed_rounded,
-                      title: '启用 GPU 硬件解码 (VideoToolbox / D3D11 / MediaCodec)',
-                      value: initialized ? storage.hardwareDecode : true,
-                      onChanged: (v) async {
-                        await storage.setHardwareDecode(v);
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                    ListenableBuilder(
-                      listenable: sync,
-                      builder: (context, _) {
-                        final enabled =
-                            initialized && storage.lanHistorySyncEnabled;
-                        final count = sync.onlinePeerCount;
-                        return Row(
+                if (isWide)
+                  Row(
+                    key: const ValueKey('settings_master_detail'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 216,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: SettingsSwitchRow(
-                                icon: Icons.sync_rounded,
-                                title: '局域网自动同步观看进度',
-                                subtitle: !enabled
-                                    ? '同 Wi-Fi 下自动双向同步观影历史与续播进度'
-                                    : count == 0
-                                    ? '等待发现同 Wi-Fi 设备'
-                                    : '已发现 $count 台局域网设备',
-                                value: enabled,
-                                onChanged: sync.setEnabled,
+                            for (var i = 0; i < settingsGroups.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: CupoFocusableBox(
+                                  key: ValueKey('settings_group_nav_$i'),
+                                  onTap: () => setState(
+                                    () => _selectedSettingsGroup = i,
+                                  ),
+                                  builder: (_, focused, hovered) =>
+                                      AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 140,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: i == selectedGroup
+                                              ? CupoColors.red.withValues(
+                                                  alpha: 0.20,
+                                                )
+                                              : (focused || hovered
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.07,
+                                                      )
+                                                    : Colors.transparent),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: focused
+                                                ? Colors.white
+                                                : (i == selectedGroup
+                                                      ? CupoColors.red
+                                                            .withValues(
+                                                              alpha: 0.55,
+                                                            )
+                                                      : CupoColors.hairline),
+                                            width: focused ? 1.6 : 1,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              settingsGroups[i].icon,
+                                              size: 19,
+                                              color: i == selectedGroup
+                                                  ? CupoColors.red
+                                                  : CupoColors.textSecondary,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                settingsGroups[i].title,
+                                                style: TextStyle(
+                                                  color: i == selectedGroup
+                                                      ? Colors.white
+                                                      : CupoColors.textPrimary,
+                                                  fontSize: 14,
+                                                  fontWeight: i == selectedGroup
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w500,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                ),
                               ),
-                            ),
-                            TextButton(
-                              onPressed: !enabled || sync.isSyncing
-                                  ? null
-                                  : () async {
-                                      await sync.start();
-                                      final synced = await sync.syncNow();
-                                      if (!mounted) return;
-                                      _toast(
-                                        synced > 0
-                                            ? '已同步 $synced 台设备'
-                                            : sync.onlinePeerCount == 0
-                                            ? '等待发现同 Wi-Fi 设备'
-                                            : '同步未成功，请检查网络',
-                                      );
-                                    },
-                              child: Text(sync.isSyncing ? '同步中' : '立即同步'),
-                            ),
                           ],
-                        );
-                      },
-                    ),
-                    SettingsCustomRow(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.fast_forward_rounded,
-                            size: 19,
-                            color: CupoColors.red,
-                          ),
-                          const SizedBox(width: 12),
-                          const Text(
-                            '默认倍速',
-                            style: TextStyle(
-                              color: CupoColors.textPrimary,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                alignment: WrapAlignment.end,
-                                children: [
-                                  for (final rate in const [
-                                    1.0,
-                                    1.25,
-                                    1.5,
-                                    2.0,
-                                  ])
-                                    CupoFocusPill(
-                                      label: '${rate}x',
-                                      selected:
-                                          initialized &&
-                                          (storage.defaultSpeed - rate).abs() <
-                                              0.01,
-                                      fontSize: 12,
-                                      borderRadius: 10,
-                                      backgroundColor:
-                                          CupoColors.surfaceElevated,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                      onSelect: () async {
-                                        await storage.setDefaultSpeed(rate);
-                                        if (mounted) setState(() {});
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                    SettingsCustomRow(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.aspect_ratio_rounded,
-                            size: 19,
-                            color: CupoColors.red,
-                          ),
-                          const SizedBox(width: 12),
-                          const Text(
-                            '默认画面比例',
-                            style: TextStyle(
-                              color: CupoColors.textPrimary,
-                              fontSize: 14,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                alignment: WrapAlignment.end,
-                                children: [
-                                  for (final spec
-                                      in PlayerAspectSpec.cycleOrder)
-                                    CupoFocusPill(
-                                      label: spec.shortLabel,
-                                      selected:
-                                          initialized &&
-                                          storage.aspectRatioMode == spec.id,
-                                      fontSize: 12,
-                                      borderRadius: 10,
-                                      backgroundColor:
-                                          CupoColors.surfaceElevated,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                      onSelect: () async {
-                                        await storage.setAspectRatioMode(
-                                          spec.id,
-                                        );
-                                        if (mounted) setState(() {});
-                                      },
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SettingsRow(
-                      key: const ValueKey('settings_danmaku_row'),
-                      icon: Icons.subtitles_rounded,
-                      title: '弹幕设置',
-                      subtitle: '自动加载猫源弹幕；也可填自定义弹幕 API',
-                      value: initialized && storage.danmakuSettings.enabled
-                          ? '已开启'
-                          : '已关闭',
-                      onTap: _showDanmakuSettings,
-                    ),
+                      const SizedBox(width: 24),
+                      Expanded(child: settingsGroups[selectedGroup].child),
+                    ],
+                  )
+                else
+                  for (var i = 0; i < settingsGroups.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 18),
+                    settingsGroups[i].child,
                   ],
-                ),
-                const SizedBox(height: 18),
-
-                // 4. About & update
-                SettingsGroupCard(
-                  title: '关于与更新',
-                  subtitle: '版本、更新与诊断',
-                  children: [
-                    SettingsCustomRow(child: _buildAboutAndUpdateCard()),
-                    SettingsRow(
-                      icon: Icons.bug_report_outlined,
-                      title: '崩溃诊断日志',
-                      subtitle: CrashBlackBox.instance.hadAbnormalPreviousExit
-                          ? '检测到上次异常退出，可查看或扫码导出'
-                          : '查看本机日志或扫码导出诊断报告',
-                      value: CrashBlackBox.instance.hadAbnormalPreviousExit
-                          ? '上次异常退出'
-                          : null,
-                      onTap: () async {
-                        await showDialog<void>(
-                          context: context,
-                          builder: (_) => const _CrashDiagnosticsDialog(),
-                        );
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                  ],
-                ),
               ],
             ),
           ),

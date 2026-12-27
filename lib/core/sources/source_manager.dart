@@ -73,6 +73,14 @@ class SourceManager extends ChangeNotifier {
   }
 
   final StorageService storage;
+
+  bool get navAutoHide => storage.navAutoHide;
+
+  Future<void> setNavAutoHide(bool value) async {
+    await storage.setNavAutoHide(value);
+    notifyListeners();
+  }
+
   final LanHistorySync lanHistorySync;
 
   /// Android: the :node process runs one CatPawNode bundle at a

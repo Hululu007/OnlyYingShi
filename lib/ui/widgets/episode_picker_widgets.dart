@@ -152,6 +152,80 @@ abstract final class EpisodePickerHelper {
     return 6;
   }
 
+  /// Stable identity of an episode across routes, for UZN-style
+  /// switch-route-keeps-current-episode matching. Routes disagree on
+  /// ordering and extras (specials, trailers, reversed lists), so index
+  /// alone lands on the wrong episode; the episode marker in the name
+  /// (S01E05 / 第05集 / EP05 / 第3期上) is the shared identity.
+  static String? episodeMatchKey(PlayEpisode ep) {
+    final text = '${ep.name} ${ep.panFileName}';
+    final seasonEp = RegExp(r'[Ss](\d{1,2})[Ee](\d{1,4})').firstMatch(text);
+    if (seasonEp != null) {
+      return 's${int.parse(seasonEp.group(1)!)}e${int.parse(seasonEp.group(2)!)}';
+    }
+    final cn = RegExp(r'第\s*(\d{1,4})\s*(集|话|期|回)(上|中|下)?').firstMatch(text);
+    if (cn != null) {
+      return 'e${int.parse(cn.group(1)!)}${cn.group(3) ?? ''}';
+    }
+    final epMark = RegExp(r'(?:EP|Ep|ep|E)\s*0*(\d{1,4})(?![0-9])')
+        .firstMatch(text);
+    if (epMark != null) return 'e${int.parse(epMark.group(1)!)}';
+    final bare = RegExp(r'^\s*0*(\d{1,4})\s*$').firstMatch(ep.name.trim());
+    if (bare != null) return 'e${int.parse(bare.group(1)!)}';
+    return null;
+  }
+
+  static String _normalizedEpisodeName(PlayEpisode ep) {
+    var text = fullTitle(ep).toLowerCase();
+    text = text.replaceAll(
+      RegExp(r'\.(mkv|mp4|avi|mov|ts|m3u8|flv|wmv)$', caseSensitive: false),
+      '',
+    );
+    text = text.replaceAll(
+      RegExp(
+        r'(4k|2160p|1080p|720p|480p|hdr|dolby|vision|atmos|hevc|h\.?26[45]|x26[45]|aac|dts|web[- ]?dl|bluray|remux)',
+        caseSensitive: false,
+      ),
+      '',
+    );
+    return text.replaceAll(RegExp(r'[^a-z0-9\u4e00-\u9fff]'), '');
+  }
+
+  /// Index in [to] of the same episode as `from[currentIndex]`: exact
+  /// episode-marker match first (nearest index wins ties), then normalized
+  /// name match, then the clamped same index as a last resort.
+  static int matchEpisodeIndex({
+    required List<PlayEpisode> from,
+    required List<PlayEpisode> to,
+    required int currentIndex,
+  }) {
+    if (to.isEmpty) return 0;
+    final clamped = currentIndex.clamp(0, to.length - 1);
+    if (from.isEmpty || currentIndex < 0 || currentIndex >= from.length) {
+      return clamped;
+    }
+    final current = from[currentIndex];
+    final key = episodeMatchKey(current);
+    if (key != null) {
+      int? best;
+      for (var i = 0; i < to.length; i++) {
+        if (episodeMatchKey(to[i]) == key &&
+            (best == null ||
+                (i - currentIndex).abs() < (best - currentIndex).abs())) {
+          best = i;
+        }
+      }
+      if (best != null) return best;
+    }
+    final name = _normalizedEpisodeName(current);
+    if (name.isNotEmpty) {
+      for (var i = 0; i < to.length; i++) {
+        if (_normalizedEpisodeName(to[i]) == name) return i;
+      }
+    }
+    return clamped;
+  }
+
   /// Resolves the complete [EpisodeLayoutSpec] from the route's labels and
   /// available container width.
   static EpisodeLayoutSpec resolveLayout({
@@ -161,10 +235,7 @@ abstract final class EpisodePickerHelper {
     final isLong = hasLongTitles(labels);
     return EpisodeLayoutSpec(
       isLongTitleMode: isLong,
-      columnCount: columnCountForWidth(
-        availableWidth,
-        isLongTitleMode: isLong,
-      ),
+      columnCount: columnCountForWidth(availableWidth, isLongTitleMode: isLong),
       maxLines: isLong ? longTitleMaxLines : 1,
     );
   }
@@ -245,7 +316,7 @@ class EpisodeInteractiveTile extends StatefulWidget {
   final String fullTitle;
   final VoidCallback onTap;
   final Widget Function(BuildContext context, bool focused, bool hovered)
-      builder;
+  builder;
   final ValueChanged<bool>? onHoverChange;
   final ValueChanged<bool>? onFocusChange;
   final bool autofocus;
@@ -308,7 +379,8 @@ class EpisodeAdaptiveCollection extends StatelessWidget {
     BuildContext context,
     int index,
     EpisodeLayoutSpec layout,
-  ) itemBuilder;
+  )
+  itemBuilder;
   final ScrollController? controller;
   final bool shrinkWrap;
   final ScrollPhysics? physics;
@@ -435,8 +507,7 @@ class EpisodeAdaptiveCollection extends StatelessWidget {
         final layout = EpisodeLayoutSpec(
           isLongTitleMode: isLongTitleMode,
           columnCount: columnCount,
-          maxLines:
-              isLongTitleMode ? EpisodePickerHelper.longTitleMaxLines : 1,
+          maxLines: isLongTitleMode ? EpisodePickerHelper.longTitleMaxLines : 1,
         );
 
         // When embedded inside an outer ScrollView (e.g. DetailPage), avoid
@@ -456,7 +527,9 @@ class EpisodeAdaptiveCollection extends StatelessWidget {
             shrinkWrap: shrinkWrap,
             physics: physics,
             padding: padding,
-            scrollCacheExtent: shrinkWrap ? null : ScrollCacheExtent.pixels(cacheExtent),
+            scrollCacheExtent: shrinkWrap
+                ? null
+                : ScrollCacheExtent.pixels(cacheExtent),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columnCount,
               mainAxisSpacing: mainAxisSpacing,
@@ -475,7 +548,9 @@ class EpisodeAdaptiveCollection extends StatelessWidget {
           shrinkWrap: shrinkWrap,
           physics: physics,
           padding: padding,
-          scrollCacheExtent: shrinkWrap ? null : ScrollCacheExtent.pixels(cacheExtent),
+          scrollCacheExtent: shrinkWrap
+              ? null
+              : ScrollCacheExtent.pixels(cacheExtent),
           itemCount: rowCount,
           itemBuilder: (ctx, rowIndex) =>
               _buildLongRow(ctx, rowIndex, rowCount, columnCount, layout),
@@ -603,17 +678,17 @@ class PlayerEpisodeSheet extends StatelessWidget {
                         color: selected
                             ? CupoColors.red
                             : (focused || hovered
-                                ? CupoColors.surfaceElevated
-                                : const Color(0xFF1A1E29)),
+                                  ? CupoColors.surfaceElevated
+                                  : const Color(0xFF1A1E29)),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: focused
                               ? Colors.white
                               : (selected
-                                  ? CupoColors.red
-                                  : (hovered
-                                      ? Colors.white.withValues(alpha: 0.35)
-                                      : CupoColors.hairline)),
+                                    ? CupoColors.red
+                                    : (hovered
+                                          ? Colors.white.withValues(alpha: 0.35)
+                                          : CupoColors.hairline)),
                           width: focused ? (selected ? 2.4 : 2.0) : 1.0,
                         ),
                         boxShadow: focused

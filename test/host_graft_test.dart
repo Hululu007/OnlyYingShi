@@ -1020,6 +1020,9 @@ module.exports = {start};
       find.byKey(const ValueKey('settings_quick_bundle_config')),
       findsOneWidget,
     );
+    // Wide Master-Detail: config center lives in 站源与订阅 group.
+    await tester.tap(find.byKey(const ValueKey('settings_group_nav_1')));
+    await tester.pump();
     expect(
       find.byKey(const ValueKey('settings_bundle_config_center_btn')),
       findsOneWidget,

@@ -8,12 +8,18 @@ import 'package:only_yingshi/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Press-and-slide scrubbing on the mobile floating bottom bar
-/// (HupuHub-style): long-press, slide with the highlight pill following the
-/// finger, release to switch; sliding off the bar or a gesture cancel
-/// rebounds without switching; plain taps keep working.
+/// (HupuHub-style): press and slide immediately (no hold), highlight pill
+/// follows the finger, release to switch; sliding off the bar or a
+/// gesture cancel rebounds without switching; plain taps keep working.
+/// Regression: v1.1.4 used a 300ms long-press recognizer, which real
+/// press-and-slide motion rejected before the deadline; the old test hid
+/// that by holding still 350ms first.
 void main() {
-  Future<void> pumpMobileShell(WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<void> pumpMobileShell(
+    WidgetTester tester, {
+    Map<String, Object> prefs = const {},
+  }) async {
+    SharedPreferences.setMockInitialValues(prefs);
     final tempDir = Directory.systemTemp.createTempSync(
       'only_mobile_bar_drag_',
     );
@@ -58,8 +64,10 @@ void main() {
     expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
   }
 
-  testWidgets('long-press slide: pill follows finger across capsule and search '
-      'circle, release switches to search', (tester) async {
+  testWidgets('press-and-slide immediately (no hold): pill follows finger '
+      'across capsule and search circle, release switches to search', (
+    tester,
+  ) async {
     await pumpMobileShell(tester);
     expectOnHome(tester);
     expect(
@@ -68,9 +76,13 @@ void main() {
     );
 
     final gesture = await tester.startGesture(itemCenter(tester, 0));
-    // Hold past the 300ms long-press threshold, then slide to 追剧.
-    await tester.pump(const Duration(milliseconds: 350));
-    await gesture.moveTo(itemCenter(tester, 3));
+    // Real-device motion: slide right away in small steps, no hold.
+    final start = itemCenter(tester, 0);
+    final target = itemCenter(tester, 3);
+    for (var i = 1; i <= 6; i++) {
+      await gesture.moveTo(Offset.lerp(start, target, i / 6)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await settle(tester, 150);
 
     // Pill tracks the finger mid-scrub but nothing has switched yet.
@@ -107,7 +119,6 @@ void main() {
       await pumpMobileShell(tester);
 
       final gesture = await tester.startGesture(itemCenter(tester, 0));
-      await tester.pump(const Duration(milliseconds: 350));
       await gesture.moveTo(itemCenter(tester, 4));
       await settle(tester, 150);
       expect(
@@ -138,7 +149,6 @@ void main() {
     await pumpMobileShell(tester);
 
     final gesture = await tester.startGesture(itemCenter(tester, 0));
-    await tester.pump(const Duration(milliseconds: 350));
     await gesture.moveTo(itemCenter(tester, 1));
     await settle(tester, 150);
     await gesture.cancel();
@@ -188,6 +198,58 @@ void main() {
         indicatorRect(tester).center.dx,
         closeTo(itemCenter(tester, 4).dx, 2),
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('hold still first, then slide also scrubs', (tester) async {
+    await pumpMobileShell(tester);
+    final gesture = await tester.startGesture(itemCenter(tester, 0));
+    await tester.pump(const Duration(milliseconds: 450));
+    await gesture.moveTo(itemCenter(tester, 3));
+    await settle(tester, 150);
+    expect(
+      indicatorRect(tester).center.dx,
+      closeTo(itemCenter(tester, 3).dx, 2),
+    );
+    await gesture.up();
+    await settle(tester, 350);
+    expectOffHome(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'nav auto-hide switch: off keeps bar, on hides on scroll and returns',
+    (tester) async {
+      await pumpMobileShell(tester);
+      Offset slideOffset() => tester
+          .widget<AnimatedSlide>(
+            find.byKey(const ValueKey('mobile_bottom_bar_slide')),
+          )
+          .offset;
+      expect(slideOffset(), Offset.zero);
+
+      await tester.tap(find.byKey(const ValueKey('mobile_bottom_item_4')));
+      await settle(tester, 350);
+      final switchFinder = find.byKey(
+        const ValueKey('settings_nav_auto_hide_switch'),
+      );
+      await tester.ensureVisible(switchFinder);
+      await settle(tester, 200);
+      await tester.tap(switchFinder);
+      await settle(tester, 200);
+
+      // Scroll settings content up: bar slides away, then returns on stop.
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -320),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(slideOffset().dy, greaterThan(0));
+      await tester.pump(const Duration(milliseconds: 1100));
+      await settle(tester, 350);
+      expect(slideOffset(), Offset.zero);
       expect(tester.takeException(), isNull);
     },
   );
