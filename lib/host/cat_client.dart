@@ -44,7 +44,7 @@ class CatClient {
   CatClient(this.port, {HttpClient? http, this.logFilePath})
       : _http = http ?? HttpClient();
   final int port;
-  /// <dataDir>/node.log on Android (stdout/stderr of the bundle).
+  /// `dataDir/node.log` on Android (stdout/stderr of the bundle).
   /// Appended to request errors so /config failures show the real
   /// cause instead of a bare "Connection reset by peer".
   final String? logFilePath;
