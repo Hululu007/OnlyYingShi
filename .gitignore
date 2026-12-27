@@ -1,23 +1,81 @@
-# Flutter/Dart
-.dart_tool/
-build/
-.packages
-pubspec.lock.orig
-*.iml
-.idea/
-# Platform ephemeral / generated
-android/local.properties
-ios/Flutter/ephemeral/
-macos/Flutter/ephemeral/
-# Signing material must never be committed
-*.keystore
-*.jks
-key.properties
-# User-imported source bundles / credentials
-*.md5
-sources/
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
 
-# Embedded Node binaries: fetched pinned+hash-verified by
-# tool/fetch_android_node.sh / tool/bundle_desktop_node.sh, never committed
-.node-cache/
-android/app/src/main/jniLibs/*/libnode.so
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+/build/
+/coverage/
+dist/
+design/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
+
+# CocoaPods dependencies (regenerated during iOS / macOS builds)
+ios/Pods/
+macos/Pods/
+**/Pods/
+
+# Signing keys, certificates, provisioning profiles & local secrets
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.p8
+*.pem
+*.cer
+key.properties
+local.properties
+.env
+.env.*
+
+# Release & packaging binaries
+*.ipa
+*.apk
+*.aab
+*.dmg
+*.exe
+*.zip
+
+# Keep documentation media assets tracked
+!docs/assets/
+!docs/assets/**

@@ -1,81 +1,20 @@
 # Only影视
 
-只做猫源的五端极简影院播放器：Android 手机 / Android TV 盒子 /
-Windows / macOS / iOS，Flutter 一套代码。界面学 CupO-X（黑曜石画布、
-毛玻璃左栏、剧照舞台羽化、海报墙、沉浸详情、聚合搜索），使用逻辑
-参考 ReelFlow（配置中心、猫源 JS/MD5 导入、凭据本地加密）。
+只做猫源的五端极简影院播放器：Android 手机 / Android TV / Windows / macOS / iOS，Flutter 一套代码。
 
-**纯空壳，0 内置源。** 本仓库不包含、不提供、不托管任何影视内容或
-站源。所有内容来自用户自己导入的猫源，在本地内嵌 Node 运行时中以
-本地服务方式运行。请只导入你信任且合法合规的来源，并支持正版。
+- **只支持猫源**：单站 JS spider + Node 整包（CatPawOpen / CatPaw-UZN 协议），`.js.md5` 入口导入。CMS、网盘目录站、直播等其他源类型已全部移除。
+- **0 内置源**：空壳发布，用户自行导入源；源配置中心在设置里打开（扫码登录夸克 / UC / 115 / 阿里等网盘）。
+- **安卓内嵌 Node**：digidem nodejs-mobile（Node 24）独立 `:node` 进程跑整包；桌面随包官方 Node 单二进制。
+- **播放**：media_kit / libmpv 硬解，请求头透传，画质切换，续播。
+- **界面**：毛玻璃左栏 / 磨砂底栏、剧照舞台羽化、海报墙、沉浸详情、聚合搜索、TV 遥控焦点。
 
-## 当前状态：v1.0.8（窄屏聚合横滑站点胶囊+海报全宽三列、配置页开关收敛、播放器沉浸控制/手势/倍速画质选集/锁屏/续播；安卓正式稳定签名）
+当前版本：**v1.0.9**
 
-已完成：
-- 五端工程结构（安卓含 TV 声明 LEANBACK_LAUNCHER + banner，
-  leanback/touchscreen required=false 同包兼手机/TV）
-- 宿主层：.md5 导入校验与缓存决策、专属数据目录、NodeHost 抽象
-  （桌面子进程已实测、安卓 :node 独立进程内嵌 libnode、iOS 占位）、
-  CatClient 本地 HTTP（config/home/category/search/detail/play）、
-  配置中心（多源、站点开关）、凭据系统安全存储
-- 界面第一版：首页海报墙/频道胶囊、聚合搜索、沉浸详情选集、
-  片库（历史/收藏）、配置中心、设置；无源空状态引导导入，无假数据
-- 播放页：media_kit/libmpv 接入、请求头透传设计、选集/续播结构
-- 安卓内嵌 Node：digidem nodejs-mobile 24.24.0-0 full，CI 下载
-  pin 资产并校验 SHA-256（大文件不进仓库），JNI 桥 + :node 独立
-  进程，16KB 对齐已实测，见 `docs/ANDROID_NODE.md`
-- 桌面随包 Node：官方 24.24.0 单二进制（pin+哈希校验，只抽本体
-  与 LICENSE），Windows `node/node.exe`、Mac `Contents/MacOS/node/node`
-- CI 供稿在 `ci/`（安卓+Windows、Mac+iOS），需经网页同步到
-  `.github/workflows/` 后生效
+## 致谢与许可证
 
-未验证（明示，不宣称可用）：
-- 安卓 libnode 已集成但真机未验证：导入源→站点→搜索→详情→播放
-  全链路、换源/崩溃恢复、16KB 页设备加载，均待真机
-- iOS 内嵌 Node 未集成未真机验证，见 `docs/IOS_NODE.md`
-- TV 盒子冷启动/内存/硬解、播放请求头对 m3u8 分片透传，未真机验证
-- 桌面随包 node 已打包脚本化，Windows/Mac 实机启动真实源未验证
-  （开发期仍可回退 PATH 中的 node 或 ONLY_NODE_BINARY）
+本项目基于 [CupO-X](https://github.com/kbykb/CupO-X)（MIT License，Copyright (c) 2026 CupO-X Contributors）二次开发：保留其 UI、播放器与单站 JS 猫源引擎，删除多余源支持，嫁接 Only影视自研宿主层（安卓 libnode 整包、messageToDart 真实现、源配置中心、正式签名）。许可证原文见 [LICENSE](LICENSE)。
 
-## 导入方式
+## 说明
 
-打开「配置」页，粘贴你自己的猫源地址（通常以 `.md5` 结尾），
-点「导入并启动」。软件先拉校验值、与本地缓存比对，变化才下载整包
-并校验后保存到专属目录；地址中的凭据只存系统安全存储，界面与日志
-永不显示原文。校验只保证与入口声明一致，引导壳类源真身可被作者
-更换，请只导入信任的源。
-
-## 体积说明
-
-猫源是 Node.js 整包，必须内嵌 Node 运行时，安装包明显大于普通
-Flutter 应用。实测（2026-12-26）：安卓 libnode.so 未 strip
-arm64 88.3MB / armeabi-v7a 80.4MB / x86_64 87.0MB，AGP release
-strip 后压缩存放、安装解压，分 ABI APK 体积以云构建实测回填。
-桌面官方 Node 单二进制 Windows 91.1MB / Mac arm64 122.8MB
-（未压缩，压缩包量级约 37~51MB）。
-
-## 签名
-
-安卓 release 签名只从 CI Secrets 读取（ONLY_KEYSTORE_B64 /
-ONLY_KEYSTORE_PASSWORD / ONLY_KEY_ALIAS / ONLY_KEY_PASSWORD），
-密钥绝不进仓库。未配置 Secrets 时 release 用 debug 签名，不是正式包。
-
-## 本地构建
-
-```bash
-bash tool/decode_binary_assets.sh   # 还原图标/gradle wrapper 等二进制资产
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --release --split-per-abi   # 安卓手机/TV
-flutter build windows --release               # Windows
-flutter build macos --release                 # Mac
-flutter build ios --release --no-codesign     # iOS 未签名
-```
-
-包名：`com.onlyyingshi.only_yingshi`（iOS/macOS Bundle ID
-`com.onlyyingshi.onlyYingshi`）。当前版本 1.0.8+9，每发一版后延。
-
-## 边界
-
-只做猫源。网盘账号在配置中心登录（凭据加密存本机、注入源播放原画）；弹幕、直播、Python 源、多播放内核不进首版。
+- iOS 整包（Node）仍在适配中，单站 JS 源可正常使用。
+- 本软件不内置、不分发任何影视源，源由用户自行导入，使用者自行承担合规责任。
