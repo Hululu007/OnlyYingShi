@@ -14,11 +14,11 @@ class SubtitleTrack {
   final Map<String, String> headers;
 
   Map<String, dynamic> toJson() => {
-        'title': title,
-        'url': url,
-        'language': language,
-        if (headers.isNotEmpty) 'headers': headers,
-      };
+    'title': title,
+    'url': url,
+    'language': language,
+    if (headers.isNotEmpty) 'headers': headers,
+  };
 
   factory SubtitleTrack.fromJson(Map<String, dynamic> json) {
     final headers = <String, String>{};
@@ -80,15 +80,15 @@ class StreamVariant {
   }
 
   Map<String, dynamic> toJson() => {
-        'label': label,
-        'url': url,
-        'headers': headers,
-        'useLocalProxy': useLocalProxy,
-        if (mirrorUrls.isNotEmpty) 'mirrorUrls': mirrorUrls,
-        if (isVip != null) 'isVip': isVip,
-        if (isTranscoded) 'isTranscoded': true,
-        if (isOriginalDownload) 'isOriginalDownload': true,
-      };
+    'label': label,
+    'url': url,
+    'headers': headers,
+    'useLocalProxy': useLocalProxy,
+    if (mirrorUrls.isNotEmpty) 'mirrorUrls': mirrorUrls,
+    if (isVip != null) 'isVip': isVip,
+    if (isTranscoded) 'isTranscoded': true,
+    if (isOriginalDownload) 'isOriginalDownload': true,
+  };
 
   factory StreamVariant.fromJson(Map<String, dynamic> json) {
     final headers = <String, String>{};
@@ -104,12 +104,14 @@ class StreamVariant {
       label: (json['label'] ?? '').toString(),
       url: (json['url'] ?? '').toString(),
       headers: headers,
-      useLocalProxy:
-          json['useLocalProxy'] is bool ? json['useLocalProxy'] as bool : false,
+      useLocalProxy: json['useLocalProxy'] is bool
+          ? json['useLocalProxy'] as bool
+          : false,
       mirrorUrls: mirrors,
       isVip: json['isVip'] is bool ? json['isVip'] as bool : null,
-      isTranscoded:
-          json['isTranscoded'] is bool ? json['isTranscoded'] as bool : false,
+      isTranscoded: json['isTranscoded'] is bool
+          ? json['isTranscoded'] as bool
+          : false,
       isOriginalDownload: json['isOriginalDownload'] is bool
           ? json['isOriginalDownload'] as bool
           : false,
@@ -128,6 +130,8 @@ class PlayableStream {
     this.useLocalProxy = false,
     this.mirrorUrls = const [],
     this.isVip,
+    this.danmakuUrl = '',
+    this.danmakuHeaders = const {},
   });
 
   final String url;
@@ -139,6 +143,8 @@ class PlayableStream {
   final bool useLocalProxy;
   final List<String> mirrorUrls;
   final bool? isVip;
+  final String danmakuUrl;
+  final Map<String, String> danmakuHeaders;
 
   PlayableStream copyWith({
     String? url,
@@ -150,6 +156,8 @@ class PlayableStream {
     bool? useLocalProxy,
     List<String>? mirrorUrls,
     bool? isVip,
+    String? danmakuUrl,
+    Map<String, String>? danmakuHeaders,
   }) {
     return PlayableStream(
       url: url ?? this.url,
@@ -161,20 +169,24 @@ class PlayableStream {
       useLocalProxy: useLocalProxy ?? this.useLocalProxy,
       mirrorUrls: mirrorUrls ?? this.mirrorUrls,
       isVip: isVip ?? this.isVip,
+      danmakuUrl: danmakuUrl ?? this.danmakuUrl,
+      danmakuHeaders: danmakuHeaders ?? this.danmakuHeaders,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'url': url,
-        'headers': headers,
-        'title': title,
-        'qualityLabel': qualityLabel,
-        'subtitles': subtitles.map((s) => s.toJson()).toList(),
-        'variants': variants.map((v) => v.toJson()).toList(),
-        'useLocalProxy': useLocalProxy,
-        if (mirrorUrls.isNotEmpty) 'mirrorUrls': mirrorUrls,
-        if (isVip != null) 'isVip': isVip,
-      };
+    'url': url,
+    'headers': headers,
+    'title': title,
+    'qualityLabel': qualityLabel,
+    'subtitles': subtitles.map((s) => s.toJson()).toList(),
+    'variants': variants.map((v) => v.toJson()).toList(),
+    'useLocalProxy': useLocalProxy,
+    if (mirrorUrls.isNotEmpty) 'mirrorUrls': mirrorUrls,
+    if (isVip != null) 'isVip': isVip,
+    if (danmakuUrl.isNotEmpty) 'danmakuUrl': danmakuUrl,
+    if (danmakuHeaders.isNotEmpty) 'danmakuHeaders': danmakuHeaders,
+  };
 
   factory PlayableStream.fromJson(Map<String, dynamic> json) {
     final headers = <String, String>{};
@@ -187,7 +199,9 @@ class PlayableStream {
     if (json['subtitles'] is List) {
       for (final item in json['subtitles'] as List) {
         if (item is Map) {
-          subtitles.add(SubtitleTrack.fromJson(Map<String, dynamic>.from(item)));
+          subtitles.add(
+            SubtitleTrack.fromJson(Map<String, dynamic>.from(item)),
+          );
         }
       }
     }
@@ -202,6 +216,12 @@ class PlayableStream {
     final mirrors = json['mirrorUrls'] is List
         ? (json['mirrorUrls'] as List).map((e) => e.toString()).toList()
         : const <String>[];
+    final danmakuHeaders = <String, String>{};
+    if (json['danmakuHeaders'] is Map) {
+      (json['danmakuHeaders'] as Map).forEach((k, v) {
+        danmakuHeaders[k.toString()] = (v ?? '').toString();
+      });
+    }
     return PlayableStream(
       url: (json['url'] ?? '').toString(),
       headers: headers,
@@ -209,10 +229,13 @@ class PlayableStream {
       qualityLabel: (json['qualityLabel'] ?? '').toString(),
       subtitles: subtitles,
       variants: variants,
-      useLocalProxy:
-          json['useLocalProxy'] is bool ? json['useLocalProxy'] as bool : false,
+      useLocalProxy: json['useLocalProxy'] is bool
+          ? json['useLocalProxy'] as bool
+          : false,
       mirrorUrls: mirrors,
       isVip: json['isVip'] is bool ? json['isVip'] as bool : null,
+      danmakuUrl: (json['danmakuUrl'] ?? '').toString(),
+      danmakuHeaders: danmakuHeaders,
     );
   }
 }
@@ -282,19 +305,19 @@ class WatchHistoryItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'vodKey': vodKey,
-        'siteKey': siteKey,
-        'siteName': siteName,
-        'vodId': vodId,
-        'title': title,
-        'posterUrl': posterUrl,
-        'episodeName': episodeName,
-        'episodeIndex': episodeIndex,
-        'routeIndex': routeIndex,
-        'positionMs': positionMs,
-        'durationMs': durationMs,
-        'updatedAt': updatedAt,
-      };
+    'vodKey': vodKey,
+    'siteKey': siteKey,
+    'siteName': siteName,
+    'vodId': vodId,
+    'title': title,
+    'posterUrl': posterUrl,
+    'episodeName': episodeName,
+    'episodeIndex': episodeIndex,
+    'routeIndex': routeIndex,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    'updatedAt': updatedAt,
+  };
 
   // IDs are opaque, including URL-shaped Pan and CatVod identifiers.
   static final _inlineHeader = RegExp(
@@ -310,7 +333,9 @@ class WatchHistoryItem {
   );
 
   WatchHistoryItem? forLan(String subscription) {
-    if (siteKey.isEmpty || vodId.isEmpty || vodKey != '$siteKey::$vodId' ||
+    if (siteKey.isEmpty ||
+        vodId.isEmpty ||
+        vodKey != '$siteKey::$vodId' ||
         vodId == subscription) {
       return null;
     }
@@ -327,8 +352,11 @@ class WatchHistoryItem {
       if (parts.length != count) {
         final start = clean.indexOf('?');
         final end = clean.indexOf('#', start);
-        clean = clean.replaceRange(start, end < 0 ? clean.length : end,
-            parts.isEmpty ? '' : '?${parts.join('&')}');
+        clean = clean.replaceRange(
+          start,
+          end < 0 ? clean.length : end,
+          parts.isEmpty ? '' : '?${parts.join('&')}',
+        );
       }
     }
     if (clean == posterUrl) return this;
@@ -336,20 +364,22 @@ class WatchHistoryItem {
   }
 
   factory WatchHistoryItem.fromLan(Map<String, dynamic> row) {
-    if (row case {
-      'vodKey': String key,
-      'siteKey': String site,
-      'siteName': String name,
-      'vodId': String id,
-      'title': String title,
-      'posterUrl': String poster,
-      'episodeName': String episode,
-      'episodeIndex': int index && >= 0,
-      'routeIndex': int route && >= 0,
-      'positionMs': int position && >= 0,
-      'durationMs': int duration && >= 0,
-      'updatedAt': int updated && >= 0,
-    } when site.isNotEmpty && id.isNotEmpty && key == '$site::$id') {
+    if (row
+        case {
+          'vodKey': String key,
+          'siteKey': String site,
+          'siteName': String name,
+          'vodId': String id,
+          'title': String title,
+          'posterUrl': String poster,
+          'episodeName': String episode,
+          'episodeIndex': int index && >= 0,
+          'routeIndex': int route && >= 0,
+          'positionMs': int position && >= 0,
+          'durationMs': int duration && >= 0,
+          'updatedAt': int updated && >= 0,
+        }
+        when site.isNotEmpty && id.isNotEmpty && key == '$site::$id') {
       return WatchHistoryItem(
         vodKey: key,
         siteKey: site,
@@ -380,14 +410,18 @@ class WatchHistoryItem {
       title: (json['title'] ?? '').toString(),
       posterUrl: (json['posterUrl'] ?? '').toString(),
       episodeName: (json['episodeName'] ?? '').toString(),
-      episodeIndex:
-          json['episodeIndex'] is num ? (json['episodeIndex'] as num).toInt() : 0,
-      routeIndex:
-          json['routeIndex'] is num ? (json['routeIndex'] as num).toInt() : 0,
-      positionMs:
-          json['positionMs'] is num ? (json['positionMs'] as num).toInt() : 0,
-      durationMs:
-          json['durationMs'] is num ? (json['durationMs'] as num).toInt() : 0,
+      episodeIndex: json['episodeIndex'] is num
+          ? (json['episodeIndex'] as num).toInt()
+          : 0,
+      routeIndex: json['routeIndex'] is num
+          ? (json['routeIndex'] as num).toInt()
+          : 0,
+      positionMs: json['positionMs'] is num
+          ? (json['positionMs'] as num).toInt()
+          : 0,
+      durationMs: json['durationMs'] is num
+          ? (json['durationMs'] as num).toInt()
+          : 0,
       updatedAt: json['updatedAt'] is num
           ? (json['updatedAt'] as num).toInt()
           : 0,
@@ -419,16 +453,16 @@ class FavoriteItem {
   final int addedAt;
 
   Map<String, dynamic> toJson() => {
-        'vodKey': vodKey,
-        'siteKey': siteKey,
-        'siteName': siteName,
-        'vodId': vodId,
-        'title': title,
-        'posterUrl': posterUrl,
-        'remarks': remarks,
-        'year': year,
-        'addedAt': addedAt,
-      };
+    'vodKey': vodKey,
+    'siteKey': siteKey,
+    'siteName': siteName,
+    'vodId': vodId,
+    'title': title,
+    'posterUrl': posterUrl,
+    'remarks': remarks,
+    'year': year,
+    'addedAt': addedAt,
+  };
 
   factory FavoriteItem.fromJson(Map<String, dynamic> json) {
     final siteKey = (json['siteKey'] ?? '').toString();
@@ -468,13 +502,13 @@ class SearchChunk {
   final String error;
 
   Map<String, dynamic> toJson() => {
-        'siteKey': siteKey,
-        'siteName': siteName,
-        'isPanSite': isPanSite,
-        'items': items.map((e) => e.toJson()).toList(),
-        'completed': completed,
-        'error': error,
-      };
+    'siteKey': siteKey,
+    'siteName': siteName,
+    'isPanSite': isPanSite,
+    'items': items.map((e) => e.toJson()).toList(),
+    'completed': completed,
+    'error': error,
+  };
 
   factory SearchChunk.fromJson(Map<String, dynamic> json) {
     final items = <VodItem>[];

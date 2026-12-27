@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/media_meta.dart';
 import '../models/playback_models.dart';
+import '../player/danmaku.dart';
 import '../models/site_config.dart';
 import '../models/vod_item.dart';
 
@@ -52,6 +53,8 @@ class StorageService {
   static const String _kSubtitleBottomMargin =
       'cupox.player.subtitle_bottom_margin';
   static const String _kAudioChannelMode = 'cupox.player.audio_channel_mode';
+  static const String _kDanmakuSettingsJson =
+      'cupox.player.danmaku_settings_json';
 
   SharedPreferences? _prefs;
   Directory? _supportDir;
@@ -601,6 +604,85 @@ class StorageService {
       mode == 'stereo' ? 'stereo' : 'auto-safe',
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Danmaku Settings (开关 / 自定义API / 透明度 / 字号 / 速度 / 屏蔽词 / 区域)
+  // ---------------------------------------------------------------------------
+
+  /// Bumped on every danmaku-settings save so the player/settings UI
+  /// can refresh without polling.
+  final danmakuSettingsRevision = ValueNotifier<int>(0);
+
+  /// Current danmaku settings. Returns defaults before [init] (the
+  /// player may build before storage finishes initializing) and on
+  /// corrupted stored JSON.
+  DanmakuSettings get danmakuSettings {
+    final raw = _prefs?.getString(_kDanmakuSettingsJson);
+    if (raw == null || raw.isEmpty) return DanmakuSettings.defaults;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return DanmakuSettings.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {
+      // Corrupted settings fall back to defaults.
+    }
+    return DanmakuSettings.defaults;
+  }
+
+  Future<void> setDanmakuSettings(DanmakuSettings settings) async {
+    await _requirePrefs.setString(
+      _kDanmakuSettingsJson,
+      jsonEncode(settings.normalized().toJson()),
+    );
+    danmakuSettingsRevision.value++;
+  }
+
+  bool get danmakuEnabled => danmakuSettings.enabled;
+
+  Future<void> setDanmakuEnabled(bool enabled) =>
+      setDanmakuSettings(danmakuSettings.copyWith(enabled: enabled));
+
+  String get danmakuCustomApiUrl => danmakuSettings.customApiUrl;
+
+  Future<void> setDanmakuCustomApiUrl(String url) =>
+      setDanmakuSettings(danmakuSettings.copyWith(customApiUrl: url));
+
+  double get danmakuOpacity => danmakuSettings.opacity;
+
+  Future<void> setDanmakuOpacity(double opacity) =>
+      setDanmakuSettings(danmakuSettings.copyWith(opacity: opacity));
+
+  double get danmakuFontSize => danmakuSettings.fontSize;
+
+  Future<void> setDanmakuFontSize(double fontSize) =>
+      setDanmakuSettings(danmakuSettings.copyWith(fontSize: fontSize));
+
+  double get danmakuSpeed => danmakuSettings.speed;
+
+  Future<void> setDanmakuSpeed(double speed) =>
+      setDanmakuSettings(danmakuSettings.copyWith(speed: speed));
+
+  List<String> get danmakuBlockedWords => danmakuSettings.blockedWords;
+
+  Future<void> setDanmakuBlockedWords(Iterable<String> words) =>
+      setDanmakuSettings(
+        danmakuSettings.copyWith(blockedWords: words.toList()),
+      );
+
+  /// Accepts comma / Chinese-comma / semicolon / newline separated input.
+  Future<void> setDanmakuBlockedWordsText(String raw) =>
+      setDanmakuBlockedWords(DanmakuSettings.parseBlockedWords(raw));
+
+  DanmakuArea get danmakuArea => danmakuSettings.area;
+
+  Future<void> setDanmakuArea(DanmakuArea area) =>
+      setDanmakuSettings(danmakuSettings.copyWith(area: area));
+
+  int get danmakuMaxOnScreen => danmakuSettings.maxOnScreen;
+
+  Future<void> setDanmakuMaxOnScreen(int maxOnScreen) =>
+      setDanmakuSettings(danmakuSettings.copyWith(maxOnScreen: maxOnScreen));
 
   // ---------------------------------------------------------------------------
   // 30-day MediaMeta Disk Cache (`media_meta_cache.json`)

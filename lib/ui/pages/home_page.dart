@@ -614,7 +614,7 @@ class _HomePageState extends State<HomePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const CupoBrandMark(logoSize: 42, fontSize: 24),
+              const OnlyBrandMark(logoSize: 42, fontSize: 24),
               const SizedBox(height: 18),
               const Text(
                 '欢迎来到 Only影视',

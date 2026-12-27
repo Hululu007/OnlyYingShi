@@ -1565,7 +1565,7 @@ class _CupoShellState extends State<CupoShell>
                 },
                 child: ClipRect(
                   child: _navigationBackdrop(
-                    sigma: 22,
+                    sigma: 26,
                     child: AnimatedContainer(
                       key: const ValueKey('cupo_wide_rail'),
                       duration: const Duration(milliseconds: 220),
@@ -1576,7 +1576,7 @@ class _CupoShellState extends State<CupoShell>
                               : collapsedRailWidth) +
                           leftInset,
                       decoration: BoxDecoration(
-                        color: CupoColors.surfaceGlass,
+                        color: const Color(0xB312151D),
                         border: const Border(
                           right: BorderSide(color: CupoColors.hairline),
                         ),
@@ -1610,7 +1610,7 @@ class _CupoShellState extends State<CupoShell>
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   physics: const NeverScrollableScrollPhysics(),
-                                  child: CupoBrandMark(
+                                  child: OnlyBrandMark(
                                     logoSize: 34,
                                     showWordmark: _railExpanded,
                                     fontSize: 18,
@@ -1736,7 +1736,7 @@ class _CupoShellState extends State<CupoShell>
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                 child: Row(
                   children: [
-                    const CupoBrandMark(logoSize: 28, fontSize: 17),
+                    const OnlyBrandMark(logoSize: 28, fontSize: 17),
                     const Spacer(),
                     if (widget.sourceManager.isMultiRepo) ...[
                       InkWell(
@@ -1831,35 +1831,109 @@ class _CupoShellState extends State<CupoShell>
           ),
         ],
       ),
-      bottomNavigationBar: ClipRect(
-        child: _navigationBackdrop(
-          sigma: 20,
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Color(0xE00E1017),
-              border: Border(top: BorderSide(color: CupoColors.hairline)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SizedBox(
-                height: 60,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    for (var i = 0; i < _destinations.length; i++)
-                      _MobileBottomItem(
-                        icon: i == _selectedIndex
-                            ? _destinations[i].activeIcon
-                            : _destinations[i].icon,
-                        label: _destinations[i].label,
-                        selected: i == _selectedIndex,
-                        showBadgeDot: i == 4 && _hasUpdate,
-                        onTap: () => _selectTab(i),
+      extendBody: true,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        blurRadius: 28,
+                        offset: const Offset(0, 10),
                       ),
-                  ],
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(30),
+                    child: _navigationBackdrop(
+                      sigma: 24,
+                      child: Container(
+                        height: 62,
+                        decoration: BoxDecoration(
+                          color: const Color(0xB312151D),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.13),
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          children: [
+                            for (final i in const [0, 1, 3, 4])
+                              _MobileBottomItem(
+                                icon: i == _selectedIndex
+                                    ? _destinations[i].activeIcon
+                                    : _destinations[i].icon,
+                                label: _destinations[i].label,
+                                selected: i == _selectedIndex,
+                                showBadgeDot: i == 4 && _hasUpdate,
+                                onTap: () => _selectTab(i),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 10),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.52),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: _navigationBackdrop(
+                    sigma: 24,
+                    child: Material(
+                      color: _selectedIndex == 2
+                          ? CupoColors.red.withValues(alpha: 0.30)
+                          : const Color(0xB312151D),
+                      child: Semantics(
+                        label: '搜索',
+                        button: true,
+                        child: InkWell(
+                          key: const ValueKey('mobile_search_circle_btn'),
+                          onTap: () => _selectTab(2),
+                          child: Container(
+                            width: 62,
+                            height: 62,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _selectedIndex == 2
+                                    ? CupoColors.red.withValues(alpha: 0.75)
+                                    : Colors.white.withValues(alpha: 0.13),
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.search_rounded,
+                              size: 26,
+                              color: _selectedIndex == 2
+                                  ? Colors.white
+                                  : const Color(0xFFC7CCD6),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -2041,43 +2115,59 @@ class _MobileBottomItem extends StatelessWidget {
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(
-                  icon,
-                  size: 22,
-                  color: selected ? CupoColors.red : CupoColors.textSecondary,
-                ),
-                if (showBadgeDot)
-                  Positioned(
-                    right: -3,
-                    top: -2,
-                    child: Container(
-                      key: const ValueKey('settings_update_dot'),
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: CupoColors.red,
-                        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(24),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? CupoColors.red.withValues(alpha: 0.20)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: selected
+                  ? CupoColors.red.withValues(alpha: 0.38)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    icon,
+                    size: 22,
+                    color: selected ? CupoColors.red : const Color(0xFFC7CCD6),
+                  ),
+                  if (showBadgeDot)
+                    Positioned(
+                      right: -3,
+                      top: -2,
+                      child: Container(
+                        key: const ValueKey('settings_update_dot'),
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: CupoColors.red,
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : CupoColors.textSecondary,
-                fontSize: 10.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : const Color(0xFFC7CCD6),
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

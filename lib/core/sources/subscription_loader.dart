@@ -886,6 +886,10 @@ class SubscriptionLoader {
     }
 
     final videoNode = root['video'] is Map ? root['video'] as Map : null;
+    final danmuSearchUrl =
+        (videoNode?['danmuSearchUrl'] ?? root['danmuSearchUrl'] ?? '')
+            .toString()
+            .trim();
     final sites = <SiteConfig>[];
     final warnings = <String>[];
     var skippedJarCount = 0;
@@ -979,6 +983,9 @@ class SubscriptionLoader {
             ext: ext,
             order: sites.length,
             enabled: _toBool(item['enabled'], defaultValue: true),
+            danmuSearchUrl: (item['danmuSearchUrl'] ?? danmuSearchUrl)
+                .toString()
+                .trim(),
           ),
         );
       }

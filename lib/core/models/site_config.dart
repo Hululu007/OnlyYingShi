@@ -23,6 +23,7 @@ class SiteConfig {
     this.routeUrl = '',
     this.order = 0,
     this.enabled = true,
+    this.danmuSearchUrl = '',
   });
 
   final String key;
@@ -38,6 +39,7 @@ class SiteConfig {
       jsonEncode([warehouseUrl, routeUrl, key, type.name, apiUrl, ext]);
   final int order;
   final bool enabled;
+  final String danmuSearchUrl;
 
   bool get isCatvodJs => type == SiteType.catvodJs;
 
@@ -53,6 +55,7 @@ class SiteConfig {
     String? routeUrl,
     int? order,
     bool? enabled,
+    String? danmuSearchUrl,
   }) {
     return SiteConfig(
       key: key ?? this.key,
@@ -66,6 +69,7 @@ class SiteConfig {
       routeUrl: routeUrl ?? this.routeUrl,
       order: order ?? this.order,
       enabled: enabled ?? this.enabled,
+      danmuSearchUrl: danmuSearchUrl ?? this.danmuSearchUrl,
     );
   }
 
@@ -81,6 +85,7 @@ class SiteConfig {
     if (routeUrl.isNotEmpty) 'routeUrl': routeUrl,
     'order': order,
     'enabled': enabled,
+    if (danmuSearchUrl.isNotEmpty) 'danmuSearchUrl': danmuSearchUrl,
   };
 
   factory SiteConfig.fromJson(Map<String, dynamic> json) {
@@ -100,6 +105,7 @@ class SiteConfig {
       ext: (json['ext'] ?? '').toString(),
       order: json['order'] is num ? (json['order'] as num).toInt() : 0,
       enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      danmuSearchUrl: (json['danmuSearchUrl'] ?? '').toString(),
     );
   }
 }

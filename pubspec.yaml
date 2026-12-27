@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.9+10
+version: 1.1.0+11
 
 environment:
   sdk: ^3.14.0
@@ -50,11 +50,10 @@ dependencies:
   shared_preferences: ^2.5.6
   path_provider: ^2.1.6
 
-  # Media posters (custom Referer headers), cloud drive QR login, vector logo & desktop window
+  # Media posters (custom Referer headers), cloud drive QR login, desktop window
   cached_network_image: ^4.1.1
   qr_flutter: ^4.1.0
   window_manager: ^0.7.2
-  flutter_svg: ^2.5.1
 
   # Host graft (stage 2): credential storage & source config-center WebView
   flutter_secure_storage: ^10.0.0
@@ -88,7 +87,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/logo/
+    - assets/icon-src/icon-512.png
     # Host graft: merged Node runner (Android extracts it from
     # flutter_assets) + bundled CA certs for embedded/desktop Node.
     - assets/host/

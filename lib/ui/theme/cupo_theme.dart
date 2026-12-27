@@ -1,4 +1,3 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Unified CupO-X Obsidian Cinema design tokens and Material theme.
@@ -281,10 +280,9 @@ abstract final class CupoTheme {
   }
 }
 
-/// Only影视 brand mark + wordmark (`Only` + red `影视`). The vector logo
-/// asset is inherited from CupO-X (MIT) pending the Only影视 icon swap.
-class CupoBrandMark extends StatelessWidget {
-  const CupoBrandMark({
+/// Only影视 brand mark + wordmark (`Only` + red `影视`).
+class OnlyBrandMark extends StatelessWidget {
+  const OnlyBrandMark({
     super.key,
     this.logoSize = 30,
     this.showWordmark = true,
@@ -302,10 +300,11 @@ class CupoBrandMark extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(logoSize * 0.24),
-          child: SvgPicture.asset(
-            'assets/logo/cupo_b2.svg',
+          child: Image.asset(
+            'assets/icon-src/icon-512.png',
             width: logoSize,
             height: logoSize,
+            fit: BoxFit.cover,
           ),
         ),
         if (showWordmark) ...[

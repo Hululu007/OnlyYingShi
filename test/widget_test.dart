@@ -168,7 +168,7 @@ void main() {
     expect(find.text('TV / 快捷操作'), findsOneWidget);
     expect(find.text('站源与订阅'), findsOneWidget);
     expect(find.text('网盘绑定 (夸克 / UC / 百度)'), findsOneWidget);
-    expect(find.text('Only影视 v1.0.9 · 猫源播放器'), findsOneWidget);
+    expect(find.text('Only影视 v1.1.0 · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -204,7 +204,10 @@ void main() {
 
     expect(find.text('首页'), findsOneWidget);
     expect(find.text('片库'), findsOneWidget);
-    expect(find.text('搜索'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mobile_search_circle_btn')),
+      findsOneWidget,
+    );
     expect(find.text('片单'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
 
@@ -579,7 +582,7 @@ void main() {
       final railFinder = find.byKey(const ValueKey('cupo_wide_rail'));
       final logoFinder = find.descendant(
         of: railFinder,
-        matching: find.byType(CupoBrandMark),
+        matching: find.byType(OnlyBrandMark),
       );
       expect(logoFinder, findsOneWidget);
       final logoSize = tester.getSize(logoFinder);
@@ -752,7 +755,7 @@ void main() {
       expect(find.byIcon(Icons.swap_horiz_rounded), findsOneWidget);
 
       // Switch to Search tab (index 2): mobile top bar hides to reclaim 56px.
-      await tester.tap(find.text('搜索').last);
+      await tester.tap(find.byKey(const ValueKey('mobile_search_circle_btn')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);

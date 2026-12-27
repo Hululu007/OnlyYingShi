@@ -932,7 +932,9 @@ class SourceManager extends ChangeNotifier {
             playFlag: effectiveFlag,
           ),
         );
-        if (playRes.subtitles.isEmpty) return panStream;
+        if (playRes.subtitles.isEmpty && playRes.danmakuUrl.isEmpty) {
+          return panStream;
+        }
         final mergedSubtitles = <SubtitleTrack>[...panStream.subtitles];
         final seenUrls = mergedSubtitles.map((s) => s.url).toSet();
         for (final sub in playRes.subtitles) {
@@ -940,7 +942,11 @@ class SourceManager extends ChangeNotifier {
             mergedSubtitles.add(sub);
           }
         }
-        return panStream.copyWith(subtitles: mergedSubtitles);
+        return panStream.copyWith(
+          subtitles: mergedSubtitles,
+          danmakuUrl: playRes.danmakuUrl,
+          danmakuHeaders: playRes.danmakuHeaders,
+        );
       }
       if (playRes.url.isNotEmpty) {
         final directCloudStream = isCloudDriveDirectStreamUrl(playRes.url);
@@ -958,6 +964,8 @@ class SourceManager extends ChangeNotifier {
           variants: enrichedVariants,
           subtitles: playRes.subtitles,
           useLocalProxy: directCloudStream,
+          danmakuUrl: playRes.danmakuUrl,
+          danmakuHeaders: playRes.danmakuHeaders,
         );
       }
     }

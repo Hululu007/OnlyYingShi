@@ -45,6 +45,8 @@ class CatVodPlayResult {
     this.subtitles = const [],
     this.parse = 0,
     this.jx = 0,
+    this.danmakuUrl = '',
+    this.danmakuHeaders = const {},
   });
 
   final String url;
@@ -53,6 +55,8 @@ class CatVodPlayResult {
   final List<SubtitleTrack> subtitles;
   final int parse;
   final int jx;
+  final String danmakuUrl;
+  final Map<String, String> danmakuHeaders;
 
   bool get isPanShareUrl => PanResolver.isPanUrl(url);
 }
@@ -630,6 +634,23 @@ class CatVodJsEngine {
         );
       }
 
+      final extra = map['extra'] is Map
+          ? Map<String, dynamic>.from(map['extra'] as Map)
+          : const <String, dynamic>{};
+      var danmakuUrl =
+          (extra['danmaku'] ??
+                  extra['danmu'] ??
+                  map['danmaku'] ??
+                  map['danmu'] ??
+                  '')
+              .toString()
+              .trim();
+      if (danmakuUrl.isNotEmpty) danmakuUrl = normalizeCandidate(danmakuUrl);
+      final danmakuHeaders = _extractHeadersMap(
+        extra['danmakuHeaders'] ??
+            extra['danmuHeaders'] ??
+            map['danmakuHeaders'],
+      );
       return CatVodPlayResult(
         url: primaryUrl,
         headers: headers,
@@ -637,6 +658,8 @@ class CatVodJsEngine {
         subtitles: subtitles,
         parse: parseFlag,
         jx: jxFlag,
+        danmakuUrl: danmakuUrl,
+        danmakuHeaders: danmakuHeaders.isEmpty ? headers : danmakuHeaders,
       );
     } catch (e) {
       _recordError('play', site.key, 'play(flag="$flag", id="$id") threw: $e');

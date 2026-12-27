@@ -17,6 +17,7 @@ import '../../core/models/playback_models.dart'
     as playback_models
     show SubtitleTrack;
 import '../../core/models/vod_item.dart';
+import '../../core/player/danmaku.dart';
 import '../../core/player/dovi_p5_shader.dart';
 import '../../core/player/mpv_error_classifier.dart';
 import '../../core/player/player_device_controls.dart';
@@ -27,11 +28,13 @@ import '../../core/player/vod_remote_navigator.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/utils/crash_blackbox.dart';
 import '../../host/pan_providers.dart' as host_pan;
+import '../../host/bundle_web_page.dart';
 import '../../host/playback_registry.dart';
 import '../../core/utils/device_profile.dart';
 import '../../core/utils/doh_resolver.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/danmaku_overlay.dart';
 import '../widgets/dlna_cast_widgets.dart';
 import '../widgets/episode_picker_widgets.dart';
 import '../widgets/player_touch_gesture_layer.dart';
@@ -175,6 +178,10 @@ class _PlayerPageState extends State<PlayerPage> {
   Timer? _lockOverlayTimer;
   double? _speedBeforeLongPress;
   List<StreamVariant> _variants = const [];
+  List<DanmakuItem> _danmakuItems = const [];
+  String _danmakuSearchPageUrl = '';
+  int _danmakuLoadSeq = 0;
+  PlayableStream? _activePlayableStream;
   List<playback_models.SubtitleTrack> _externalSubtitles = const [];
   final List<String> _externalSubtitleProxyTokens = [];
   final Map<String, String> _externalSubtitleProxyUrls = {};
@@ -2682,6 +2689,9 @@ class _PlayerPageState extends State<PlayerPage> {
       _needsBundleConfig = false;
       _bundleConfigDialogShown = false;
       _variants = const [];
+      _danmakuItems = const [];
+      _danmakuSearchPageUrl = '';
+      _activePlayableStream = null;
       _selectedVariantIndex = 0;
       _hasReceivedValidPlayback = false;
       _retriedDirectWithoutProxy = false;
@@ -2734,10 +2744,12 @@ class _PlayerPageState extends State<PlayerPage> {
       _externalSubtitles = stream.subtitles;
       _throttleGuard.reset();
 
+      _activePlayableStream = stream;
       setState(() {
         _variants = variants;
         _selectedVariantIndex = 0;
       });
+      unawaited(_loadDanmakuForCurrent(stream));
 
       await _openVariantAt(0, seq: seq, preservePosition: false);
     } on PanAuthRequiredException catch (e) {
@@ -2773,6 +2785,109 @@ class _PlayerPageState extends State<PlayerPage> {
       if (panLoginMessage != null) {
         _maybeShowBundleConfigDialog(panLoginMessage);
       }
+    }
+  }
+
+  Future<void> _loadDanmakuForCurrent(PlayableStream stream) async {
+    final seq = ++_danmakuLoadSeq;
+    final storage = widget.sourceManager.storage;
+    final settings = storage.danmakuSettings;
+    if (!settings.enabled) {
+      if (mounted && seq == _danmakuLoadSeq) {
+        setState(() {
+          _danmakuItems = const [];
+          _danmakuSearchPageUrl = '';
+        });
+      }
+      return;
+    }
+    final ep = _currentEpisode;
+    String danmuSearchUrl = '';
+    for (final site in widget.sourceManager.sites) {
+      if (site.key == widget.vod.siteKey && site.danmuSearchUrl.isNotEmpty) {
+        danmuSearchUrl = site.danmuSearchUrl;
+        break;
+      }
+    }
+    if (danmuSearchUrl.isEmpty) {
+      for (final site in widget.sourceManager.sites) {
+        if (site.danmuSearchUrl.isNotEmpty) {
+          danmuSearchUrl = site.danmuSearchUrl;
+          break;
+        }
+      }
+    }
+    try {
+      final result = await DanmakuLoader().loadForPlayback(
+        context: DanmakuRequestContext.fromEpisodeIndex(
+          title: TitleCleaner.cleanTitle(widget.vod.title),
+          episodeName: ep?.name ?? '',
+          episodeIndex: _episodeIndex,
+          id: widget.vod.id,
+          siteKey: widget.vod.siteKey,
+          flag: _currentSource?.name ?? ep?.playFlag ?? '',
+        ),
+        settings: settings,
+        playPayload: stream.danmakuUrl.isEmpty
+            ? null
+            : {
+                'extra': {
+                  'danmaku': stream.danmakuUrl,
+                  if (stream.danmakuHeaders.isNotEmpty)
+                    'danmakuHeaders': stream.danmakuHeaders,
+                },
+              },
+        danmuSearchUrl: danmuSearchUrl,
+        pendingDanmuUrl: PlaybackRegistry.instance.pendingDanmuUrl,
+        customApiUrl: settings.customApiUrl,
+        headers: stream.danmakuHeaders,
+      );
+      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return;
+      setState(() {
+        _danmakuItems = result.items;
+        _danmakuSearchPageUrl = result.searchPageUrl;
+      });
+      if (result.items.isNotEmpty) {
+        _showHudHint('弹幕已加载 ${result.items.length} 条');
+      }
+    } catch (_) {
+      // Danmaku is best-effort: never disturb playback.
+      if (!mounted || seq != _danmakuLoadSeq) return;
+      setState(() {
+        _danmakuItems = const [];
+        _danmakuSearchPageUrl = '';
+      });
+    }
+  }
+
+  Future<void> _toggleDanmaku() async {
+    final storage = widget.sourceManager.storage;
+    // No direct danmaku yet but the bundle exposes a search page:
+    // open it (it answers via danmuPush), then reload on return.
+    if (storage.danmakuSettings.enabled &&
+        _danmakuItems.isEmpty &&
+        _danmakuSearchPageUrl.isNotEmpty) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              BundleWebPage(url: _danmakuSearchPageUrl, title: '弹幕搜索'),
+        ),
+      );
+      if (!mounted) return;
+      final stream = _activePlayableStream;
+      if (stream != null) unawaited(_loadDanmakuForCurrent(stream));
+      return;
+    }
+    final next = storage.danmakuSettings.copyWith(
+      enabled: !storage.danmakuSettings.enabled,
+    );
+    await storage.setDanmakuSettings(next);
+    if (!mounted) return;
+    setState(() {});
+    _showHudHint(next.enabled ? '弹幕开' : '弹幕关');
+    final stream = _activePlayableStream;
+    if (next.enabled && stream != null && _danmakuItems.isEmpty) {
+      unawaited(_loadDanmakuForCurrent(stream));
     }
   }
 
@@ -4435,6 +4550,19 @@ class _PlayerPageState extends State<PlayerPage> {
                             : const ColoredBox(color: Colors.black)),
                 ),
 
+                if (_danmakuItems.isNotEmpty &&
+                    widget.sourceManager.storage.danmakuSettings.enabled)
+                  Positioned.fill(
+                    child: DanmakuOverlay(
+                      items: _danmakuItems,
+                      settings: widget.sourceManager.storage.danmakuSettings,
+                      position: _position,
+                      positionStream: _player?.stream.position,
+                      playing: _isPlaying,
+                      playbackRate: _speed,
+                    ),
+                  ),
+
                 // Gesture layer (tap to toggle OSD; double-tap left/center/right;
                 // mobile/tablet left-half brightness & right-half volume swipe)
                 Positioned.fill(
@@ -5213,6 +5341,28 @@ class _PlayerPageState extends State<PlayerPage> {
                                   key: const ValueKey('player_osd_speed_btn'),
                                   label: '${_speed}x',
                                   onTap: _showSpeedSheet,
+                                ),
+                                const SizedBox(width: 8),
+                                _OsdPillButton(
+                                  key: const ValueKey('player_osd_danmaku_btn'),
+                                  label:
+                                      widget
+                                          .sourceManager
+                                          .storage
+                                          .danmakuSettings
+                                          .enabled
+                                      ? (_danmakuItems.isEmpty
+                                            ? '弹幕'
+                                            : '弹幕 ${_danmakuItems.length}')
+                                      : '弹幕关',
+                                  highlighted:
+                                      widget
+                                          .sourceManager
+                                          .storage
+                                          .danmakuSettings
+                                          .enabled &&
+                                      _danmakuItems.isNotEmpty,
+                                  onTap: () => unawaited(_toggleDanmaku()),
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(

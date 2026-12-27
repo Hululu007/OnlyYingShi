@@ -1,15 +1,23 @@
+import 'dart:math' show min;
+import 'dart:ui' show ImageFilter;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/metadata/media_meta_service.dart';
 import '../../core/models/playback_models.dart';
 import '../../core/models/vod_item.dart';
 import '../../core/sources/source_manager.dart';
+import '../../core/utils/poster_url_sanitizer.dart';
+import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/tv_focusable.dart';
 
-/// Library Page: segmented switch between "观影历史" (with red progress bar,
-/// episode timestamp, one-tap resume, per-item delete & clear all) and
-/// "我的收藏" (favorites poster grid).
+/// Library Page ("我的"): ReelFlow-style watch heatmap (last 70 days,
+/// aggregated by each history item's `updatedAt`), 待看/收藏 + 在看 dual
+/// stat cards, a 继续观看 resume list, then the original segmented
+/// 观影历史 / 我的收藏 poster grids (per-item delete & clear-all kept).
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
@@ -21,6 +29,35 @@ class LibraryPage extends StatefulWidget {
   final SourceManager sourceManager;
   final ValueChanged<WatchHistoryItem> onResumeHistory;
   final ValueChanged<VodItem> onOpenDetail;
+
+  /// Days shown in the heatmap (10 weeks x 7 weekdays).
+  static const int heatmapDays = 70;
+
+  /// Per-day counts for the last [heatmapDays] local days, oldest first,
+  /// bucketed by [WatchHistoryItem.updatedAt]. History is de-duplicated
+  /// per title, so a cell counts titles last watched that day, not
+  /// playback sessions.
+  @visibleForTesting
+  static List<int> heatmapCounts(
+    List<WatchHistoryItem> history, {
+    DateTime? today,
+  }) {
+    final now = today ?? DateTime.now();
+    final start = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(const Duration(days: heatmapDays - 1));
+    final counts = List<int>.filled(heatmapDays, 0);
+    for (final item in history) {
+      if (item.updatedAt <= 0) continue;
+      final at = DateTime.fromMillisecondsSinceEpoch(item.updatedAt);
+      final day = DateTime(at.year, at.month, at.day);
+      final index = day.difference(start).inDays;
+      if (index >= 0 && index < heatmapDays) counts[index]++;
+    }
+    return counts;
+  }
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -84,114 +121,249 @@ class _LibraryPageState extends State<LibraryPage> {
     final columns = isWide
         ? (MediaQuery.sizeOf(context).width >= 1240 ? 6 : 5)
         : 3;
+    // 继续观看: unfinished titles first (history is newest-first);
+    // fall back to recent history when nothing has a usable breakpoint.
+    final unfinished = history
+        .where((item) => item.progress > 0 && item.progress < 0.98)
+        .toList();
+    final continueItems = (unfinished.isNotEmpty ? unfinished : history)
+        .take(6)
+        .toList();
 
     final viewPadding = MediaQuery.paddingOf(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isWide ? 32 : 16,
-        20 + viewPadding.top,
-        (isWide ? 32 : 16) + viewPadding.right,
-        viewPadding.bottom,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      CupoFocusPill(
-                        key: const ValueKey('library_seg_history'),
-                        label: '观影历史 (${history.length})',
-                        selected: _segment == 0,
-                        autoSelectOnFocus: true,
-                        fontSize: 13.5,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 9,
-                        ),
-                        onSelect: () => setState(() => _segment = 0),
-                      ),
-                      const SizedBox(width: 10),
-                      CupoFocusPill(
-                        key: const ValueKey('library_seg_favorites'),
-                        label: '我的收藏 (${favorites.length})',
-                        selected: _segment == 1,
-                        autoSelectOnFocus: true,
-                        fontSize: 13.5,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 9,
-                        ),
-                        onSelect: () => setState(() => _segment = 1),
-                      ),
-                    ],
+    final horizontal = isWide ? 32.0 : 16.0;
+    return CustomScrollView(
+      // Pre-build the poster grid just below the fold so segment switches
+      // land on rendered posters instead of a blank lazy sliver.
+      scrollCacheExtent: const ScrollCacheExtent.pixels(900),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            20 + viewPadding.top,
+            horizontal + viewPadding.right,
+            0,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '我的',
+                  style: TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-              ),
-              if (_segment == 0 && history.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                TextButton.icon(
-                  onPressed: _confirmClearHistory,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 36),
-                  ),
-                  icon: const Icon(
-                    Icons.delete_sweep_outlined,
-                    size: 18,
+                const SizedBox(height: 4),
+                const Text(
+                  '观影足迹、待看与收藏',
+                  style: TextStyle(
                     color: CupoColors.textSecondary,
+                    fontSize: 13,
                   ),
-                  label: Text(
-                    isWide ? '清空历史' : '清空',
-                    style: const TextStyle(color: CupoColors.textSecondary),
+                ),
+                const SizedBox(height: 18),
+                _WatchHeatmapCard(history: history),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _LibraryStatCard(
+                        key: const ValueKey('library_card_favorites'),
+                        icon: Icons.bookmark_rounded,
+                        accent: CupoColors.gold,
+                        title: '待看 / 收藏',
+                        count: favorites.length,
+                        subtitle: favorites.isEmpty
+                            ? '在详情页点「收藏」加入片单'
+                            : '最近收藏：${TitleCleaner.cleanTitle(favorites.first.title)}',
+                        selected: _segment == 1,
+                        onTap: () => setState(() => _segment = 1),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _LibraryStatCard(
+                        key: const ValueKey('library_card_watching'),
+                        icon: Icons.play_circle_fill_rounded,
+                        accent: CupoColors.red,
+                        title: '在看',
+                        count: unfinished.isNotEmpty
+                            ? unfinished.length
+                            : history.length,
+                        subtitle: history.isEmpty
+                            ? '开始看片后自动记录断点'
+                            : '最近在看：${TitleCleaner.cleanTitle(history.first.title)}',
+                        selected: _segment == 0,
+                        onTap: () => setState(() => _segment = 0),
+                      ),
+                    ),
+                  ],
+                ),
+                if (continueItems.isNotEmpty) ...[
+                  const SizedBox(height: 22),
+                  _buildContinueWatching(continueItems),
+                ],
+                const SizedBox(height: 22),
+                _buildSegmentRow(history, favorites, isWide),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            0,
+            horizontal + viewPadding.right,
+            36 + viewPadding.bottom,
+          ),
+          sliver: _segment == 0
+              ? _buildHistorySliver(history, columns, isWide)
+              : _buildFavoritesSliver(favorites, columns, isWide),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSegmentRow(
+    List<WatchHistoryItem> history,
+    List<FavoriteItem> favorites,
+    bool isWide,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                CupoFocusPill(
+                  key: const ValueKey('library_seg_history'),
+                  label: '观影历史 (${history.length})',
+                  selected: _segment == 0,
+                  autoSelectOnFocus: true,
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 9,
                   ),
+                  onSelect: () => setState(() => _segment = 0),
+                ),
+                const SizedBox(width: 10),
+                CupoFocusPill(
+                  key: const ValueKey('library_seg_favorites'),
+                  label: '我的收藏 (${favorites.length})',
+                  selected: _segment == 1,
+                  autoSelectOnFocus: true,
+                  fontSize: 13.5,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 9,
+                  ),
+                  onSelect: () => setState(() => _segment = 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_segment == 0 && history.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          TextButton.icon(
+            onPressed: _confirmClearHistory,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 36),
+            ),
+            icon: const Icon(
+              Icons.delete_sweep_outlined,
+              size: 18,
+              color: CupoColors.textSecondary,
+            ),
+            label: Text(
+              isWide ? '清空历史' : '清空',
+              style: const TextStyle(color: CupoColors.textSecondary),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildContinueWatching(List<WatchHistoryItem> items) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 3,
+              height: 13,
+              decoration: BoxDecoration(
+                color: CupoColors.red,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              '继续观看',
+              style: TextStyle(
+                color: CupoColors.textPrimary,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${items.length} 部',
+              style: const TextStyle(color: CupoColors.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _GlassCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0)
+                  const Divider(
+                    height: 1,
+                    indent: 76,
+                    endIndent: 16,
+                    color: CupoColors.hairline,
+                  ),
+                _ContinueWatchingRow(
+                  item: items[i],
+                  onTap: () => widget.onResumeHistory(items[i]),
+                  onDelete: () => widget.sourceManager.storage
+                      .removeWatchHistory(items[i].vodKey),
                 ),
               ],
             ],
           ),
-          const SizedBox(height: 18),
-          Expanded(
-            child: _segment == 0
-                ? _buildHistoryGrid(history, columns, isWide)
-                : _buildFavoritesGrid(favorites, columns, isWide),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildHistoryGrid(
+  Widget _buildHistorySliver(
     List<WatchHistoryItem> history,
     int columns,
     bool isWide,
   ) {
     if (history.isEmpty) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history_rounded,
-              size: 46,
-              color: CupoColors.textMuted,
-            ),
-            SizedBox(height: 10),
-            Text(
-              '还没有观影记录，开始看片后会自动记录精确断点',
-              style: TextStyle(color: CupoColors.textSecondary),
-            ),
-          ],
+      return const SliverToBoxAdapter(
+        child: _LibraryEmptyState(
+          icon: Icons.history_rounded,
+          text: '还没有观影记录，开始看片后会自动记录精确断点',
         ),
       );
     }
-
-    return GridView.builder(
-      padding: const EdgeInsets.only(bottom: 32),
+    return SliverGrid.builder(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         mainAxisSpacing: 18,
@@ -204,7 +376,6 @@ class _LibraryPageState extends State<LibraryPage> {
         final timeStr = item.positionMs > 0
             ? '${formatPlaybackTime(item.positionMs)} / ${formatPlaybackTime(item.durationMs)}'
             : item.siteName;
-
         return Stack(
           children: [
             PosterCard(
@@ -219,29 +390,12 @@ class _LibraryPageState extends State<LibraryPage> {
             Positioned(
               top: 6,
               right: 6,
-              child: CupoFocusableBox(
+              child: _DeleteBadge(
                 onTap: () async {
-                  await widget.sourceManager.storage
-                      .removeWatchHistory(item.vodKey);
+                  await widget.sourceManager.storage.removeWatchHistory(
+                    item.vodKey,
+                  );
                 },
-                builder: (_, focused, hovered) => Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? CupoColors.red
-                        : const Color(0xCC0A0B0E),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: focused ? Colors.white : CupoColors.hairline,
-                      width: focused ? 1.8 : 1.0,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: CupoColors.textPrimary,
-                  ),
-                ),
               ),
             ),
           ],
@@ -250,33 +404,20 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _buildFavoritesGrid(
+  Widget _buildFavoritesSliver(
     List<FavoriteItem> favorites,
     int columns,
     bool isWide,
   ) {
     if (favorites.isEmpty) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.bookmark_border_rounded,
-              size: 46,
-              color: CupoColors.textMuted,
-            ),
-            SizedBox(height: 10),
-            Text(
-              '我的片单为空，在影片详情页点击「收藏」即可加入',
-              style: TextStyle(color: CupoColors.textSecondary),
-            ),
-          ],
+      return const SliverToBoxAdapter(
+        child: _LibraryEmptyState(
+          icon: Icons.bookmark_border_rounded,
+          text: '我的片单为空，在影片详情页点击「收藏」即可加入',
         ),
       );
     }
-
-    return GridView.builder(
-      padding: const EdgeInsets.only(bottom: 32),
+    return SliverGrid.builder(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         mainAxisSpacing: 18,
@@ -309,35 +450,661 @@ class _LibraryPageState extends State<LibraryPage> {
             Positioned(
               top: 6,
               right: 6,
-              child: CupoFocusableBox(
+              child: _DeleteBadge(
                 onTap: () async {
-                  await widget.sourceManager.storage
-                      .removeFavorite(fav.siteKey, fav.vodId);
+                  await widget.sourceManager.storage.removeFavorite(
+                    fav.siteKey,
+                    fav.vodId,
+                  );
                   if (mounted) setState(() {});
                 },
-                builder: (_, focused, hovered) => Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? CupoColors.red
-                        : const Color(0xCC0A0B0E),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: focused ? Colors.white : CupoColors.hairline,
-                      width: focused ? 1.8 : 1.0,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: CupoColors.textPrimary,
-                  ),
-                ),
               ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Frosted obsidian card shared by the heatmap / continue-watching blocks.
+class _GlassCard extends StatelessWidget {
+  const _GlassCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          width: double.infinity,
+          padding: padding,
+          decoration: BoxDecoration(
+            color: CupoColors.surfaceGlass,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: CupoColors.hairline),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Last-70-days watch heatmap: 10 week columns x 7 weekday rows,
+/// column-major from the oldest day (top-left) to today (bottom-right).
+/// Cells are intentionally not focus stops (70 D-Pad stops would trap TV
+/// navigation); each cell carries a tooltip/semantics label instead.
+class _WatchHeatmapCard extends StatelessWidget {
+  const _WatchHeatmapCard({required this.history});
+
+  final List<WatchHistoryItem> history;
+
+  static String _dateLabel(DateTime day) => '${day.month}月${day.day}日';
+
+  static Color _cellColor(int count) {
+    if (count <= 0) return Colors.white.withValues(alpha: 0.07);
+    final alpha = switch (count) {
+      1 => 0.35,
+      2 => 0.55,
+      3 => 0.78,
+      _ => 1.0,
+    };
+    return CupoColors.red.withValues(alpha: alpha);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = LibraryPage.heatmapCounts(history);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = today.subtract(
+      const Duration(days: LibraryPage.heatmapDays - 1),
+    );
+    final activeDays = counts.where((count) => count > 0).length;
+    final totalTitles = counts.fold<int>(0, (sum, count) => sum + count);
+    // Current streak: consecutive active days ending today (or yesterday,
+    // so the streak does not read as broken before today's first play).
+    var streak = 0;
+    var cursor = counts.last > 0
+        ? LibraryPage.heatmapDays - 1
+        : LibraryPage.heatmapDays - 2;
+    while (cursor >= 0 && counts[cursor] > 0) {
+      streak++;
+      cursor--;
+    }
+
+    final stats = <({String value, String label})>[
+      (value: '$activeDays', label: '活跃天数'),
+      (value: '$totalTitles', label: '观看作品'),
+      (value: '$streak', label: '连续天数'),
+    ];
+
+    return _GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.local_fire_department_rounded,
+                size: 18,
+                color: CupoColors.red,
+              ),
+              const SizedBox(width: 7),
+              const Text(
+                '观影热力图',
+                style: TextStyle(
+                  color: CupoColors.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '近 70 天',
+                style: TextStyle(color: CupoColors.textMuted, fontSize: 12),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  totalTitles == 0
+                      ? '暂无记录'
+                      : '活跃 $activeDays 天 · $totalTitles 部',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    color: CupoColors.textSecondary,
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 4.0;
+              // Cap the cell so wide screens keep a compact GitHub-style
+              // block instead of giant squares; stats fill the rest.
+              final cell = min(20.0, (constraints.maxWidth - gap * 9) / 10);
+              final grid = SizedBox(
+                width: cell * 10 + gap * 9,
+                child: Column(
+                  children: [
+                    for (var row = 0; row < 7; row++) ...[
+                      if (row > 0) const SizedBox(height: gap),
+                      Row(
+                        children: [
+                          for (var col = 0; col < 10; col++) ...[
+                            if (col > 0) const SizedBox(width: gap),
+                            _heatmapCell(
+                              day: start.add(Duration(days: col * 7 + row)),
+                              count: counts[col * 7 + row],
+                              size: cell,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+              if (constraints.maxWidth >= 560) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    grid,
+                    const SizedBox(width: 28),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final stat in stats) ...[
+                            _HeatmapStat(value: stat.value, label: stat.label),
+                            const SizedBox(height: 12),
+                          ],
+                          const Text(
+                            '每格为当天最后观看的作品数，按观影历史更新时间统计',
+                            style: TextStyle(
+                              color: CupoColors.textMuted,
+                              fontSize: 11.5,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      for (final stat in stats) ...[
+                        Expanded(
+                          child: _HeatmapStat(
+                            value: stat.value,
+                            label: stat.label,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Center(child: grid),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                _dateLabel(start),
+                style: const TextStyle(
+                  color: CupoColors.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+              const Spacer(),
+              const Text(
+                '少',
+                style: TextStyle(color: CupoColors.textMuted, fontSize: 11),
+              ),
+              const SizedBox(width: 5),
+              for (final count in const [0, 1, 2, 3, 4]) ...[
+                Container(
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    color: _cellColor(count),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
+              const Text(
+                '多',
+                style: TextStyle(color: CupoColors.textMuted, fontSize: 11),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '今天 ${_dateLabel(today)}',
+                style: const TextStyle(
+                  color: CupoColors.textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heatmapCell({
+    required DateTime day,
+    required int count,
+    required double size,
+  }) {
+    final label = count == 0
+        ? '${_dateLabel(day)} · 未观看'
+        : '${_dateLabel(day)} · $count 部';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: _cellColor(count),
+            borderRadius: BorderRadius.circular(size * 0.28),
+            border: Border.all(
+              color: count == 0
+                  ? CupoColors.hairline
+                  : CupoColors.red.withValues(alpha: 0.35),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeatmapStat extends StatelessWidget {
+  const _HeatmapStat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            color: CupoColors.textPrimary,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          label,
+          style: const TextStyle(color: CupoColors.textMuted, fontSize: 11.5),
+        ),
+      ],
+    );
+  }
+}
+
+/// One half of the 待看/收藏 + 在看 dual cards; tapping switches the
+/// segmented grid below to the matching list.
+class _LibraryStatCard extends StatelessWidget {
+  const _LibraryStatCard({
+    super.key,
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.count,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final int count;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupoFocusableBox(
+      onTap: onTap,
+      builder: (_, focused, hovered) => AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              accent.withValues(alpha: selected || focused ? 0.22 : 0.10),
+              CupoColors.surfaceGlass,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: focused
+                ? Colors.white
+                : (selected
+                      ? accent.withValues(alpha: 0.65)
+                      : CupoColors.hairline),
+            width: focused ? 2.0 : 1.0,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: accent.withValues(alpha: 0.4)),
+                  ),
+                  child: Icon(icon, size: 18, color: accent),
+                ),
+                const Spacer(),
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: CupoColors.textPrimary,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: CupoColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One 继续观看 row: poster thumb, title/episode, red progress bar with
+/// remaining time, and a sibling delete stop (not nested inside the row's
+/// focus stop, so D-Pad traversal stays predictable).
+class _ContinueWatchingRow extends StatelessWidget {
+  const _ContinueWatchingRow({
+    required this.item,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final WatchHistoryItem item;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final remainingMs = item.durationMs - item.positionMs;
+    final progressLabel = item.durationMs > 0 && item.positionMs > 0
+        ? '已看 ${(item.progress * 100).round()}%'
+              '${remainingMs > 0 ? ' · 还剩 ${formatPlaybackTime(remainingMs)}' : ''}'
+        : (item.episodeName.isNotEmpty ? item.episodeName : item.siteName);
+    final episodeLabel = [
+      if (item.episodeName.isNotEmpty) item.episodeName,
+      if (item.siteName.isNotEmpty) item.siteName,
+    ].join(' · ');
+
+    return Row(
+      children: [
+        Expanded(
+          child: CupoFocusableBox(
+            onTap: onTap,
+            builder: (_, focused, hovered) => AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: focused
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : (hovered
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.transparent),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                  color: focused ? Colors.white : Colors.transparent,
+                  width: 1.6,
+                ),
+              ),
+              child: Row(
+                children: [
+                  _PosterThumb(posterUrl: item.posterUrl),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          TitleCleaner.cleanTitle(item.title),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: focused
+                                ? Colors.white
+                                : CupoColors.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (episodeLabel.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            episodeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: CupoColors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(3),
+                                child: LinearProgressIndicator(
+                                  value: item.progress > 0
+                                      ? item.progress
+                                      : 0.04,
+                                  minHeight: 4,
+                                  color: CupoColors.red,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                progressLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: CupoColors.textMuted,
+                                  fontSize: 11.5,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.play_circle_fill_rounded,
+                    size: 30,
+                    color: focused ? CupoColors.redHover : CupoColors.red,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: _DeleteBadge(onTap: onDelete),
+        ),
+      ],
+    );
+  }
+}
+
+class _PosterThumb extends StatelessWidget {
+  const _PosterThumb({required this.posterUrl});
+
+  final String posterUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = posterUrl.trim();
+    final placeholder = Container(
+      color: CupoColors.surfaceElevated,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.movie_outlined,
+        size: 20,
+        color: CupoColors.textMuted,
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        width: 44,
+        height: 62,
+        child: PosterUrlSanitizer.isPlaceholderUrl(url)
+            ? placeholder
+            : CachedNetworkImage(
+                imageUrl: url,
+                httpHeaders: MediaMetaService.imageHeadersFor(url),
+                fit: BoxFit.cover,
+                placeholder: (_, _) => placeholder,
+                errorWidget: (_, _, _) => placeholder,
+              ),
+      ),
+    );
+  }
+}
+
+class _DeleteBadge extends StatelessWidget {
+  const _DeleteBadge({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupoFocusableBox(
+      onTap: onTap,
+      builder: (_, focused, hovered) => Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: focused ? CupoColors.red : const Color(0xCC0A0B0E),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: focused ? Colors.white : CupoColors.hairline,
+            width: focused ? 1.8 : 1.0,
+          ),
+        ),
+        child: const Icon(
+          Icons.close_rounded,
+          size: 14,
+          color: CupoColors.textPrimary,
+        ),
+      ),
+    );
+  }
+}
+
+class _LibraryEmptyState extends StatelessWidget {
+  const _LibraryEmptyState({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 46, color: CupoColors.textMuted),
+            const SizedBox(height: 10),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: CupoColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
