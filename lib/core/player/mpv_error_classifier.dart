@@ -24,8 +24,9 @@ class MediaChapter {
     for (final (i, entry) in data.indexed) {
       if (entry is! Map) continue;
       final seconds = entry['time'];
-      if (seconds is! num || seconds < 0 || !(seconds * 1000).isFinite)
+      if (seconds is! num || seconds < 0 || !(seconds * 1000).isFinite) {
         continue;
+      }
       final title = entry['title'];
       chapters.add(
         MediaChapter(
@@ -780,8 +781,9 @@ abstract final class ProxyTelemetryBadge {
         ? '${active > 0 ? active : effective}/$maxWorkers路加速'
         : '并发加速';
     if (isBuffering) {
-      if (speed.isNotEmpty)
+      if (speed.isNotEmpty) {
         return isProxyAccelerated ? '缓冲中 · $worker · $speed' : '缓冲中 · $speed';
+      }
       return bufferingPercent > 0 && bufferingPercent < 99.5
           ? '缓冲中 ${bufferingPercent.round()}%'
           : '缓冲中...';
@@ -789,8 +791,9 @@ abstract final class ProxyTelemetryBadge {
     if (isProxyAccelerated && (activeWorkers > 0 || speed.isNotEmpty)) {
       return speed.isNotEmpty ? '$worker · $speed' : worker;
     }
-    if (!isLiveMode && bufferedAheadSeconds >= 3)
+    if (!isLiveMode && bufferedAheadSeconds >= 3) {
       return '已缓冲 +${bufferedAheadSeconds}s';
+    }
     return '';
   }
 }
