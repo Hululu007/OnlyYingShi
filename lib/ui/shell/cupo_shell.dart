@@ -1822,11 +1822,16 @@ class _CupoShellState extends State<CupoShell>
               ),
             ),
           Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: showMobileTopBar,
-              removeBottom: true,
-              child: content,
+            // Floating glass bar overlays the body (extendBody); keep
+            // list tails scrollable clear of it.
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 88),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: showMobileTopBar,
+                removeBottom: true,
+                child: content,
+              ),
             ),
           ),
         ],

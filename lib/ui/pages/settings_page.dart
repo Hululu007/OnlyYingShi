@@ -1392,7 +1392,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       min: 0.1,
                       max: 1,
                       display: '${(settings.opacity * 100).round()}%',
-                      onChanged: (v) => save(settings.copyWith(opacity: v)),
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(opacity: v),
+                      ),
+                      onChangeEnd: (v) => save(settings.copyWith(opacity: v)),
                     ),
                     _DanmakuSlider(
                       label: '字号',
@@ -1400,7 +1403,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       min: 12,
                       max: 36,
                       display: settings.fontSize.round().toString(),
-                      onChanged: (v) => save(settings.copyWith(fontSize: v)),
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(fontSize: v),
+                      ),
+                      onChangeEnd: (v) => save(settings.copyWith(fontSize: v)),
                     ),
                     _DanmakuSlider(
                       label: '速度',
@@ -1408,7 +1414,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       min: 0.5,
                       max: 2.5,
                       display: '${settings.speed.toStringAsFixed(1)}x',
-                      onChanged: (v) => save(settings.copyWith(speed: v)),
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(speed: v),
+                      ),
+                      onChangeEnd: (v) => save(settings.copyWith(speed: v)),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -2999,6 +3008,7 @@ class _DanmakuSlider extends StatelessWidget {
     required this.max,
     required this.display,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final String label;
@@ -3007,6 +3017,7 @@ class _DanmakuSlider extends StatelessWidget {
   final double max;
   final String display;
   final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -3019,6 +3030,7 @@ class _DanmakuSlider extends StatelessWidget {
             min: min,
             max: max,
             onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
           ),
         ),
         SizedBox(width: 44, child: Text(display, textAlign: TextAlign.end)),

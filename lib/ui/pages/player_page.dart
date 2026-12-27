@@ -345,6 +345,9 @@ class _PlayerPageState extends State<PlayerPage> {
   void initState() {
     super.initState();
     CrashBlackBox.instance.recordBreadcrumb('PLAYER', 'enter mode=vod');
+    widget.sourceManager.storage.danmakuSettingsRevision.addListener(
+      _onDanmakuSettingsChanged,
+    );
     final storage = widget.sourceManager.storage;
     _initEpisode();
     _speed = storage.defaultSpeed;
@@ -2154,6 +2157,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    widget.sourceManager.storage.danmakuSettingsRevision.removeListener(
+      _onDanmakuSettingsChanged,
+    );
     CrashBlackBox.instance.recordBreadcrumb('PLAYER', 'dispose');
     _isDisposing = true;
     final snapshot = PlaybackRegistry.instance.current;
@@ -2786,6 +2792,10 @@ class _PlayerPageState extends State<PlayerPage> {
         _maybeShowBundleConfigDialog(panLoginMessage);
       }
     }
+  }
+
+  void _onDanmakuSettingsChanged() {
+    if (mounted && !_isDisposing) setState(() {});
   }
 
   Future<void> _loadDanmakuForCurrent(PlayableStream stream) async {
