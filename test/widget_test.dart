@@ -356,15 +356,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 280));
       expect(_railWidth(tester), closeTo(204.0, 1.0));
       expect(find.text('首页'), findsOneWidget);
-      expect(find.text('片库'), findsOneWidget);
+      expect(find.text('直播'), findsOneWidget);
 
-      // Press arrowDown to move focus from 首页 -> 片库 WITHOUT pressing Enter/Select.
+      // Press arrowDown to move focus from 首页 -> 直播 WITHOUT pressing Enter/Select.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump(const Duration(milliseconds: 150));
 
-      // Tab switches automatically to BrowsePage while rail remains expanded!
+      // Tab switches automatically to LivePage while rail remains expanded!
       final stack = tester.widget<IndexedStack>(find.byType(IndexedStack));
       expect(stack.index, 1);
+      expect(_railWidth(tester), closeTo(204.0, 1.0));
+
+      // Back up to 首页 (BrowsePage is now Home) before entering content.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
       expect(_railWidth(tester), closeTo(204.0, 1.0));
 
       // Press arrowRight -> collapses rail cleanly and moves focus into BrowsePage.
@@ -576,7 +582,7 @@ void main() {
       // All 5 navigation icons + bottom site switcher icon must be visibly rendered (> 0 size).
       const expectedIcons = [
         Icons.home_rounded,
-        Icons.grid_view_outlined,
+        Icons.live_tv_outlined,
         Icons.search_rounded,
         Icons.bookmarks_outlined,
         Icons.settings_outlined,
@@ -1265,7 +1271,7 @@ void main() {
   );
 
   testWidgets(
-    'CupoShell Android Back closes Browse filter drawer & stays on Browse',
+    'CupoShell Android Back closes Browse filter drawer & stays on Home',
     (WidgetTester tester) async {
       final env = await _createSeededTvEnv(tester);
       addTearDown(() => env.tempDir.deleteSync(recursive: true));
@@ -1279,16 +1285,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 160));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+      // Browse wall is Home (index 0) after nav restructure.
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
 
       await tester.tap(find.byKey(const ValueKey('browse_filter_toggle')));
       await tester.pump();
@@ -1302,7 +1300,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
       expect(find.byKey(const ValueKey('browse_filter_drawer')), findsNothing);
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
       expect(tester.takeException(), isNull);
     },
   );
@@ -2816,6 +2814,10 @@ void main() {
   testWidgets(
     'SettingsPage promotes top update banner on first screen and keeps update button focused without dropping TV focus while busy',
     (WidgetTester tester) async {
+      // TV quick-actions card is TV-only; this test verifies its position
+      // under the update banner, so run as TV.
+      CupoDeviceProfile.debugOverrideIsTv = true;
+      addTearDown(CupoDeviceProfile.resetForTesting);
       SharedPreferences.setMockInitialValues({});
       final tempDir = Directory.systemTemp.createTempSync(
         'cupox_set_upd_focus_',

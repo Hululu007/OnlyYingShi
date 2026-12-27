@@ -1816,7 +1816,9 @@ class _CupoShellState extends State<CupoShell>
         : screenWidth >= 370
         ? 24.0
         : 21.0;
-    final siteButtonMaxWidth = screenWidth >= 430 ? 168.0 : 128.0;
+    final siteButtonMaxWidth = widget.sourceManager.isMultiRepo
+        ? (screenWidth >= 430 ? 132.0 : 96.0)
+        : (screenWidth >= 430 ? 168.0 : 128.0);
     // True floating bar geometry: 16 side margins, 14 above the safe area.
     const floatingBarHeight = 64.0;
     const floatingBarSideMargin = 16.0;
@@ -1839,11 +1841,17 @@ class _CupoShellState extends State<CupoShell>
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                     child: Row(
                       children: [
-                        OnlyBrandMark(
-                          logoSize: brandLogoSize,
-                          fontSize: brandFontSize,
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: OnlyBrandMark(
+                              logoSize: brandLogoSize,
+                              fontSize: brandFontSize,
+                            ),
+                          ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         if (widget.sourceManager.isMultiRepo) ...[
                           InkWell(
                             key: const ValueKey('mobile_quick_switch_repo_btn'),

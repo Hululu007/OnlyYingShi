@@ -8,6 +8,7 @@ import 'package:only_yingshi/core/models/site_config.dart';
 import 'package:only_yingshi/core/sources/catpaw_bundle_host.dart';
 import 'package:only_yingshi/core/sources/source_manager.dart';
 import 'package:only_yingshi/core/storage/storage_service.dart';
+import 'package:only_yingshi/core/utils/device_profile.dart';
 import 'package:only_yingshi/core/utils/http_client.dart' as cupo_http;
 import 'package:only_yingshi/host/action_server.dart';
 import 'package:only_yingshi/host/bundle_action_handler.dart';
@@ -989,6 +990,10 @@ module.exports = {start};
   });
 
   testWidgets('settings exposes config-center entries', (tester) async {
+    // Quick config tile lives in TV-only quick actions; the grouped
+    // settings_bundle_config_center_btn entry exists on every platform.
+    CupoDeviceProfile.debugOverrideIsTv = true;
+    addTearDown(CupoDeviceProfile.resetForTesting);
     SharedPreferences.setMockInitialValues({});
     final dir = Directory.systemTemp.createTempSync('graft_settings_');
     addTearDown(() {
