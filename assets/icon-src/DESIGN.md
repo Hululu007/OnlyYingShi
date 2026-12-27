@@ -91,3 +91,13 @@ banner 在 2560×1440（8 倍）下绘制后缩小。边缘无锯齿、无位图
   主图/前景层四角透明。
 - 背景 + 前景合成后套圆形与 squircle 蒙版模拟验证：主体完整、齿孔自然裁切。
 - 主图缩至 96 / 64 / 48 / 32px 检查：O 环、红弧、三角在 32px 仍可辨。
+
+## v1.0.6 更新：CupO-X 风格「Only」字标（用户已批准预览）
+
+按 CupO-X 图标风格（黑曜石舞台、红色折带焦点 O、银白面）复刻，
+白面文字为 **Only**；预览图经用户目检批准后集成。
+全平台尺寸由 1024 预览图生成：安卓 adaptive 前景（82% 安全区）/
+背景（黑曜石 #0A0B0E）、legacy 五档 mipmap、TV banner 320×180、
+Windows ico（16–256 多尺寸）、Mac appiconset 16–1024（Flutter Mac
+用 PNG 集，无单独 .icns）、iOS 全尺寸（无 alpha）。
+二进制资产按现有机制 base64 存 tool/binary-assets/，CI 解码还原。
