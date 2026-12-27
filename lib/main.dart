@@ -218,16 +218,17 @@ class _ShellPageState extends State<ShellPage> {
       // Stale-port recovery: if the :node process died/restarted on a
       // new port, old pages get refused; restart source once and hand
       // the client the new port instead of erroring forever.
+      final hostFinal = host;
       client.onDead = () async {
-        await host!.stop();
-        final newPort = await host.start(
+        await hostFinal.stop();
+        final newPort = await hostFinal.start(
             bundlePath: await _manager.bundlePath(config.id),
             dataDir: dataDir);
         client.port = newPort;
         final freshSites = await client.sites();
         if (mounted) {
           setState(() =>
-              _runtime = SourceRuntime(config, host, client, freshSites));
+              _runtime = SourceRuntime(config, hostFinal, client, freshSites));
         }
         return newPort;
       };
