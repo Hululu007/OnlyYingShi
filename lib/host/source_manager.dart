@@ -110,7 +110,7 @@ class SourceManager {
     final client = HttpClient();
     try {
       final req = await client.getUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.userAgentHeader, 'OnlyYingShi/1.0.5');
+      req.headers.set(HttpHeaders.userAgentHeader, 'OnlyYingShi/1.0.6');
       final res = await req.close();
       if (res.statusCode != 200) {
         throw HttpException('下载失败 HTTP ${res.statusCode}');
@@ -143,7 +143,7 @@ class SourceManager {
           id: id,
           name: name?.trim().isNotEmpty == true
               ? name!.trim()
-              : entry.uri.host,
+              : '我的猫源',
           displayUrl: entry.displayUrl,
           addedAt: DateTime.now(),
         );

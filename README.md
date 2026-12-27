@@ -9,7 +9,7 @@ Windows / macOS / iOS，Flutter 一套代码。界面学 CupO-X（黑曜石画�
 站源。所有内容来自用户自己导入的猫源，在本地内嵌 Node 运行时中以
 本地服务方式运行。请只导入你信任且合法合规的来源，并支持正版。
 
-## 当前状态：v1.0.5（/config 连接重置修复：请求级错误边界+node.log 回传+CA 证书包；安卓正式稳定签名）
+## 当前状态：v1.0.6（/config 初始化时序重试、详情无选集聚合搜索、搜索过滤排序、首页三列海报与胶囊收敛；安卓正式稳定签名）
 
 已完成：
 - 五端工程结构（安卓含 TV 声明 LEANBACK_LAUNCHER + banner，
@@ -74,7 +74,7 @@ flutter build ios --release --no-codesign     # iOS 未签名
 ```
 
 包名：`com.onlyyingshi.only_yingshi`（iOS/macOS Bundle ID
-`com.onlyyingshi.onlyYingshi`）。当前版本 1.0.5+6，每发一版后延。
+`com.onlyyingshi.onlyYingshi`）。当前版本 1.0.6+7，每发一版后延。
 
 ## 边界
 

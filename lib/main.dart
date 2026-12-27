@@ -18,9 +18,77 @@ import 'host/source_manager.dart';
 import 'models.dart';
 import 'player/player_page.dart';
 
-const kVersion = '1.0.5';
+const kVersion = '1.0.6';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
+
+/// Poster anti-hotlink headers: many CDNs 403 without Referer/UA.
+Map<String, String> posterHeaders(String url) {
+  final u = Uri.tryParse(url);
+  return {
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
+    if (u != null && u.host.isNotEmpty) 'Referer': '${u.scheme}://${u.host}/',
+  };
+}
+
+/// Phone 3 columns, small tablet 4, wide by max extent.
+SliverGridDelegate posterGridDelegate(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  if (w < 600) {
+    return const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.58);
+  }
+  return const SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 170,
+      mainAxisSpacing: 20,
+      crossAxisSpacing: 16,
+      childAspectRatio: 0.62);
+}
+
+/// Error with technical detail collapsed by default: scrollable,
+/// selectable, copyable; never fills the screen on first show.
+class ErrorDetail extends StatelessWidget {
+  const ErrorDetail({super.key, required this.error});
+  final String error;
+  @override
+  Widget build(BuildContext context) {
+    final idx = error.indexOf('技术详情：');
+    final hint = idx < 0 ? error : error.substring(0, idx).trim();
+    final detail = idx < 0 ? '' : error.substring(idx + 5).trim();
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Text(hint,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white70, height: 1.6)),
+      if (detail.isNotEmpty)
+        ExpansionTile(
+          title: const Text('技术详情', style: TextStyle(fontSize: 13)),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: SingleChildScrollView(
+                  child: SelectableText(detail,
+                      style: const TextStyle(
+                          fontSize: 12, color: Colors.white54))),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('复制详情'),
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: detail)),
+              ),
+            ),
+          ],
+        ),
+    ]);
+  }
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -368,7 +436,7 @@ class StageBackdrop extends StatelessWidget {
             top: 0,
             right: 0,
             width: MediaQuery.sizeOf(context).width * 0.72,
-            height: 420,
+            height: 300,
             child: ShaderMask(
               shaderCallback: (rect) => const LinearGradient(
                 begin: Alignment.centerRight,
@@ -385,9 +453,13 @@ class StageBackdrop extends StatelessWidget {
                   stops: [0.55, 1],
                 ).createShader(rect),
                 blendMode: BlendMode.dstIn,
-                child: Image.network(imageUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                child: Opacity(
+                  opacity: 0.55,
+                  child: Image.network(imageUrl!,
+                      fit: BoxFit.cover,
+                      headers: posterHeaders(imageUrl!),
+                      errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                ),
               ),
             ),
           ),
@@ -396,8 +468,9 @@ class StageBackdrop extends StatelessWidget {
 }
 
 class PosterCard extends StatefulWidget {
-  const PosterCard({super.key, required this.item, required this.onTap});
+  const PosterCard({super.key, required this.item, required this.onTap, this.siteName});
   final VodItem item;
+  final String? siteName;
   final VoidCallback onTap;
   @override
   State<PosterCard> createState() => _PosterCardState();
@@ -441,6 +514,7 @@ class _PosterCardState extends State<PosterCard> {
                     child: item.pic != null && item.pic!.isNotEmpty
                         ? Image.network(item.pic!,
                             fit: BoxFit.cover,
+                            headers: posterHeaders(item.pic!),
                             errorBuilder: (_, _, _) => const Center(
                                 child: Icon(Icons.movie_outlined,
                                     color: Colors.white24, size: 36)))
@@ -458,6 +532,12 @@ class _PosterCardState extends State<PosterCard> {
                 style: TextStyle(
                     fontSize: 14,
                     fontWeight: _focused ? FontWeight.w800 : FontWeight.w600)),
+            if (widget.siteName != null)
+              Text(widget.siteName!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(fontSize: 11, color: Colors.white38)),
             if (item.remarks != null && item.remarks!.isNotEmpty)
               Text(item.remarks!,
                   maxLines: 1,
@@ -610,9 +690,7 @@ class _HomePageState extends State<HomePage> {
               const Icon(Icons.cloud_off_outlined,
                   size: 44, color: Colors.white38),
               const SizedBox(height: 14),
-              Text(widget.error ?? '源未启动',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70)),
+              ErrorDetail(error: widget.error ?? '源未启动'),
               const SizedBox(height: 18),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 FilledButton.icon(
@@ -642,7 +720,7 @@ class _HomePageState extends State<HomePage> {
             padding: const EdgeInsets.fromLTRB(24, 30, 24, 8),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(runtime.config.name,
+              Text(displaySourceName(runtime.config.name),
                   style: const TextStyle(
                       fontSize: 26, fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
@@ -656,6 +734,8 @@ class _HomePageState extends State<HomePage> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          labelStyle: const TextStyle(fontSize: 13),
                           label: Text(s.name),
                           selected: _site?.key == s.key,
                           onSelected: (_) => _pickSite(s)),
@@ -670,6 +750,8 @@ class _HomePageState extends State<HomePage> {
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          labelStyle: const TextStyle(fontSize: 13),
                           label: const Text('推荐'),
                           selected: _tid == null,
                           onSelected: (_) => _pickSite(_site)),
@@ -678,6 +760,8 @@ class _HomePageState extends State<HomePage> {
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            labelStyle: const TextStyle(fontSize: 13),
                             label: Text('${c['type_name'] ?? ''}'),
                             selected: _tid == '${c['type_id']}',
                             onSelected: (_) => _pickClass('${c['type_id']}')),
@@ -719,13 +803,9 @@ class _HomePageState extends State<HomePage> {
                       style: TextStyle(color: Colors.white54))))
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 190,
-                  mainAxisSpacing: 20,
-                  crossAxisSpacing: 16,
-                  childAspectRatio: 0.62),
+              gridDelegate: posterGridDelegate(context),
               itemCount: _items.length,
               itemBuilder: (_, i) => PosterCard(
                 item: _items[i],
@@ -765,6 +845,8 @@ class _DetailPageState extends State<DetailPage> {
   Map<String, dynamic>? _detail;
   List<PlayLine> _lines = [];
   int _line = 0;
+  List<(CatSite, VodItem)> _altResults = [];
+  bool _altLoading = false;
 
   @override
   void initState() {
@@ -783,12 +865,45 @@ class _DetailPageState extends State<DetailPage> {
       final j = await widget.runtime.client.detail(widget.site, widget.item.id);
       final list = ((j['list'] as List?) ?? const []).whereType<Map>();
       _detail = list.firstOrNull?.cast<String, dynamic>();
-      _lines = parsePlayLines(_detail?['vod_play_from'] as String?,
-          _detail?['vod_play_url'] as String?);
+      _lines = parsePlayLines(
+          _detail?['vod_play_from'], _detail?['vod_play_url']);
+      if (_lines.isEmpty) unawaited(_loadAlternatives());
     } catch (e) {
       _error = '详情加载失败，请重试。技术详情：$e';
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Info sites (e.g. Douban) have no episodes: aggregate-search the
+  /// same title on other sites so the page is never a dead end.
+  Future<void> _loadAlternatives() async {
+    if (_altLoading) return;
+    setState(() => _altLoading = true);
+    final kw = widget.item.name.trim();
+    final sites = widget.runtime.sites
+        .where((s) =>
+            s.key != widget.site.key &&
+            widget.runtime.config.siteEnabled(s.key))
+        .take(40)
+        .toList();
+    final found = <(CatSite, VodItem)>[];
+    await Future.wait(sites.map((s) async {
+      try {
+        for (final it in await widget.runtime.client.search(s, kw)) {
+          if (it.name.contains(kw) && !isGenericVodName(it.name)) {
+            found.add((s, it));
+          }
+        }
+      } catch (_) {}
+    }));
+    found.sort((a, b) => searchScore(kw, b.$2.name, b.$2.pic)
+        .compareTo(searchScore(kw, a.$2.name, a.$2.pic)));
+    if (mounted) {
+      setState(() {
+        _altResults = found.take(30).toList();
+        _altLoading = false;
+      });
+    }
   }
 
   Future<void> _play(Episode ep) async {
@@ -900,9 +1015,34 @@ class _DetailPageState extends State<DetailPage> {
                         style: const TextStyle(
                             color: Colors.white70, height: 1.7)),
                   const SizedBox(height: 22),
-                  if (_lines.isEmpty)
-                    const Text('详情接口未返回选集信息',
-                        style: TextStyle(color: Colors.white54))
+                  if (_lines.isEmpty) ...[
+                    const Text('该站点为资讯站，无选集。正在为你聚合搜索可播放资源…',
+                        style: TextStyle(color: Colors.white54)),
+                    const SizedBox(height: 14),
+                    if (_altLoading)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_altResults.isEmpty)
+                      const Text('其他站点暂未搜到同名资源，可去搜索页换关键词试试',
+                          style: TextStyle(color: Colors.white54))
+                    else
+                      for (final (site, item) in _altResults)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.play_circle_outline,
+                              color: kAccent),
+                          title: Text(item.name),
+                          subtitle: Text(
+                              [site.name, if (item.remarks != null) item.remarks!]
+                                  .join(' · ')),
+                          onTap: () =>
+                              Navigator.of(context).push(MaterialPageRoute(
+                                  builder: (_) => DetailPage(
+                                      manager: widget.manager,
+                                      runtime: widget.runtime,
+                                      site: site,
+                                      item: item))),
+                        ),
+                  ]
                   else ...[
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -973,8 +1113,18 @@ class _SearchPageState extends State<SearchPage> {
     await Future.wait(sites.map((s) async {
       try {
         final items = await runtime.client.search(s, kw);
+        // Drop meaningless results: generic category names with no
+        // poster (audio-site albums etc.), keep real titles.
+        final kept = items.where((e) =>
+            e.name.isNotEmpty &&
+            !(isGenericVodName(e.name) &&
+                (e.pic == null || e.pic!.isEmpty)));
         if (mounted && gen == _searchGen) {
-          setState(() => _results = [..._results, ...items.map((e) => (s, e))]);
+          setState(() {
+            _results = [..._results, ...kept.map((e) => (s, e))]
+              ..sort((a, b) => searchScore(kw, b.$2.name, b.$2.pic)
+                  .compareTo(searchScore(kw, a.$2.name, a.$2.pic)));
+          });
         }
       } catch (e) {
         errors.add('${s.name}: $e');
@@ -1020,7 +1170,9 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
         const SizedBox(height: 14),
-        if (_loading) const LinearProgressIndicator(),
+        if (_loading)
+          const LinearProgressIndicator(
+              color: kAccent, backgroundColor: Colors.white10),
         if (_error != null)
           Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -1033,17 +1185,13 @@ class _SearchPageState extends State<SearchPage> {
                       style: const TextStyle(color: Colors.white38)))
               : GridView.builder(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  gridDelegate:
-                      const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 190,
-                          mainAxisSpacing: 20,
-                          crossAxisSpacing: 16,
-                          childAspectRatio: 0.62),
+                  gridDelegate: posterGridDelegate(context),
                   itemCount: _results.length,
                   itemBuilder: (_, i) {
                     final (site, item) = _results[i];
                     return PosterCard(
                       item: item,
+                      siteName: site.name,
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(
                           builder: (_) => DetailPage(
                               manager: widget.manager,

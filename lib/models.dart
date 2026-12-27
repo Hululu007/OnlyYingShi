@@ -63,16 +63,44 @@ class PlayLine {
   final List<Episode> episodes;
 }
 
-/// Parse TVBox-style vod_play_from / vod_play_url:
-/// lines separated by '$$$', episodes by '#', name/id by '$'.
-List<PlayLine> parsePlayLines(String? from, String? url) {
-  if (from == null || url == null || from.isEmpty || url.isEmpty) return [];
-  final flags = from.split(r'$$$');
-  final groups = url.split(r'$$$');
+/// Names some audio/info sites return instead of a real title.
+const kGenericVodNames = {'专辑','单集','主播','电台','分类','推荐','热门','最新','全部','未知','无标题'};
+bool isGenericVodName(String n) => kGenericVodNames.contains(n.trim());
+/// Domain-like default source names (old imports) display as a
+/// friendly label, never as a bare domain on the home title.
+String displaySourceName(String name) {
+  final n = name.trim();
+  final domainLike = RegExp(r'^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$').hasMatch(n);
+  return (n.isEmpty || domainLike) ? '我的猫源' : n;
+}
+/// Search ranking: real title + poster first, generic/no-poster last.
+int searchScore(String keyword, String name, String? pic) {
+  var s = 0;
+  if (name == keyword) s += 100;
+  if (name.contains(keyword)) s += 50;
+  if (pic != null && pic.isNotEmpty) s += 20;
+  if (isGenericVodName(name)) s -= 80;
+  return s;
+}
+String _playText(dynamic v) {
+  if (v == null) return '';
+  if (v is List) return v.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
+  if (v is Map) return v.values.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
+  return '$v';
+}
+/// Parse TVBox-style vod_play_from / vod_play_url, tolerant of the
+/// shapes real bundles return: string or list, '$$$' or '$$' line
+/// separators, '#' or newline episodes, 'name$id' or bare url.
+List<PlayLine> parsePlayLines(dynamic fromRaw, dynamic urlRaw) {
+  final from = _playText(fromRaw);
+  final url = _playText(urlRaw);
+  if (url.isEmpty) return [];
+  final flags = from.isEmpty ? ['播放'] : from.split(RegExp(r'\$\$\$?'));
+  final groups = url.split(RegExp(r'\$\$\$?'));
   final lines = <PlayLine>[];
-  for (var i = 0; i < flags.length && i < groups.length; i++) {
+  for (var i = 0; i < groups.length; i++) {
     final eps = <Episode>[];
-    for (final part in groups[i].split('#')) {
+    for (final part in groups[i].split(RegExp(r'[#\n]'))) {
       if (part.isEmpty) continue;
       final idx = part.indexOf(r'$');
       if (idx < 0) {
@@ -82,7 +110,7 @@ List<PlayLine> parsePlayLines(String? from, String? url) {
             name: part.substring(0, idx), id: part.substring(idx + 1)));
       }
     }
-    if (eps.isNotEmpty) lines.add(PlayLine(flag: flags[i], episodes: eps));
+    if (eps.isNotEmpty) lines.add(PlayLine(flag: i < flags.length && flags[i].isNotEmpty ? flags[i] : '线路${i + 1}', episodes: eps));
   }
   return lines;
 }

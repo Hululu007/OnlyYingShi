@@ -48,6 +48,19 @@ void main() {
       expect(lines.first.episodes.last.id, 'id2');
       expect(lines.last.flag, 'line2');
     });
+    test('parsePlayLines tolerant shapes', () {
+      expect(parsePlayLines(null, r'EP1$http://a/1.m3u8').single.flag, '播放');
+      expect(parsePlayLines(['l1', 'l2'], [r'E1$u1', r'E2$u2']).length, 2);
+      expect(parsePlayLines(r'l1$$l2', 'E1\$u1\nE2\$u2').single.episodes.length, 2);
+      expect(parsePlayLines('', '').isEmpty, isTrue);
+    });
+    test('generic names, source display name, search score', () {
+      expect(isGenericVodName('专辑'), isTrue);
+      expect(displaySourceName('9280.example.vip'), '我的猫源');
+      expect(displaySourceName('我的源'), '我的源');
+      expect(searchScore('凡人', '凡人修仙传', 'p'),
+          greaterThan(searchScore('凡人', '专辑', null)));
+    });
     test('playRequestFromPayload forwards headers', () {
       final req = playRequestFromPayload('t', {
         'parse': 0,

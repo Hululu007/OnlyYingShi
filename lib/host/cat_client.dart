@@ -31,13 +31,18 @@ class VodItem {
   final String? remarks;
   final Map<String, dynamic> raw;
 
-  factory VodItem.fromJson(Map<String, dynamic> j) => VodItem(
-        id: '${j['vod_id'] ?? j['id'] ?? ''}',
-        name: '${j['vod_name'] ?? j['name'] ?? ''}',
-        pic: (j['vod_pic'] ?? j['pic']) as String?,
-        remarks: (j['vod_remarks'] ?? j['remarks']) as String?,
-        raw: j,
-      );
+  factory VodItem.fromJson(Map<String, dynamic> j) {
+    var pic = '${j['vod_pic'] ?? j['pic'] ?? ''}'.trim();
+    if (pic.startsWith('//')) pic = 'https:$pic';
+    final name = '${j['vod_name'] ?? j['name'] ?? j['title'] ?? ''}'.trim();
+    return VodItem(
+      id: '${j['vod_id'] ?? j['id'] ?? ''}',
+      name: name,
+      pic: pic.isEmpty ? null : pic,
+      remarks: (j['vod_remarks'] ?? j['remarks']) as String?,
+      raw: j,
+    );
+  }
 }
 
 class CatClient {
@@ -107,9 +112,16 @@ class CatClient {
     // Bounded retry: some bundles report the port while /config is
     // still lazy-initialising (first hit reset/refused, then fine).
     // A dead process still fails after the retries, with node.log.
+    // Root cause of the intermittent /config 500 (TypeError reading
+    // 'length', then success a minute later): the bundle reports its
+    // port before its async init (remote config / site list fetch)
+    // finishes, so early /config hits uninitialised state. Desktop
+    // POC had warm cache; first Android run did not. Retry 500s as
+    // well as connection errors until init completes (bounded).
     Object? lastError;
     dynamic j;
-    for (var attempt = 0; attempt < 6; attempt++) {
+    final deadline = DateTime.now().add(const Duration(seconds: 45));
+    for (var attempt = 0;; attempt++) {
       try {
         j = await _getJson('http://127.0.0.1:$port/config');
         lastError = null;
@@ -119,9 +131,13 @@ class CatClient {
         final s = '$e';
         final retryable = s.contains('Connection reset') ||
             s.contains('Connection refused') ||
-            s.contains('Connection closed');
-        if (!retryable || attempt == 5) rethrow;
-        await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+            s.contains('Connection closed') ||
+            s.contains('-> 500') ||
+            s.contains('-> 502') ||
+            s.contains('-> 503');
+        if (!retryable || DateTime.now().isAfter(deadline)) rethrow;
+        final waitMs = attempt < 4 ? 600 * (attempt + 1) : 2500;
+        await Future<void>.delayed(Duration(milliseconds: waitMs));
       }
     }
     if (lastError != null) throw lastError;
