@@ -78,7 +78,7 @@ jobs:
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
           test -n "$APP" || { echo "no .app under build/macos/Build/Products/Release" >&2; exit 1; }
           echo "app: $APP (node arch: $NODE_ARCH)"
-          bash tool/bundle_desktop_node.sh macos "$NODE_ARCH" "$APP/Contents/MacOS"
+          mkdir -p "$APP/Contents/MacOS/node" && bash tool/bundle_desktop_node.sh macos "$NODE_ARCH" "$APP/Contents/MacOS"
           # Prove the bundled node matches this runner and actually runs.
           file "$APP/Contents/MacOS/node/node"
           "$APP/Contents/MacOS/node/node" --version
