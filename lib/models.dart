@@ -170,3 +170,92 @@ class HistoryEntry {
         updatedAt: DateTime.tryParse('${j['updatedAt']}') ?? DateTime.now(),
       );
 }
+
+/// Refined episode label: pan sites name episodes by raw file name,
+/// e.g. `[5.8GB]Tantara.S01E01.2160p.H.265.SDR.mkv【梦响年代
+/// Tantara (2026)/4K SDR 硬字幕】`. The button should read 第01集
+/// with size/quality as small meta text, not the whole file name.
+class EpisodeLabel {
+  const EpisodeLabel(this.title, this.meta);
+  final String title;
+  final String meta;
+}
+
+EpisodeLabel episodeLabel(String rawName) {
+  final name = rawName.trim();
+  final meta = <String>[];
+  final size = RegExp(r'\[(\d+(?:\.\d+)?\s*(?:GB|MB|TB))\]', caseSensitive: false)
+      .firstMatch(name);
+  if (size != null) meta.add(size.group(1)!.replaceAll(' ', ''));
+  final quality = RegExp(r'(2160p|1080p|720p|480p|4K|2K)', caseSensitive: false)
+      .firstMatch(name);
+  if (quality != null) {
+    final q = quality.group(1)!;
+    meta.add(q == '2160p' ? '4K' : q);
+  }
+  if (RegExp(r'H\.?265|HEVC', caseSensitive: false).hasMatch(name)) {
+    meta.add('H.265');
+  } else if (RegExp(r'H\.?264|AVC', caseSensitive: false).hasMatch(name)) {
+    meta.add('H.264');
+  }
+  if (name.contains('硬字幕')) meta.add('硬字幕');
+  if (name.contains('臻彩')) meta.add('臻彩');
+  if (name.contains('杜比') || RegExp(r'Dolby|DV\b').hasMatch(name)) {
+    meta.add('杜比');
+  }
+
+  String? title;
+  final se = RegExp(r'[Ss]\d{1,2}[Ee](\d{1,3})').firstMatch(name);
+  final ep = RegExp(r'[Ee][Pp]?\.?\s*(\d{1,3})\b').firstMatch(name);
+  final cn = RegExp(r'第\s*(\d{1,3})\s*[集话期]').firstMatch(name);
+  final num = se?.group(1) ?? cn?.group(1) ?? ep?.group(1);
+  if (num != null) {
+    title = '第${num.padLeft(2, '0')}集';
+  } else if (name.contains('正片')) {
+    title = '正片';
+  } else if (name.contains('预告')) {
+    title = '预告';
+  } else if (name.length <= 12 && !name.contains('.')) {
+    title = name; // already a short human label
+  } else {
+    // Fall back to the bracketed human part, else a cleaned stem.
+    final bracket = RegExp(r'【([^】]+)】').firstMatch(name)?.group(1);
+    var stem = (bracket ?? name)
+        .replaceAll(RegExp(r'\[[^\]]*\]'), '')
+        .replaceAll(RegExp(r'\.(mkv|mp4|avi|mov|ts|m3u8)$',
+            caseSensitive: false), '')
+        .replaceAll(RegExp(r'[._]+'), ' ')
+        .trim();
+    if (stem.length > 18) stem = '${stem.substring(0, 18)}…';
+    title = stem.isEmpty ? name : stem;
+  }
+  return EpisodeLabel(title, meta.join(' · '));
+}
+
+/// De-duplicate an intro that the bundle repeats verbatim (whole
+/// text twice, or the same sentence twice in a row).
+String dedupeIntro(String raw) {
+  var text = raw.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+  if (text.isEmpty) return text;
+  // Whole text duplicated: A + A (allow a separator between).
+  final half = text.length ~/ 2;
+  if (text.length.isEven && text.substring(0, half) == text.substring(half)) {
+    text = text.substring(0, half).trim();
+  }
+  // Consecutive duplicate sentences.
+  final parts = text.split(RegExp(r'(?<=[。！？])'));
+  final out = <String>[];
+  for (final p in parts) {
+    final s = p.trim();
+    if (s.isEmpty) continue;
+    if (out.isEmpty || out.last != s) out.add(s);
+  }
+  return out.join();
+}
+
+/// Pan-backed site heuristic for the aggregate filter rail icon:
+/// cloud for drive sites, bolt for direct-link sites.
+bool isPanSiteName(String name) {
+  const marks = ['4K', '夸克', 'UC', '百度', '阿里', '115', '天翼', '123', '网盘', '云盘', '盘'];
+  return marks.any(name.contains);
+}

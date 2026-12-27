@@ -9,6 +9,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'pan_providers.dart';
+
 class CatSite {
   CatSite({required this.key, required this.name, required this.api, this.raw = const {}});
   final String key;
@@ -69,8 +71,13 @@ class CatClient {
     try {
       // Give the :node process a moment to flush its stack to disk.
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      final text = (await File(p).readAsString()).trim();
+      var text = (await File(p).readAsString()).trim();
       if (text.isEmpty) return '';
+      // Never surface credentials the bundle may have logged.
+      text = text.replaceAll(
+          RegExp(r'(cookie|token|BDUSS|STOKEN|__pus|password)(["\x27]?\s*[:=]\s*["\x27]?)[^\s",}\x27]+',
+              caseSensitive: false),
+          r'$1$2***');
       return '\nnode.log:\n${text.substring(text.length > 2000 ? text.length - 2000 : 0)}';
     } catch (_) {
       return '';
@@ -212,6 +219,62 @@ class CatClient {
   /// player. Header pass-through must be verified per platform (stage 0).
   Future<Map<String, dynamic>> play(CatSite s, String flag, String id) =>
       _postJson('${_abs(s.api)}/play', {'flag': flag, 'id': id});
+
+  /// Tolerant JSON request for bundle config endpoints. Returns
+  /// null on 404/405 (bundle does not implement it) instead of
+  /// throwing, so the config page can mark it unsupported.
+  Future<dynamic> _configRequest(String method, String path,
+      [Map<String, dynamic>? payload]) async {
+    final url = 'http://127.0.0.1:$port$path';
+    const timeout = Duration(seconds: 10);
+    final req = await _http.openUrl(method, Uri.parse(url)).timeout(timeout);
+    if (payload != null) {
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(payload));
+    }
+    final res = await req.close().timeout(timeout);
+    final body = await res.transform(utf8.decoder).join().timeout(timeout);
+    if (res.statusCode == 404 || res.statusCode == 405) return null;
+    if (res.statusCode != 200) {
+      throw HttpException('$method $path -> ${res.statusCode}',
+          uri: Uri.parse(url));
+    }
+    if (body.trim().isEmpty) return const <String, dynamic>{};
+    try {
+      return jsonDecode(body);
+    } catch (_) {
+      return body;
+    }
+  }
+
+  /// Current credential the bundle holds for [p], or null.
+  /// The value is a secret: callers must not log or display it.
+  Future<String?> panCredential(PanProvider p) async {
+    final j = await _configRequest('GET', p.endpoint);
+    return extractPanCredential(j, p.field);
+  }
+
+  /// Inject a credential into the running bundle. Tries PUT then
+  /// POST (bundles differ); returns false when unsupported.
+  Future<bool> setPanCredential(PanProvider p, String value) async {
+    for (final method in ['PUT', 'POST']) {
+      try {
+        final j = await _configRequest(method, p.endpoint, {p.field: value});
+        if (j != null) return true;
+      } catch (_) {
+        // fall through to the next verb
+      }
+    }
+    return false;
+  }
+
+  /// QR-login image reference from the bundle, or null.
+  Future<String?> panQrImage(PanProvider p) async {
+    final path = p.qrEndpoint;
+    if (path == null) return null;
+    final j = await _configRequest('GET', path);
+    return extractQrImage(j);
+  }
 
   void close() => _http.close(force: true);
 }

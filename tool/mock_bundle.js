@@ -21,6 +21,7 @@ function readBody(req) {
 }
 
 let server = null;
+const panStore = {};
 async function start() {
   server = globalThis.catServerFactory(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -32,6 +33,18 @@ async function start() {
         ]},
         read: { sites: [] }, comic: { sites: [] }, music: { sites: [] }, pan: { sites: [] },
       });
+    }
+    const pan = url.pathname.match(/^\/(quark|uc|baidu|115)\/cookie$/);
+    if (pan) {
+      if (req.method === 'GET') return send(res, { cookie: panStore[pan[1]] || '' });
+      if (req.method === 'PUT' || req.method === 'POST') {
+        const body = await readBody(req);
+        panStore[pan[1]] = body.cookie || '';
+        return send(res, { ok: true });
+      }
+    }
+    if (url.pathname === '/website/quark/qrcode') {
+      return send(res, { qrcode: 'https://example.invalid/qr.png' });
     }
     const m = url.pathname.match(/^\/spider\/([^/]+)\/(home|category|search|detail|play)$/);
     if (m && req.method === 'POST') {

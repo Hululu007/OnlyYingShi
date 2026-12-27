@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/host/cat_client.dart';
 import 'package:only_yingshi/host/md5.dart';
 import 'package:only_yingshi/host/node_host.dart';
+import 'package:only_yingshi/host/pan_providers.dart';
+import 'package:only_yingshi/host/search_engine.dart';
 import 'package:only_yingshi/host/source_import.dart';
 import 'package:only_yingshi/models.dart';
 import 'package:only_yingshi/player/player_page.dart';
@@ -61,6 +63,52 @@ void main() {
       expect(searchScore('凡人', '凡人修仙传', 'p'),
           greaterThan(searchScore('凡人', '专辑', null)));
     });
+
+    test('episodeLabel refines pan file names', () {
+      final l = episodeLabel(
+          '[5.8GB]Tantara.S01E01.2160p.H.265.SDR.mkv【梦响年代 Tantara (2026)/4K SDR 硬字幕】');
+      expect(l.title, '第01集');
+      expect(l.meta, contains('5.8GB'));
+      expect(l.meta, contains('4K'));
+      expect(l.meta, contains('硬字幕'));
+      expect(episodeLabel('正片').title, '正片');
+      expect(episodeLabel('第3集').title, '第03集');
+      expect(isPanSiteName('快映|4K'), isTrue);
+      expect(isPanSiteName('豆瓣|首页'), isFalse);
+    });
+    test('dedupeIntro removes verbatim repetition', () {
+      const a = '1970年代光鲜亮丽的韩国演艺圈。';
+      expect(dedupeIntro('$a$a'), a);
+      expect(dedupeIntro('甲。乙。甲。'), '甲。乙。甲。');
+    });
+    test('pan login error classification', () {
+      const msg = '还没有配置夸克 Cookie，请先去配置中心登录夸克';
+      expect(isPanLoginError(msg), isTrue);
+      expect(panProviderForError(msg)?.id, 'quark');
+      expect(bundleErrorMessage('500: {"message":"$msg"}'), msg);
+      expect(isPanLoginError('Connection refused'), isFalse);
+      expect(extractPanCredential({'cookie': 'x=1'}, 'cookie'), 'x=1');
+      expect(extractPanCredential({'data': {'token': 't'}}, 'token'), 't');
+      expect(extractPanCredential({'cookie': ''}, 'cookie'), isNull);
+      expect(extractQrImage({'qrcode': 'https://e.invalid/q.png'}),
+          'https://e.invalid/q.png');
+    });
+    test('non-video sites are skipped, exact title ranks first', () {
+      expect(
+          isNonVideoSite(
+              CatSite(key: 'douban', name: '豆瓣|首页', api: '/spider/douban')),
+          isTrue);
+      expect(
+          isNonVideoSite(
+              CatSite(key: 'kuaiying', name: '快映|4K', api: '/spider/k')),
+          isFalse);
+      final site = CatSite(key: 'a', name: 'A', api: '/spider/a');
+      final sorted = sortHits('梦响年代', [
+        SiteSearchHit(site, VodItem(id: '1', name: '梦响年代外传')),
+        SiteSearchHit(site, VodItem(id: '2', name: '梦响年代')),
+      ]);
+      expect(sorted.first.item.id, '2');
+    });
     test('playRequestFromPayload forwards headers', () {
       final req = playRequestFromPayload('t', {
         'parse': 0,
@@ -97,6 +145,19 @@ void main() {
       expect((detail['list'] as List).single['vod_play_from'], 'line1');
       final play = await client.play(sites.first, 'line1', 'v1');
       expect((play['header'] as Map)['User-Agent'], 'OnlyStage0');
+      // Pan credential injection + QR endpoint (mock bundle).
+      final quark = panProviderById('quark')!;
+      expect(await client.panCredential(quark), isNull);
+      expect(await client.setPanCredential(quark, 'mock-cookie'), isTrue);
+      expect(await client.panCredential(quark), 'mock-cookie');
+      expect(await client.panQrImage(quark), contains('qr.png'));
+      // Aggregate engine: all sites, progress to completion.
+      final progress = await AggregateSearch(client)
+          .run(sites, 'Test')
+          .last;
+      expect(progress.finished, isTrue);
+      expect(progress.done + progress.skipped, progress.total);
+      expect(progress.hits, isNotEmpty);
       client.close();
 
       final crashedPid = host.pid!;
