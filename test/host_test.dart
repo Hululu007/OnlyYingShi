@@ -230,4 +230,26 @@ void main() {
       await dataDir.delete(recursive: true);
     }, timeout: const Timeout(Duration(seconds: 60)));
   });
+
+  group('player gestures', () {
+    test('fmtDuration', () {
+      expect(fmtDuration(const Duration(seconds: 15)), '00:15');
+      expect(
+        fmtDuration(const Duration(hours: 1, minutes: 1, seconds: 29)),
+        '1:01:29',
+      );
+    });
+    test('scrubTarget clamps and scales', () {
+      const total = Duration(hours: 1);
+      expect(
+        scrubTarget(const Duration(minutes: 5), 0.5, total),
+        const Duration(minutes: 10),
+      );
+      expect(
+        scrubTarget(const Duration(seconds: 10), -1, total),
+        Duration.zero,
+      );
+      expect(scrubTarget(const Duration(minutes: 59), 1, total), total);
+    });
+  });
 }

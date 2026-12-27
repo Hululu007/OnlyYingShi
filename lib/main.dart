@@ -24,7 +24,7 @@ import 'host/source_manager.dart';
 import 'models.dart';
 import 'player/player_page.dart';
 
-const kVersion = '1.0.7';
+const kVersion = '1.0.8';
 const kObsidian = Color(0xFF0A0B0E);
 const kAccent = Color(0xFFE50914);
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -47,14 +47,14 @@ SliverGridDelegate posterGridDelegate(BuildContext context) {
       crossAxisCount: 3,
       mainAxisSpacing: 16,
       crossAxisSpacing: 12,
-      childAspectRatio: 0.58,
+      childAspectRatio: 0.52,
     );
   }
   return const SliverGridDelegateWithMaxCrossAxisExtent(
     maxCrossAxisExtent: 170,
     mainAxisSpacing: 20,
     crossAxisSpacing: 16,
-    childAspectRatio: 0.62,
+    childAspectRatio: 0.56,
   );
 }
 
@@ -499,7 +499,7 @@ class _ShellPageState extends State<ShellPage> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     final pages = [
       HomePage(
         manager: _manager,
@@ -824,23 +824,27 @@ class _PosterCardState extends State<PosterCard> {
                           Positioned(
                             top: 6,
                             right: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF7A00),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                widget.badge!.length > 9
-                                    ? widget.badge!.substring(0, 9)
-                                    : widget.badge!,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                            left: 6,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF7A00),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  widget.badge!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ),
@@ -853,10 +857,11 @@ class _PosterCardState extends State<PosterCard> {
               const SizedBox(height: 8),
               Text(
                 item.name,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13,
+                  height: 1.25,
                   fontWeight: _focused ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
@@ -909,7 +914,7 @@ class _AggregateResultsViewState extends State<AggregateResultsView> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     final counts = <String, int>{};
     final siteByKey = <String, CatSite>{};
     for (final (site, _) in widget.results) {
@@ -999,11 +1004,149 @@ class _AggregateResultsViewState extends State<AggregateResultsView> {
       );
     }
 
+    final grid = shown.isEmpty
+        ? const Center(
+            child: Text('该站暂无结果', style: TextStyle(color: Colors.white38)),
+          )
+        : GridView.builder(
+            padding: const EdgeInsets.only(bottom: 24),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: wide ? 4 : 3,
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 12,
+              childAspectRatio: wide ? 0.54 : 0.5,
+            ),
+            itemCount: shown.length,
+            itemBuilder: (_, i) {
+              final (site, item) = shown[i];
+              return PosterCard(
+                item: item,
+                siteName: _siteKey == null ? site.name : null,
+                badge: item.remarks,
+                onTap: () => widget.onTap(site, item),
+              );
+            },
+          );
+
+    if (!wide) {
+      // Narrow: a 124px rail truncates every site name and starves
+      // the posters. Horizontal filter capsules keep full names
+      // readable and give the grid the whole width (3 columns).
+      Widget capsule({
+        required bool selected,
+        required IconData icon,
+        required String label,
+        required String badge,
+        required VoidCallback onTap,
+      }) {
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Material(
+            color: selected
+                ? kAccent.withValues(alpha: 0.18)
+                : Colors.white.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(999),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: selected ? kAccent : Colors.white12,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 15,
+                      color: selected ? kAccent : Colors.white54,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                        color: selected ? Colors.white : Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF7A00),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        badge,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                capsule(
+                  selected: _siteKey == null,
+                  icon: Icons.grid_view_rounded,
+                  label: progress == null
+                      ? '全部'
+                      : '全部（${progress.done}/${progress.total}）',
+                  badge: '${widget.results.length}',
+                  onTap: () => setState(() => _siteKey = null),
+                ),
+                for (final key in siteKeys)
+                  capsule(
+                    selected: _siteKey == key,
+                    icon: isPanSiteName(siteByKey[key]!.name)
+                        ? Icons.cloud_outlined
+                        : Icons.bolt_outlined,
+                    label: siteByKey[key]!.name,
+                    badge: '${counts[key]}',
+                    onTap: () => setState(() => _siteKey = key),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Expanded(child: grid),
+        ],
+      );
+    }
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: wide ? 232 : 124,
+          width: 232,
           child: ListView(
             padding: const EdgeInsets.only(right: 12),
             children: [
@@ -1029,34 +1172,7 @@ class _AggregateResultsViewState extends State<AggregateResultsView> {
             ],
           ),
         ),
-        Expanded(
-          child: shown.isEmpty
-              ? const Center(
-                  child: Text(
-                    '该站暂无结果',
-                    style: TextStyle(color: Colors.white38),
-                  ),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 158,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.56,
-                  ),
-                  itemCount: shown.length,
-                  itemBuilder: (_, i) {
-                    final (site, item) = shown[i];
-                    return PosterCard(
-                      item: item,
-                      siteName: _siteKey == null ? site.name : null,
-                      badge: item.remarks,
-                      onTap: () => widget.onTap(site, item),
-                    );
-                  },
-                ),
-        ),
+        Expanded(child: grid),
       ],
     );
   }
@@ -1500,30 +1616,78 @@ class _DetailPageState extends State<DetailPage> {
     super.dispose();
   }
 
+  HistoryEntry? _historyFor() {
+    final key =
+        '${widget.runtime.config.id}|${widget.site.key}|${widget.item.id}';
+    for (final h in widget.manager.history) {
+      if (h.key == key) return h;
+    }
+    return null;
+  }
+
+  /// Resolve one episode to a playable request, wiring resume
+  /// position (same episode only) and the in-player episode picker.
+  Future<PlayRequest?> _resolveEpisode(int lineIndex, int epIndex) async {
+    final line = _lines[lineIndex];
+    final ep = line.episodes[epIndex];
+    final payload = await widget.runtime.client.play(
+      widget.site,
+      line.flag,
+      ep.id,
+    );
+    final parse = payload['parse'];
+    if (parse != null && parse != 0 && parse != '0') {
+      throw StateError('该线路需要外部解析（parse=$parse），暂未支持，请换一条线路');
+    }
+    final hist = _historyFor();
+    final resumeMs =
+        (hist != null && hist.episodeName == ep.name && hist.flag == line.flag)
+        ? hist.positionMs
+        : 0;
+    return playRequestFromPayload(
+      '${widget.item.name} · ${episodeLabel(ep.name).title}',
+      payload,
+      resumeMs: resumeMs,
+      episodes: [for (final e in line.episodes) episodeLabel(e.name).title],
+      episodeIndex: epIndex,
+      onSelectEpisode: (i) async {
+        try {
+          final next = await _resolveEpisode(lineIndex, i);
+          if (next != null) {
+            final entry = HistoryEntry(
+              sourceId: widget.runtime.config.id,
+              siteKey: widget.site.key,
+              vodId: widget.item.id,
+              name: widget.item.name,
+              pic: widget.item.pic,
+              flag: line.flag,
+              episodeName: line.episodes[i].name,
+              positionMs: next.resumeMs,
+              updatedAt: DateTime.now(),
+            );
+            await widget.manager.recordHistory(entry);
+            _playingEntry = entry;
+          }
+          return next;
+        } catch (e) {
+          if (mounted) _showPlayError(e);
+          return null;
+        }
+      },
+    );
+  }
+
+  HistoryEntry? _playingEntry;
+  DateTime _lastProgressSave = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> _play(Episode ep) async {
-    final flag = _lines[_line].flag;
+    final epIndex = _lines[_line].episodes.indexOf(ep);
     try {
-      final payload = await widget.runtime.client.play(
-        widget.site,
-        flag,
-        ep.id,
-      );
-      final parse = payload['parse'];
-      final req = playRequestFromPayload(
-        '${widget.item.name} · ${ep.name}',
-        payload,
-      );
+      final req = await _resolveEpisode(_line, epIndex < 0 ? 0 : epIndex);
       if (!mounted) return;
-      if (req == null || (parse != null && parse != 0 && parse != '0')) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              parse != null && parse != 0
-                  ? '该线路需要外部解析（parse=$parse），暂未支持，请换一条线路'
-                  : '播放接口未返回直链',
-            ),
-          ),
-        );
+      if (req == null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('播放接口未返回直链')));
         return;
       }
       final entry = HistoryEntry(
@@ -1532,10 +1696,12 @@ class _DetailPageState extends State<DetailPage> {
         vodId: widget.item.id,
         name: widget.item.name,
         pic: widget.item.pic,
-        flag: flag,
+        flag: _lines[_line].flag,
         episodeName: ep.name,
+        positionMs: req.resumeMs,
         updatedAt: DateTime.now(),
       );
+      _playingEntry = entry;
       await widget.manager.recordHistory(entry);
       if (!mounted) return;
       await Navigator.of(context).push(
@@ -1543,14 +1709,24 @@ class _DetailPageState extends State<DetailPage> {
           builder: (_) => PlayerPage(
             request: req,
             onProgress: (pos, dur) {
-              entry.positionMs = pos;
-              entry.durationMs = dur;
-              entry.updatedAt = DateTime.now();
+              final e = _playingEntry;
+              if (e == null || dur <= 0) return;
+              e.positionMs = pos;
+              e.durationMs = dur;
+              e.updatedAt = DateTime.now();
+              // Persist at most every 5s so a killed app still
+              // resumes near where the user left off.
+              final now = DateTime.now();
+              if (now.difference(_lastProgressSave).inSeconds >= 5) {
+                _lastProgressSave = now;
+                unawaited(widget.manager.recordHistory(e));
+              }
             },
           ),
         ),
       );
-      await widget.manager.recordHistory(entry);
+      final e = _playingEntry;
+      if (e != null) await widget.manager.recordHistory(e);
     } catch (e) {
       if (mounted) _showPlayError(e);
     }
@@ -2434,7 +2610,14 @@ class _ConfigPageState extends State<ConfigPage> {
         const SizedBox(height: 10),
         for (final provider in kPanProviders)
           Card(
+            margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 2,
+              ),
               leading: Icon(
                 _panConfigured[provider.id] == true
                     ? Icons.cloud_done_outlined
@@ -2443,7 +2626,12 @@ class _ConfigPageState extends State<ConfigPage> {
                     ? Colors.greenAccent
                     : Colors.white38,
               ),
-              title: Text(provider.name),
+              title: Text(
+                provider.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14),
+              ),
               subtitle: Text(
                 _panConfigured[provider.id] == true
                     ? '已配置'
@@ -2457,12 +2645,14 @@ class _ConfigPageState extends State<ConfigPage> {
                 children: [
                   if (provider.qrEndpoint != null)
                     IconButton(
-                      icon: const Icon(Icons.qr_code_2),
+                      icon: const Icon(Icons.qr_code_2, size: 20),
+                      visualDensity: VisualDensity.compact,
                       tooltip: '扫码登录',
                       onPressed: () => _qrPanLogin(provider),
                     ),
                   IconButton(
-                    icon: const Icon(Icons.content_paste),
+                    icon: const Icon(Icons.content_paste, size: 20),
+                    visualDensity: VisualDensity.compact,
                     tooltip: '粘贴 Cookie',
                     onPressed: () => _pastePanCredential(provider),
                   ),
@@ -2487,8 +2677,20 @@ class _ConfigPageState extends State<ConfigPage> {
         else
           for (final s in widget.manager.sources)
             Card(
+              margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
-                title: Text(s.name),
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                title: Text(
+                  s.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14),
+                ),
                 subtitle: Text(
                   '${s.displayUrl}\n${runtime?.config.id == s.id ? '运行中 · ${runtime!.sites.length} 个站点' : '未启动'}',
                   style: const TextStyle(fontSize: 12),
@@ -2502,17 +2704,22 @@ class _ConfigPageState extends State<ConfigPage> {
                       tooltip: '启动',
                       onPressed: () => widget.onStartSource(s),
                     ),
-                    Switch(
-                      value: s.enabled,
-                      onChanged: (v) async {
-                        if (!v) await widget.onStopRunningSource(s.id);
-                        await widget.manager.setSourceEnabled(s.id, v);
-                        widget.onChanged();
-                        if (mounted) setState(() {});
-                      },
+                    Transform.scale(
+                      scale: 0.78,
+                      child: Switch(
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        value: s.enabled,
+                        onChanged: (v) async {
+                          if (!v) await widget.onStopRunningSource(s.id);
+                          await widget.manager.setSourceEnabled(s.id, v);
+                          widget.onChanged();
+                          if (mounted) setState(() {});
+                        },
+                      ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.delete_outline),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_outline, size: 20),
                       tooltip: '删除',
                       onPressed: () async {
                         await widget.onStopRunningSource(s.id);
@@ -2533,20 +2740,58 @@ class _ConfigPageState extends State<ConfigPage> {
           ),
           const SizedBox(height: 8),
           for (final site in runtime.sites)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(site.name),
-              subtitle: Text(site.key, style: const TextStyle(fontSize: 12)),
-              value: runtime.config.siteEnabled(site.key),
-              onChanged: (v) async {
-                await widget.manager.setSiteEnabled(
-                  runtime.config.id,
-                  site.key,
-                  v,
-                );
-                widget.onChanged();
-                if (mounted) setState(() {});
-              },
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1),
+              child: Row(
+                children: [
+                  Icon(
+                    isPanSiteName(site.name)
+                        ? Icons.cloud_outlined
+                        : Icons.bolt_outlined,
+                    size: 16,
+                    color: Colors.white38,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          site.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                        Text(
+                          site.key,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white38,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Transform.scale(
+                    scale: 0.78,
+                    child: Switch(
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      value: runtime.config.siteEnabled(site.key),
+                      onChanged: (v) async {
+                        await widget.manager.setSiteEnabled(
+                          runtime.config.id,
+                          site.key,
+                          v,
+                        );
+                        widget.onChanged();
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
         ],
       ],
