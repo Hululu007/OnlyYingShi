@@ -2853,6 +2853,9 @@ class _PlayerPageState extends State<PlayerPage> {
         headers: stream.danmakuHeaders,
       );
       if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return;
+      // Consume the pushed danmu URL so the next episode does not
+      // reuse this episode's danmaku.
+      PlaybackRegistry.instance.pushDanmu('');
       setState(() {
         _danmakuItems = result.items;
         _danmakuSearchPageUrl = result.searchPageUrl;
@@ -4568,7 +4571,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       settings: widget.sourceManager.storage.danmakuSettings,
                       position: _position,
                       positionStream: _player?.stream.position,
-                      playing: _isPlaying,
+                      playing: _isPlaying && !_isBuffering,
                       playbackRate: _speed,
                     ),
                   ),
