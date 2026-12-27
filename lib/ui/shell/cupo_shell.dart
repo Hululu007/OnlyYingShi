@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1492,8 +1493,7 @@ class _CupoShellState extends State<CupoShell>
         sourceManager: widget.sourceManager,
         onOpenDetail: _openDetail,
         onOpenAggregate: _openAggregateSearch,
-        onGoSettings: () =>
-            _selectTab(4, closeRail: true, focusContent: true),
+        onGoSettings: () => _selectTab(4, closeRail: true, focusContent: true),
       ),
       if (!_visited.contains(1))
         const SizedBox.shrink()
@@ -1953,109 +1953,355 @@ class _CupoShellState extends State<CupoShell>
             left: floatingBarSideMargin,
             right: floatingBarSideMargin,
             bottom: floatingBarBottom,
-            child: Row(
-              children: [
-                Expanded(
-                  child: DecoratedBox(
-                    key: const ValueKey('mobile_floating_bottom_bar'),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(32),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.52),
-                          blurRadius: 28,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(32),
-                      child: _navigationBackdrop(
-                        sigma: 24,
-                        child: Container(
-                          height: floatingBarHeight,
-                          decoration: BoxDecoration(
-                            color: const Color(0x9912151D),
-                            borderRadius: BorderRadius.circular(32),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.18),
-                            ),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Row(
-                            children: [
-                              for (final i in const [0, 1, 3, 4])
-                                _MobileBottomItem(
-                                  icon: i == _selectedIndex
-                                      ? _destinations[i].activeIcon
-                                      : _destinations[i].icon,
-                                  label: _destinations[i].label,
-                                  selected: i == _selectedIndex,
-                                  showBadgeDot: i == 4 && _hasUpdate,
-                                  onTap: () => _selectTab(i),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.52),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: _navigationBackdrop(
-                      sigma: 24,
-                      child: Material(
-                        color: _selectedIndex == 2
-                            ? CupoColors.red.withValues(alpha: 0.30)
-                            : const Color(0x9912151D),
-                        child: Semantics(
-                          label: '搜索',
-                          button: true,
-                          child: InkWell(
-                            key: const ValueKey('mobile_search_circle_btn'),
-                            onTap: () => _selectTab(2),
-                            child: Container(
-                              width: floatingBarHeight,
-                              height: floatingBarHeight,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: _selectedIndex == 2
-                                      ? CupoColors.red.withValues(alpha: 0.75)
-                                      : Colors.white.withValues(alpha: 0.18),
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.search_rounded,
-                                size: 26,
-                                color: _selectedIndex == 2
-                                    ? Colors.white
-                                    : const Color(0xFFC7CCD6),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            child: _MobileFloatingBar(
+              height: floatingBarHeight,
+              destinations: _destinations,
+              selectedIndex: _selectedIndex,
+              hasUpdate: _hasUpdate,
+              backdrop: (child) => _navigationBackdrop(sigma: 24, child: child),
+              onSelect: _selectTab,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Mobile true-floating bottom bar: frosted capsule (首页/直播/追剧/设置)
+/// plus a separate search circle, with HupuHub-style press-and-slide
+/// scrubbing — long-press anywhere on the bar, slide horizontally and the
+/// highlight pill follows the finger across every slot (search circle
+/// included); releasing switches to the slot under the finger, while
+/// sliding far off the bar or a gesture cancel rebounds to the current tab
+/// without switching. Plain taps keep working through the item [InkWell]s:
+/// the long-press recognizer only wins the arena after a 300ms hold, so a
+/// quick tap is never delayed or swallowed. Drag state lives here so a
+/// scrub only rebuilds the bar, never the pages behind it. The wide/TV
+/// rail is a separate layout and is untouched by this widget.
+class _MobileFloatingBar extends StatefulWidget {
+  const _MobileFloatingBar({
+    required this.height,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.hasUpdate,
+    required this.backdrop,
+    required this.onSelect,
+  });
+
+  final double height;
+  final List<_NavDestination> destinations;
+  final int selectedIndex;
+  final bool hasUpdate;
+  final Widget Function(Widget child) backdrop;
+  final ValueChanged<int> onSelect;
+
+  /// Tab indices in left-to-right visual slot order: the capsule holds
+  /// 首页/直播/追剧/设置 and the search circle (tab 2) sits at the right end.
+  static const List<int> slotTabIndices = [0, 1, 3, 4, 2];
+  static const double _gap = 10;
+  static const double _capsulePadding = 6;
+
+  /// How far past the bar's bounds the finger may stray before releasing
+  /// counts as a cancel instead of a switch.
+  static const double _cancelMargin = 28;
+
+  @override
+  State<_MobileFloatingBar> createState() => _MobileFloatingBarState();
+}
+
+class _MobileFloatingBarState extends State<_MobileFloatingBar> {
+  bool _dragging = false;
+  bool _dragOutside = false;
+  double _dragX = 0;
+  int _hoverSlot = 0;
+  double _barWidth = 0;
+
+  double get _capsuleWidth =>
+      _barWidth - _MobileFloatingBar._gap - widget.height;
+
+  double get _slotWidth =>
+      (_capsuleWidth - _MobileFloatingBar._capsulePadding * 2) / 4;
+
+  /// Center x of each visual slot, in bar-local coordinates.
+  List<double> get _slotCenters => [
+    for (var slot = 0; slot < 4; slot++)
+      _MobileFloatingBar._capsulePadding + _slotWidth * (slot + 0.5),
+    _capsuleWidth + _MobileFloatingBar._gap + widget.height / 2,
+  ];
+
+  int get _selectedSlot =>
+      _MobileFloatingBar.slotTabIndices.indexOf(widget.selectedIndex);
+
+  int _slotForX(double x) {
+    final centers = _slotCenters;
+    var best = 0;
+    for (var slot = 1; slot < centers.length; slot++) {
+      if ((x - centers[slot]).abs() < (x - centers[best]).abs()) {
+        best = slot;
+      }
+    }
+    return best;
+  }
+
+  bool _isOutside(Offset local) =>
+      local.dx < -_MobileFloatingBar._cancelMargin ||
+      local.dx > _barWidth + _MobileFloatingBar._cancelMargin ||
+      local.dy < -_MobileFloatingBar._cancelMargin ||
+      local.dy > widget.height + _MobileFloatingBar._cancelMargin;
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _dragging = true;
+      _dragOutside = false;
+      _dragX = details.localPosition.dx;
+      _hoverSlot = _slotForX(details.localPosition.dx);
+    });
+  }
+
+  void _onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (!_dragging) return;
+    final hoverSlot = _slotForX(details.localPosition.dx);
+    if (hoverSlot != _hoverSlot) HapticFeedback.selectionClick();
+    setState(() {
+      _dragX = details.localPosition.dx;
+      _hoverSlot = hoverSlot;
+      _dragOutside = _isOutside(details.localPosition);
+    });
+  }
+
+  void _onLongPressEnd(LongPressEndDetails details) {
+    if (!_dragging) return;
+    final cancelled = _dragOutside || _isOutside(details.localPosition);
+    final targetTab = _MobileFloatingBar.slotTabIndices[_hoverSlot];
+    setState(() {
+      _dragging = false;
+      _dragOutside = false;
+    });
+    // Cancelled scrub: the pill animates back to the still-selected slot.
+    if (cancelled || targetTab == widget.selectedIndex) return;
+    HapticFeedback.selectionClick();
+    widget.onSelect(targetTab);
+  }
+
+  void _onLongPressCancel() {
+    if (!_dragging) return;
+    setState(() {
+      _dragging = false;
+      _dragOutside = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _barWidth = constraints.maxWidth;
+        final centers = _slotCenters;
+        final effectiveSlot = _dragging ? _hoverSlot : _selectedSlot;
+        final effectiveTab = _MobileFloatingBar.slotTabIndices[effectiveSlot];
+        final onSearchSlot = effectiveSlot == centers.length - 1;
+        final indicatorCenter = _dragging
+            ? _dragX.clamp(centers.first, centers.last)
+            : centers[_selectedSlot];
+        final indicatorWidth = onSearchSlot
+            ? widget.height - 4
+            : _slotWidth - 4;
+        final indicatorHeight = onSearchSlot
+            ? widget.height - 4
+            : widget.height - 12;
+
+        return RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: {
+            LongPressGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<
+                  LongPressGestureRecognizer
+                >(
+                  () => LongPressGestureRecognizer(
+                    duration: const Duration(milliseconds: 300),
+                    debugOwner: this,
+                  ),
+                  (recognizer) {
+                    recognizer
+                      ..onLongPressStart = _onLongPressStart
+                      ..onLongPressMoveUpdate = _onLongPressMoveUpdate
+                      ..onLongPressEnd = _onLongPressEnd
+                      ..onLongPressCancel = _onLongPressCancel;
+                  },
+                ),
+          },
+          child: Stack(
+            children: [
+              // Background shapes only; icons/labels live in the foreground
+              // row so the scrub pill can slide between the two layers.
+              Row(
+                children: [
+                  Expanded(
+                    child: DecoratedBox(
+                      key: const ValueKey('mobile_floating_bottom_bar'),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(32),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.52),
+                            blurRadius: 28,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(32),
+                        child: widget.backdrop(
+                          Container(
+                            height: widget.height,
+                            decoration: BoxDecoration(
+                              color: const Color(0x9912151D),
+                              borderRadius: BorderRadius.circular(32),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.18),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: _MobileFloatingBar._gap),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.52),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(
+                      child: widget.backdrop(
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: widget.height,
+                          height: widget.height,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: effectiveTab == 2
+                                ? CupoColors.red.withValues(alpha: 0.18)
+                                : const Color(0x9912151D),
+                            border: Border.all(
+                              color: effectiveTab == 2
+                                  ? CupoColors.red.withValues(alpha: 0.75)
+                                  : Colors.white.withValues(alpha: 0.18),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              // Highlight pill: rests on the selected slot, follows the
+              // finger while scrubbing (short trailing animation for a
+              // liquid feel), then snaps to the target slot on release or
+              // rebounds to the current slot on cancel.
+              AnimatedPositioned(
+                duration: Duration(milliseconds: _dragging ? 70 : 240),
+                curve: Curves.easeOutCubic,
+                left: indicatorCenter - indicatorWidth / 2,
+                top: (widget.height - indicatorHeight) / 2,
+                width: indicatorWidth,
+                height: indicatorHeight,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 120),
+                    opacity: _dragging && _dragOutside ? 0.35 : 1,
+                    child: AnimatedContainer(
+                      key: const ValueKey('mobile_bottom_bar_indicator'),
+                      duration: const Duration(milliseconds: 160),
+                      decoration: BoxDecoration(
+                        color: CupoColors.red.withValues(
+                          alpha: _dragging ? 0.30 : 0.20,
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          indicatorHeight / 2,
+                        ),
+                        border: Border.all(
+                          color: CupoColors.red.withValues(
+                            alpha: _dragging ? 0.75 : 0.38,
+                          ),
+                          width: _dragging ? 1.5 : 1,
+                        ),
+                        boxShadow: _dragging
+                            ? [
+                                BoxShadow(
+                                  color: CupoColors.red.withValues(alpha: 0.35),
+                                  blurRadius: 14,
+                                ),
+                              ]
+                            : const [],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Material(
+                type: MaterialType.transparency,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _MobileFloatingBar._capsulePadding,
+                        ),
+                        child: Row(
+                          children: [
+                            for (final i in const [0, 1, 3, 4])
+                              _MobileBottomItem(
+                                key: ValueKey('mobile_bottom_item_$i'),
+                                icon: i == effectiveTab
+                                    ? widget.destinations[i].activeIcon
+                                    : widget.destinations[i].icon,
+                                label: widget.destinations[i].label,
+                                height: widget.height,
+                                selected: i == effectiveTab,
+                                showBadgeDot: i == 4 && widget.hasUpdate,
+                                onTap: () => widget.onSelect(i),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: _MobileFloatingBar._gap),
+                    Semantics(
+                      label: '搜索',
+                      button: true,
+                      child: InkWell(
+                        key: const ValueKey('mobile_search_circle_btn'),
+                        onTap: () => widget.onSelect(2),
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: widget.height,
+                          height: widget.height,
+                          child: Icon(
+                            Icons.search_rounded,
+                            size: 26,
+                            color: effectiveTab == 2
+                                ? Colors.white
+                                : const Color(0xFFC7CCD6),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -2216,8 +2462,10 @@ class _RailNavTileState extends State<_RailNavTile> {
 
 class _MobileBottomItem extends StatelessWidget {
   const _MobileBottomItem({
+    super.key,
     required this.icon,
     required this.label,
+    required this.height,
     required this.selected,
     required this.onTap,
     this.showBadgeDot = false,
@@ -2225,30 +2473,21 @@ class _MobileBottomItem extends StatelessWidget {
 
   final IconData icon;
   final String label;
+  final double height;
   final bool selected;
   final VoidCallback onTap;
   final bool showBadgeDot;
 
   @override
   Widget build(BuildContext context) {
+    // No background of its own: the selected/scrub highlight pill is drawn
+    // by _MobileFloatingBar underneath this foreground row.
     return Expanded(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(24),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected
-                ? CupoColors.red.withValues(alpha: 0.20)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: selected
-                  ? CupoColors.red.withValues(alpha: 0.38)
-                  : Colors.transparent,
-            ),
-          ),
+        child: SizedBox(
+          height: height,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
