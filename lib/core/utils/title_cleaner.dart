@@ -122,6 +122,11 @@ abstract final class TitleCleaner {
       }
     }
     best = best.replaceAll(_multiSpace, ' ').replaceAll(_edgeDecor, '').trim();
+    // Strip leading emoji/symbol prefixes (☁️⭐📌) — the rail already
+    // renders its own type icon, the prefix only ate a line.
+    best = best
+        .replaceFirst(RegExp(r'^[^\u4e00-\u9fffA-Za-z0-9]+'), '')
+        .trim();
     if (best.isEmpty) {
       best = raw.replaceAll(_angleTag, '').trim();
     }
@@ -144,6 +149,37 @@ abstract final class TitleCleaner {
     s = s.replaceAll(_multiSpace, ' ').replaceAll(_remarkEdgeSep, '').trim();
     if (!isValidRemark(s)) return '';
     return s;
+  }
+
+  /// Short badge text for poster corners: refine long remarks to a
+  /// complete short label instead of letting the badge ellipsize them
+  /// (`更新至12集` -> `更新12集`, `4K HDR 杜比视界` -> `4K HDR`,
+  /// `IMDb 8.5` -> `` handled by score badge, `2026年` -> `2026`).
+  /// Returns '' when nothing badge-worthy remains.
+  static String shortBadgeRemark(String raw) {
+    var s = cleanRemarks(raw);
+    if (s.isEmpty) return '';
+    final ep = RegExp(r'(?:更新至|更新到|更至|第)\s*(\d+)\s*集').firstMatch(s);
+    if (ep != null) return '更新${ep.group(1)}集';
+    final all = RegExp(r'全\s*(\d+)\s*集').firstMatch(s);
+    if (all != null) return '全${all.group(1)}集';
+    if (s.contains('完结') || s.contains('已完结')) return '已完结';
+    final quality = <String>[
+      for (final q in ['4K', 'HDR', '杜比视界', '蓝光', '1080P', '720P', 'HD'])
+        if (s.toUpperCase().contains(q)) q,
+    ];
+    if (quality.isNotEmpty) return quality.take(2).join(' ');
+    final year = RegExp(r'(19|20)\d{2}').firstMatch(s);
+    // Drop rating-source noise (IMDb/豆瓣 + number) — score badge owns it.
+    s = s.replaceAll(RegExp(r'(IMDb|豆瓣|评分)\s*[:：]?\s*[0-9.]*', caseSensitive: false), ' ');
+    s = s.replaceAll(_multiSpace, ' ').replaceAll(_remarkEdgeSep, '').trim();
+    if (s.isEmpty) return year?.group(0) ?? '';
+    if (year != null && s.startsWith(year.group(0)!)) return year.group(0)!;
+    if (s.length <= 7) return s;
+    if (year != null) return year.group(0)!;
+    // First token only, capped — a complete short word, never `…`.
+    final token = s.split(RegExp(r'[\s/|,，、·]+')).first.trim();
+    return token.length <= 7 ? token : token.substring(0, 7);
   }
 
   static bool isValidRemark(String raw) {

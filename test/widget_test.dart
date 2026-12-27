@@ -179,7 +179,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Only影视 v1.1.5 · 猫源播放器'), findsOneWidget);
+    expect(find.text('Only影视 v1.1.6 · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -265,6 +265,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('TV / 快捷操作'), findsNothing);
+    // Phone second-level menu: tap group entry into its page.
+    await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('默认倍速'), findsOneWidget);
     expect(find.text('默认画面比例'), findsOneWidget);
   });
@@ -796,8 +800,8 @@ void main() {
       expect(barRect.left, 16);
       expect(barRect.bottom, 844 - 14);
       expect(barRect.height, 64);
-      expect(circleRect.height, barRect.height);
-      expect(circleRect.bottom, barRect.bottom);
+      expect(circleRect.height, 52);
+      expect(circleRect.center.dy, barRect.center.dy);
       expect(circleRect.right, 390 - 16);
 
       // Scroll results grid down: site rail stays put beside the grid.
@@ -865,7 +869,7 @@ void main() {
       // Real score from remarks, never a truncated 评分… remark.
       expect(find.text('8.5'), findsWidgets);
       expect(find.textContaining('评分'), findsNothing);
-      expect(find.text('更新至12集'), findsWidgets);
+      expect(find.text('更新12集'), findsWidgets);
 
       // Expand all reveals the low-relevance rows.
       await tester.tap(find.byKey(const ValueKey('search_relevance_toggle')));
@@ -931,6 +935,9 @@ void main() {
       // TV-only group hidden on phone; groups converged.
       expect(find.text('TV / 快捷操作'), findsNothing);
       expect(find.text('订阅管理'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings_group_entry_1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('已导入站源'), findsOneWidget);
       expect(find.text('2 个'), findsOneWidget);
       // 85-site style list is NOT铺 on settings page.

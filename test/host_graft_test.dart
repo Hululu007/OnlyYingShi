@@ -793,16 +793,22 @@ module.exports = {start};
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
       server.listen((req) async {
-        req.response.headers.contentType = ContentType.json;
-        req.response.write(
-          jsonEncode({
-            'video': {
-              'sites': [
-                {'key': 'a', 'name': 'A', 'type': 3, 'api': '/spider/a/3'},
-              ],
-            },
-          }),
-        );
+        if (req.uri.path == '/') {
+          // Bundle with websiteBundle: config-center SPA at root.
+          req.response.headers.contentType = ContentType.html;
+          req.response.write('<html><body>config</body></html>');
+        } else {
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(
+            jsonEncode({
+              'video': {
+                'sites': [
+                  {'key': 'a', 'name': 'A', 'type': 3, 'api': '/spider/a/3'},
+                ],
+              },
+            }),
+          );
+        }
         await req.response.close();
       });
 

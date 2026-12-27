@@ -98,6 +98,18 @@ void main() {
       expect(TitleCleaner.cleanRemarks('更新至12集'), '更新至12集');
     });
 
+    test('shortBadgeRemark refines long remarks, never truncates', () {
+      expect(TitleCleaner.shortBadgeRemark('更新至12集'), '更新12集');
+      expect(TitleCleaner.shortBadgeRemark('4K HDR 杜比视界'), '4K HDR');
+      expect(TitleCleaner.shortBadgeRemark('2026年更新'), '2026');
+      expect(TitleCleaner.shortBadgeRemark('IMDb 8.5'), isEmpty);
+      expect(TitleCleaner.shortBadgeRemark('全24集完结'), '全24集');
+      expect(
+        TitleCleaner.shortBadgeRemark('超长备注文本超过七个字').length,
+        lessThanOrEqualTo(7),
+      );
+    });
+
     test('title relevance: exact/high first, fuzzy noise scores low', () {
       expect(TitleCleaner.titleRelevanceScore('天赋', '天赋'), 100);
       expect(TitleCleaner.isExactTitleMatch('庆余年', '庆余年第二季'), isTrue);

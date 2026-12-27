@@ -1292,11 +1292,20 @@ class _CupoShellState extends State<CupoShell>
       final port = Uri.parse(url).port;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => BundleWebPage(
-            url: url,
-            title: '源配置中心',
-            onClosed: () => unawaited(graft.syncPanCredentialsFromBundle(port)),
-          ),
+          builder: (_) =>
+              url.startsWith('${BundleHostGraft.configCenterFallbackScheme}://')
+              ? BundleConfigCenterPage(
+                  graft: graft,
+                  port: port,
+                  onClosed: () =>
+                      unawaited(graft.syncPanCredentialsFromBundle(port)),
+                )
+              : BundleWebPage(
+                  url: url,
+                  title: '源配置中心',
+                  onClosed: () =>
+                      unawaited(graft.syncPanCredentialsFromBundle(port)),
+                ),
         ),
       );
       if (mounted) _focusContentFirst();
@@ -2082,6 +2091,9 @@ class _MobileFloatingBar extends StatefulWidget {
   static const List<int> slotTabIndices = [0, 1, 3, 4, 2];
   static const double _gap = 10;
   static const double _capsulePadding = 6;
+  /// Search circle diameter: smaller than the 64-high capsule so it
+  /// stops covering poster content (real-device feedback v1.1.5).
+  static const double _searchDiameter = 52;
 
   /// How far past the bar's bounds the finger may stray before releasing
   /// counts as a cancel instead of a switch.
@@ -2102,7 +2114,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
   double _barWidth = 0;
 
   double get _capsuleWidth =>
-      _barWidth - _MobileFloatingBar._gap - widget.height;
+      _barWidth - _MobileFloatingBar._gap - _MobileFloatingBar._searchDiameter;
 
   double get _slotWidth =>
       (_capsuleWidth - _MobileFloatingBar._capsulePadding * 2) / 4;
@@ -2111,7 +2123,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
   List<double> get _slotCenters => [
     for (var slot = 0; slot < 4; slot++)
       _MobileFloatingBar._capsulePadding + _slotWidth * (slot + 0.5),
-    _capsuleWidth + _MobileFloatingBar._gap + widget.height / 2,
+    _capsuleWidth + _MobileFloatingBar._gap + _MobileFloatingBar._searchDiameter / 2,
   ];
 
   int get _selectedSlot =>
@@ -2210,10 +2222,10 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
             ? _dragX.clamp(centers.first, centers.last)
             : centers[_selectedSlot];
         final indicatorWidth = onSearchSlot
-            ? widget.height - 4
+            ? _MobileFloatingBar._searchDiameter - 4
             : _slotWidth - 4;
         final indicatorHeight = onSearchSlot
-            ? widget.height - 4
+            ? _MobileFloatingBar._searchDiameter - 4
             : widget.height - 12;
 
         return Listener(
@@ -2227,6 +2239,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
               // Background shapes only; icons/labels live in the foreground
               // row so the scrub pill can slide between the two layers.
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: DecoratedBox(
@@ -2274,8 +2287,8 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
                       child: widget.backdrop(
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 180),
-                          width: widget.height,
-                          height: widget.height,
+                          width: _MobileFloatingBar._searchDiameter,
+                          height: _MobileFloatingBar._searchDiameter,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: effectiveTab == 2
@@ -2340,6 +2353,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
               Material(
                 type: MaterialType.transparency,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Padding(
@@ -2373,11 +2387,11 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
                         onTap: () => _tapSelect(2),
                         customBorder: const CircleBorder(),
                         child: SizedBox(
-                          width: widget.height,
-                          height: widget.height,
+                          width: _MobileFloatingBar._searchDiameter,
+                          height: _MobileFloatingBar._searchDiameter,
                           child: Icon(
                             Icons.search_rounded,
-                            size: 26,
+                            size: 22,
                             color: effectiveTab == 2
                                 ? Colors.white
                                 : const Color(0xFFC7CCD6),

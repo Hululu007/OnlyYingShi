@@ -171,7 +171,7 @@ class _PosterCardState extends State<PosterCard> {
     // `豆瓣评分：8.5 更新至12集` shows only `更新至12集` at the bottom while
     // the real 8.5 surfaces in the top score badge (never a truncated
     // `评分…`). No rating anywhere -> no badge, no remark.
-    final cleanRemark = TitleCleaner.cleanRemarks(widget.remarks);
+    final cleanRemark = TitleCleaner.shortBadgeRemark(widget.remarks);
     final parsedScore =
         TitleCleaner.extractScore(widget.score) ??
         TitleCleaner.extractScore(widget.remarks);
@@ -343,7 +343,7 @@ class _PosterCardState extends State<PosterCard> {
                                   children: [
                                     if (cleanRemark.isNotEmpty)
                                       Flexible(
-                                        flex: 2,
+                                        flex: 3,
                                         child: widget.orangeRemarksBadge
                                             ? Container(
                                                 padding:
@@ -358,15 +358,17 @@ class _PosterCardState extends State<PosterCard> {
                                                   borderRadius:
                                                       BorderRadius.circular(5),
                                                 ),
-                                                child: Text(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text(
                                                   cleanRemark,
                                                   maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
+                                                  softWrap: false,
                                                   style: const TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.w700,
+                                                  ),
                                                   ),
                                                 ),
                                               )
@@ -394,7 +396,7 @@ class _PosterCardState extends State<PosterCard> {
                                       const SizedBox(width: 4),
                                     if (sourceBadge != null)
                                       Flexible(
-                                        flex: 3,
+                                        flex: 2,
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 4.5,

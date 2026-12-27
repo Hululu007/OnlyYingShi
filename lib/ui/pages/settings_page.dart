@@ -72,6 +72,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _persistedSubscriptionUrl = '';
   int _selectedSettingsGroup = 0;
+  /// Phone second-level menu: null = group list, else open group.
+  int? _phoneGroupIndex;
   bool _isImporting = false;
   bool _isRefreshingRepo = false;
   CloudAccountInfo? _quarkAccount;
@@ -648,11 +650,20 @@ class _SettingsPageState extends State<SettingsPage> {
       final port = Uri.parse(url).port;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => BundleWebPage(
-            url: url,
-            title: '源配置中心',
-            onClosed: () => unawaited(graft.syncPanCredentialsFromBundle(port)),
-          ),
+          builder: (_) =>
+              url.startsWith('${BundleHostGraft.configCenterFallbackScheme}://')
+              ? BundleConfigCenterPage(
+                  graft: graft,
+                  port: port,
+                  onClosed: () =>
+                      unawaited(graft.syncPanCredentialsFromBundle(port)),
+                )
+              : BundleWebPage(
+                  url: url,
+                  title: '源配置中心',
+                  onClosed: () =>
+                      unawaited(graft.syncPanCredentialsFromBundle(port)),
+                ),
         ),
       );
     } catch (e) {
@@ -1164,7 +1175,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? '尚未导入订阅，0 内置源'
                   : '已激活 ${sites.length} 个站源，当前 ${widget.sourceManager.activeSite?.name ?? '豆瓣发现'}',
               value: sites.isEmpty ? '未激活' : '已激活',
-              onTap: null,
+              onTap: _openMultiRepoSwitcher,
             ),
             SettingsRow(
               icon: Icons.update_rounded,
@@ -1173,7 +1184,7 @@ class _SettingsPageState extends State<SettingsPage> {
               value: storage.stringSetting('subscription.updated_at').isEmpty
                   ? '未记录'
                   : storage.stringSetting('subscription.updated_at'),
-              onTap: null,
+              onTap: _refreshMultiRepoSubscription,
             ),
             _choiceSettingRow(
               icon: Icons.schedule_rounded,
@@ -1388,7 +1399,7 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '直播源',
               subtitle: '猫源自带直播自动识别，也可在直播页导入 m3u/txt',
               value: '${storage.getLiveSources().length} 个自导入',
-              onTap: null,
+              onTap: () => _showLiveSourcesDialog(storage),
             ),
             _boolSettingRow(
               icon: Icons.event_note_rounded,
@@ -1710,15 +1721,105 @@ class _SettingsPageState extends State<SettingsPage> {
                       Expanded(child: settingsGroups[selectedGroup].child),
                     ],
                   )
-                else
-                  for (var i = 0; i < settingsGroups.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 18),
-                    settingsGroups[i].child,
-                  ],
+                else if (_phoneGroupIndex == null)
+                  // Phone first level: group list only — tap into the
+                  // second-level page instead of one endless scroll.
+                  for (var i = 0; i < settingsGroups.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: CupoFocusableBox(
+                        key: ValueKey('settings_group_entry_$i'),
+                        onTap: () => setState(() => _phoneGroupIndex = i),
+                        builder: (_, focused, hovered) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 16,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CupoColors.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: focused
+                                  ? Colors.white
+                                  : CupoColors.hairline,
+                              width: focused ? 1.6 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                settingsGroups[i].icon,
+                                size: 22,
+                                color: CupoColors.red,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  settingsGroups[i].title,
+                                  style: const TextStyle(
+                                    color: CupoColors.textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                color: CupoColors.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                else ...[
+                  Row(
+                    children: [
+                      IconButton(
+                        key: const ValueKey('settings_group_back'),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        color: CupoColors.textPrimary,
+                        onPressed: () =>
+                            setState(() => _phoneGroupIndex = null),
+                      ),
+                      Text(
+                        settingsGroups[_phoneGroupIndex!].title,
+                        style: const TextStyle(
+                          color: CupoColors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  settingsGroups[_phoneGroupIndex!].child,
+                ],
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _showLiveSourcesDialog(dynamic storage) async {
+    final sources = storage.getLiveSources() as List;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('直播源'),
+        content: Text(
+          sources.isEmpty
+              ? '暂无自导入直播源。猫源自带直播会自动识别；也可在直播页导入 m3u/txt。'
+              : '已导入 ${sources.length} 个直播源，可在直播页切换与删除。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
       ),
     );
   }

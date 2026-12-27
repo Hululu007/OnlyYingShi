@@ -326,11 +326,111 @@ class BundleHostGraft {
     }
   }
 
+  /// Sentinel scheme returned when the bundle serves no config-center
+  /// web page: callers open the native QR config page instead.
+  static const String configCenterFallbackScheme = 'only-config';
+
   /// Current config-center URL for [bundleUrl], booting the bundle
   /// if needed. The port is always taken fresh from the host.
+  ///
+  /// Root cause of the v1.1.5 real-device 404 (`Route GET:/ not
+  /// found`, Fastify's default): the config-center SPA at `/` only
+  /// exists when the bundle build prepends `websiteBundle` and
+  /// registers the website plugin's root route (CatPawOpen
+  /// `src/website/index.js`). Newer/trimmed bundles register only
+  /// the `/website/*` QR APIs, so guessing `/` shows a raw 404.
+  /// Probe the documented page routes and fall back to the native
+  /// QR page (which talks to `/website/<provider>/qrcode`) when
+  /// none of them serves HTML.
   Future<String> ensureConfigCenterUrl(String bundleUrl) async {
     final port = await host.ensureBundlePort(bundleUrl);
-    return 'http://127.0.0.1:$port/';
+    for (final path in const ['/', '/website/', '/website/index.html']) {
+      try {
+        final res = await _loopback(
+          port,
+          'GET',
+          path,
+          timeout: const Duration(seconds: 3),
+        );
+        final body = res.body.toLowerCase();
+        if (res.statusCode == 200 &&
+            (body.contains('<html') || body.contains('<!doctype'))) {
+          return 'http://127.0.0.1:$port$path';
+        }
+      } catch (_) {
+        // Try the next documented route.
+      }
+    }
+    return '$configCenterFallbackScheme://127.0.0.1:$port/';
+  }
+
+  /// QR-login image (URL or data-URI) from the bundle's documented
+  /// `/website/<provider>/qrcode` endpoint, or null when the bundle
+  /// does not offer QR login for [provider].
+  Future<String?> fetchPanQrImage(int port, PanProvider provider) async {
+    final endpoint = provider.qrEndpoint;
+    if (endpoint == null) return null;
+    try {
+      final res = await _loopback(
+        port,
+        'GET',
+        endpoint,
+        timeout: const Duration(seconds: 8),
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      Object? decoded;
+      try {
+        decoded = jsonDecode(res.body);
+      } catch (_) {
+        decoded = res.body;
+      }
+      return extractQrImage(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves a pan credential into the running bundle and secure
+  /// storage (native config page paste/QR-confirm path).
+  Future<bool> savePanCredential(
+    int port,
+    PanProvider provider,
+    String value,
+  ) async {
+    final v = value.trim();
+    if (v.isEmpty) return false;
+    final ok = await _setPanCredential(port, provider, v);
+    if (ok) await credentials.save(provider.storageKey, v);
+    return ok;
+  }
+
+  /// After QR scan, pull the credential the bundle stored back into
+  /// secure storage. True when a credential is present.
+  Future<bool> syncPanCredentialFromBundle(
+    int port,
+    PanProvider provider,
+  ) async {
+    try {
+      final res = await _loopback(
+        port,
+        'GET',
+        provider.endpoint,
+        timeout: const Duration(seconds: 3),
+      );
+      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      Object? decoded;
+      try {
+        decoded = jsonDecode(res.body);
+      } catch (_) {
+        decoded = res.body;
+      }
+      final value = extractPanCredential(decoded, provider.field);
+      if (value == null) return false;
+      await credentials.save(provider.storageKey, value);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------------------

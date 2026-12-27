@@ -795,7 +795,7 @@ class SearchPageState extends State<SearchPage> {
         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
       ),
       child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
         children: [
           _buildSiteRailTile(
             key: const ValueKey('search_site_all'),
@@ -848,7 +848,7 @@ class SearchPageState extends State<SearchPage> {
     FocusNode? focusNode,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 2),
       child: CupoFocusableBox(
         key: key,
         focusNode: focusNode,
@@ -856,8 +856,8 @@ class SearchPageState extends State<SearchPage> {
         builder: (_, focused, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           padding: EdgeInsets.symmetric(
-            horizontal: narrow ? 6 : 10,
-            vertical: 8,
+            horizontal: narrow ? 4 : 10,
+            vertical: narrow ? 5 : 8,
           ),
           decoration: BoxDecoration(
             color: selected
@@ -881,15 +881,15 @@ class SearchPageState extends State<SearchPage> {
                   children: [
                     Icon(
                       icon,
-                      size: 18,
+                      size: 15,
                       color: selected
                           ? CupoColors.red
                           : CupoColors.textSecondary,
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 1),
                     Text(
                       name,
-                      maxLines: 2,
+                      maxLines: 1,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -901,7 +901,7 @@ class SearchPageState extends State<SearchPage> {
                         height: 1.15,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 0),
                     Text(
                       subCountText == null
                           ? countText
@@ -912,7 +912,7 @@ class SearchPageState extends State<SearchPage> {
                         color: searched && countText != '0'
                             ? _orangeCount
                             : CupoColors.textMuted,
-                        fontSize: 10.5,
+                        fontSize: 10,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
