@@ -428,11 +428,9 @@ class _CupoShellState extends State<CupoShell>
   bool _onContentScroll(ScrollNotification notification) {
     if (!_navAutoHideEnabled) return false;
     if (notification.metrics.axis != Axis.vertical) return false;
-    if (notification.metrics.pixels <= 0) {
-      _navHideTimer?.cancel();
-      if (_bottomBarHidden) setState(() => _bottomBarHidden = false);
-      return false;
-    }
+    // Direction first: UserScrollNotification(reverse) fires while
+    // pixels is still 0 at the top; returning early there meant the
+    // bar never hid when scrolling up from the very top.
     if (notification is UserScrollNotification) {
       if (notification.direction == ScrollDirection.reverse) {
         // Finger sliding up / content scrolling down: hide the bar.
@@ -441,6 +439,12 @@ class _CupoShellState extends State<CupoShell>
         _navHideTimer?.cancel();
         if (_bottomBarHidden) setState(() => _bottomBarHidden = false);
       }
+    }
+    if (notification.metrics.pixels <= 0 &&
+        notification is! UserScrollNotification) {
+      _navHideTimer?.cancel();
+      if (_bottomBarHidden) setState(() => _bottomBarHidden = false);
+      return false;
     }
     if (notification is ScrollUpdateNotification ||
         notification is ScrollEndNotification) {

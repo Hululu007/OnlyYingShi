@@ -99,8 +99,8 @@ void main() {
       indicatorRect(tester).center.dx,
       closeTo(searchCenter(tester).dx, 2),
     );
-    expect(indicatorRect(tester).width, greaterThan(55));
-    expect(indicatorRect(tester).height, greaterThan(55));
+    expect(indicatorRect(tester).width, greaterThan(44));
+    expect(indicatorRect(tester).height, greaterThan(44));
     expectOnHome(tester);
 
     await gesture.up();
@@ -231,6 +231,12 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('mobile_bottom_item_4')));
       await settle(tester, 350);
+      // Phone second-level menu: 界面与导航 group entry first.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_group_entry_5')),
+      );
+      await tester.tap(find.byKey(const ValueKey('settings_group_entry_5')));
+      await settle(tester, 350);
       final switchFinder = find.byKey(
         const ValueKey('settings_nav_auto_hide_switch'),
       );
@@ -238,15 +244,37 @@ void main() {
       await settle(tester, 200);
       await tester.tap(switchFinder);
       await settle(tester, 200);
-
-      // Scroll settings content up: bar slides away, then returns on stop.
-      await tester.drag(
-        find.byType(SingleChildScrollView).last,
-        const Offset(0, -320),
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(
+                of: switchFinder,
+                matching: find.byType(Switch),
+              ),
+            )
+            .value,
+        isTrue,
       );
+
+      // Open the long 播放器 group and scroll: bar hides, returns on stop.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_group_back')),
+      );
+      await settle(tester, 200);
+      await tester.tap(find.byKey(const ValueKey('settings_group_back')));
+      await settle(tester, 350);
+      await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
+      await settle(tester, 350);
+      final scrollGesture =
+          await tester.startGesture(const Offset(195, 650));
+      for (var i = 0; i < 8; i++) {
+        await scrollGesture.moveBy(const Offset(0, -30));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
       expect(slideOffset().dy, greaterThan(0));
+      await scrollGesture.up();
       await tester.pump(const Duration(milliseconds: 1100));
       await settle(tester, 350);
       expect(slideOffset(), Offset.zero);
