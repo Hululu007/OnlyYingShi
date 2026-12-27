@@ -31,12 +31,18 @@ void main() {
     test('decision: cache / download / invalid', () {
       final bytes = utf8.encode('bundle-v1');
       final sum = md5Hex(bytes);
-      expect(decideImport(remoteChecksum: sum, localBundleBytes: bytes),
-          ImportDecision.useCache);
-      expect(decideImport(remoteChecksum: sum, localBundleBytes: null),
-          ImportDecision.download);
-      expect(decideImport(remoteChecksum: 'nope', localBundleBytes: bytes),
-          ImportDecision.invalidChecksum);
+      expect(
+        decideImport(remoteChecksum: sum, localBundleBytes: bytes),
+        ImportDecision.useCache,
+      );
+      expect(
+        decideImport(remoteChecksum: sum, localBundleBytes: null),
+        ImportDecision.download,
+      );
+      expect(
+        decideImport(remoteChecksum: 'nope', localBundleBytes: bytes),
+        ImportDecision.invalidChecksum,
+      );
       expect(verifyBundle(bytes, sum), isTrue);
     });
   });
@@ -44,7 +50,9 @@ void main() {
   group('models', () {
     test('parsePlayLines', () {
       final lines = parsePlayLines(
-          r'line1$$$line2', r'EP1$id1#EP2$id2$$$EP1$other1');
+        r'line1$$$line2',
+        r'EP1$id1#EP2$id2$$$EP1$other1',
+      );
       expect(lines.length, 2);
       expect(lines.first.episodes.length, 2);
       expect(lines.first.episodes.last.id, 'id2');
@@ -53,20 +61,26 @@ void main() {
     test('parsePlayLines tolerant shapes', () {
       expect(parsePlayLines(null, r'EP1$http://a/1.m3u8').single.flag, '播放');
       expect(parsePlayLines(['l1', 'l2'], [r'E1$u1', r'E2$u2']).length, 2);
-      expect(parsePlayLines(r'l1$$l2', 'E1\$u1\nE2\$u2').single.episodes.length, 2);
+      expect(
+        parsePlayLines(r'l1$$l2', 'E1\$u1\nE2\$u2').single.episodes.length,
+        2,
+      );
       expect(parsePlayLines('', '').isEmpty, isTrue);
     });
     test('generic names, source display name, search score', () {
       expect(isGenericVodName('专辑'), isTrue);
       expect(displaySourceName('9280.example.vip'), '我的猫源');
       expect(displaySourceName('我的源'), '我的源');
-      expect(searchScore('凡人', '凡人修仙传', 'p'),
-          greaterThan(searchScore('凡人', '专辑', null)));
+      expect(
+        searchScore('凡人', '凡人修仙传', 'p'),
+        greaterThan(searchScore('凡人', '专辑', null)),
+      );
     });
 
     test('episodeLabel refines pan file names', () {
       final l = episodeLabel(
-          '[5.8GB]Tantara.S01E01.2160p.H.265.SDR.mkv【梦响年代 Tantara (2026)/4K SDR 硬字幕】');
+        '[5.8GB]Tantara.S01E01.2160p.H.265.SDR.mkv【梦响年代 Tantara (2026)/4K SDR 硬字幕】',
+      );
       expect(l.title, '第01集');
       expect(l.meta, contains('5.8GB'));
       expect(l.meta, contains('4K'));
@@ -88,20 +102,31 @@ void main() {
       expect(bundleErrorMessage('500: {"message":"$msg"}'), msg);
       expect(isPanLoginError('Connection refused'), isFalse);
       expect(extractPanCredential({'cookie': 'x=1'}, 'cookie'), 'x=1');
-      expect(extractPanCredential({'data': {'token': 't'}}, 'token'), 't');
+      expect(
+        extractPanCredential({
+          'data': {'token': 't'},
+        }, 'token'),
+        't',
+      );
       expect(extractPanCredential({'cookie': ''}, 'cookie'), isNull);
-      expect(extractQrImage({'qrcode': 'https://e.invalid/q.png'}),
-          'https://e.invalid/q.png');
+      expect(
+        extractQrImage({'qrcode': 'https://e.invalid/q.png'}),
+        'https://e.invalid/q.png',
+      );
     });
     test('non-video sites are skipped, exact title ranks first', () {
       expect(
-          isNonVideoSite(
-              CatSite(key: 'douban', name: '豆瓣|首页', api: '/spider/douban')),
-          isTrue);
+        isNonVideoSite(
+          CatSite(key: 'douban', name: '豆瓣|首页', api: '/spider/douban'),
+        ),
+        isTrue,
+      );
       expect(
-          isNonVideoSite(
-              CatSite(key: 'kuaiying', name: '快映|4K', api: '/spider/k')),
-          isFalse);
+        isNonVideoSite(
+          CatSite(key: 'kuaiying', name: '快映|4K', api: '/spider/k'),
+        ),
+        isFalse,
+      );
       final site = CatSite(key: 'a', name: 'A', api: '/spider/a');
       final sorted = sortHits('梦响年代', [
         SiteSearchHit(site, VodItem(id: '1', name: '梦响年代外传')),
@@ -120,8 +145,7 @@ void main() {
   });
 
   group('desktop node host + mock bundle (integration)', () {
-    test('start, config, home, search, detail, play, crash-restart',
-        () async {
+    test('start, config, home, search, detail, play, crash-restart', () async {
       final node = await Process.run('which', ['node']);
       if (node.exitCode != 0) {
         markTestSkipped('node not on PATH');
@@ -134,13 +158,17 @@ void main() {
       );
       final dataDir = await Directory.systemTemp.createTemp('only_test_');
       final port = await host.start(
-          bundlePath: '$root/tool/mock_bundle.js', dataDir: dataDir.path);
+        bundlePath: '$root/tool/mock_bundle.js',
+        dataDir: dataDir.path,
+      );
       final client = CatClient(port);
       final sites = await client.sites();
       expect(sites.length, 2);
       expect(((await client.home(sites.first))['class'] as List).length, 2);
-      expect((await client.search(sites.first, 'Test')).single.name,
-          'Fake Test');
+      expect(
+        (await client.search(sites.first, 'Test')).single.name,
+        'Fake Test',
+      );
       final detail = await client.detail(sites.first, 'v1');
       expect((detail['list'] as List).single['vod_play_from'], 'line1');
       final play = await client.play(sites.first, 'line1', 'v1');
@@ -152,9 +180,7 @@ void main() {
       expect(await client.panCredential(quark), 'mock-cookie');
       expect(await client.panQrImage(quark), contains('qr.png'));
       // Aggregate engine: all sites, progress to completion.
-      final progress = await AggregateSearch(client)
-          .run(sites, 'Test')
-          .last;
+      final progress = await AggregateSearch(client).run(sites, 'Test').last;
       expect(progress.finished, isTrue);
       expect(progress.done + progress.skipped, progress.total);
       expect(progress.hits, isNotEmpty);

@@ -30,25 +30,26 @@ class SourceConfig {
   bool siteEnabled(String key) => siteToggles[key] ?? true;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'displayUrl': displayUrl,
-        'addedAt': addedAt.toIso8601String(),
-        'checksum': checksum,
-        'enabled': enabled,
-        'siteToggles': siteToggles,
-      };
+    'id': id,
+    'name': name,
+    'displayUrl': displayUrl,
+    'addedAt': addedAt.toIso8601String(),
+    'checksum': checksum,
+    'enabled': enabled,
+    'siteToggles': siteToggles,
+  };
 
   factory SourceConfig.fromJson(Map<String, dynamic> j) => SourceConfig(
-        id: '${j['id']}',
-        name: '${j['name'] ?? '未命名源'}',
-        displayUrl: '${j['displayUrl'] ?? ''}',
-        addedAt: DateTime.tryParse('${j['addedAt']}') ?? DateTime.now(),
-        checksum: j['checksum'] as String?,
-        enabled: j['enabled'] != false,
-        siteToggles: ((j['siteToggles'] as Map?) ?? const {})
-            .map((k, v) => MapEntry('$k', v == true)),
-      );
+    id: '${j['id']}',
+    name: '${j['name'] ?? '未命名源'}',
+    displayUrl: '${j['displayUrl'] ?? ''}',
+    addedAt: DateTime.tryParse('${j['addedAt']}') ?? DateTime.now(),
+    checksum: j['checksum'] as String?,
+    enabled: j['enabled'] != false,
+    siteToggles: ((j['siteToggles'] as Map?) ?? const {}).map(
+      (k, v) => MapEntry('$k', v == true),
+    ),
+  );
 }
 
 class Episode {
@@ -64,8 +65,21 @@ class PlayLine {
 }
 
 /// Names some audio/info sites return instead of a real title.
-const kGenericVodNames = {'专辑','单集','主播','电台','分类','推荐','热门','最新','全部','未知','无标题'};
+const kGenericVodNames = {
+  '专辑',
+  '单集',
+  '主播',
+  '电台',
+  '分类',
+  '推荐',
+  '热门',
+  '最新',
+  '全部',
+  '未知',
+  '无标题',
+};
 bool isGenericVodName(String n) => kGenericVodNames.contains(n.trim());
+
 /// Domain-like default source names (old imports) display as a
 /// friendly label, never as a bare domain on the home title.
 String displaySourceName(String name) {
@@ -73,6 +87,7 @@ String displaySourceName(String name) {
   final domainLike = RegExp(r'^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$').hasMatch(n);
   return (n.isEmpty || domainLike) ? '我的猫源' : n;
 }
+
 /// Search ranking: real title + poster first, generic/no-poster last.
 int searchScore(String keyword, String name, String? pic) {
   var s = 0;
@@ -82,12 +97,18 @@ int searchScore(String keyword, String name, String? pic) {
   if (isGenericVodName(name)) s -= 80;
   return s;
 }
+
 String _playText(dynamic v) {
   if (v == null) return '';
-  if (v is List) return v.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
-  if (v is Map) return v.values.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
+  if (v is List) {
+    return v.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
+  }
+  if (v is Map) {
+    return v.values.map(_playText).where((e) => e.isNotEmpty).join(r'$$$');
+  }
   return '$v';
 }
+
 /// Parse TVBox-style vod_play_from / vod_play_url, tolerant of the
 /// shapes real bundles return: string or list, '$$$' or '$$' line
 /// separators, '#' or newline episodes, 'name$id' or bare url.
@@ -106,11 +127,21 @@ List<PlayLine> parsePlayLines(dynamic fromRaw, dynamic urlRaw) {
       if (idx < 0) {
         eps.add(Episode(name: part, id: part));
       } else {
-        eps.add(Episode(
-            name: part.substring(0, idx), id: part.substring(idx + 1)));
+        eps.add(
+          Episode(name: part.substring(0, idx), id: part.substring(idx + 1)),
+        );
       }
     }
-    if (eps.isNotEmpty) lines.add(PlayLine(flag: i < flags.length && flags[i].isNotEmpty ? flags[i] : '线路${i + 1}', episodes: eps));
+    if (eps.isNotEmpty) {
+      lines.add(
+        PlayLine(
+          flag: i < flags.length && flags[i].isNotEmpty
+              ? flags[i]
+              : '线路${i + 1}',
+          episodes: eps,
+        ),
+      );
+    }
   }
   return lines;
 }
@@ -145,30 +176,30 @@ class HistoryEntry {
       durationMs > 0 ? (positionMs / durationMs).clamp(0, 1) : 0;
 
   Map<String, dynamic> toJson() => {
-        'sourceId': sourceId,
-        'siteKey': siteKey,
-        'vodId': vodId,
-        'name': name,
-        'pic': pic,
-        'flag': flag,
-        'episodeName': episodeName,
-        'positionMs': positionMs,
-        'durationMs': durationMs,
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'sourceId': sourceId,
+    'siteKey': siteKey,
+    'vodId': vodId,
+    'name': name,
+    'pic': pic,
+    'flag': flag,
+    'episodeName': episodeName,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 
   factory HistoryEntry.fromJson(Map<String, dynamic> j) => HistoryEntry(
-        sourceId: '${j['sourceId']}',
-        siteKey: '${j['siteKey']}',
-        vodId: '${j['vodId']}',
-        name: '${j['name'] ?? ''}',
-        pic: j['pic'] as String?,
-        flag: j['flag'] as String?,
-        episodeName: j['episodeName'] as String?,
-        positionMs: (j['positionMs'] as num?)?.toInt() ?? 0,
-        durationMs: (j['durationMs'] as num?)?.toInt() ?? 0,
-        updatedAt: DateTime.tryParse('${j['updatedAt']}') ?? DateTime.now(),
-      );
+    sourceId: '${j['sourceId']}',
+    siteKey: '${j['siteKey']}',
+    vodId: '${j['vodId']}',
+    name: '${j['name'] ?? ''}',
+    pic: j['pic'] as String?,
+    flag: j['flag'] as String?,
+    episodeName: j['episodeName'] as String?,
+    positionMs: (j['positionMs'] as num?)?.toInt() ?? 0,
+    durationMs: (j['durationMs'] as num?)?.toInt() ?? 0,
+    updatedAt: DateTime.tryParse('${j['updatedAt']}') ?? DateTime.now(),
+  );
 }
 
 /// Refined episode label: pan sites name episodes by raw file name,
@@ -184,11 +215,15 @@ class EpisodeLabel {
 EpisodeLabel episodeLabel(String rawName) {
   final name = rawName.trim();
   final meta = <String>[];
-  final size = RegExp(r'\[(\d+(?:\.\d+)?\s*(?:GB|MB|TB))\]', caseSensitive: false)
-      .firstMatch(name);
+  final size = RegExp(
+    r'\[(\d+(?:\.\d+)?\s*(?:GB|MB|TB))\]',
+    caseSensitive: false,
+  ).firstMatch(name);
   if (size != null) meta.add(size.group(1)!.replaceAll(' ', ''));
-  final quality = RegExp(r'(2160p|1080p|720p|480p|4K|2K)', caseSensitive: false)
-      .firstMatch(name);
+  final quality = RegExp(
+    r'(2160p|1080p|720p|480p|4K|2K)',
+    caseSensitive: false,
+  ).firstMatch(name);
   if (quality != null) {
     final q = quality.group(1)!;
     meta.add(q == '2160p' ? '4K' : q);
@@ -222,8 +257,10 @@ EpisodeLabel episodeLabel(String rawName) {
     final bracket = RegExp(r'【([^】]+)】').firstMatch(name)?.group(1);
     var stem = (bracket ?? name)
         .replaceAll(RegExp(r'\[[^\]]*\]'), '')
-        .replaceAll(RegExp(r'\.(mkv|mp4|avi|mov|ts|m3u8)$',
-            caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'\.(mkv|mp4|avi|mov|ts|m3u8)$', caseSensitive: false),
+          '',
+        )
         .replaceAll(RegExp(r'[._]+'), ' ')
         .trim();
     if (stem.length > 18) stem = '${stem.substring(0, 18)}…';
@@ -256,6 +293,18 @@ String dedupeIntro(String raw) {
 /// Pan-backed site heuristic for the aggregate filter rail icon:
 /// cloud for drive sites, bolt for direct-link sites.
 bool isPanSiteName(String name) {
-  const marks = ['4K', '夸克', 'UC', '百度', '阿里', '115', '天翼', '123', '网盘', '云盘', '盘'];
+  const marks = [
+    '4K',
+    '夸克',
+    'UC',
+    '百度',
+    '阿里',
+    '115',
+    '天翼',
+    '123',
+    '网盘',
+    '云盘',
+    '盘',
+  ];
   return marks.any(name.contains);
 }

@@ -50,7 +50,15 @@ bool isNonVideoSite(CatSite s) {
   final name = s.name;
   final key = s.key.toLowerCase();
   const nameMarks = ['豆瓣', '资讯', '电台', '音频', '音乐', '小说', '漫画', '听书', '广播'];
-  const keyMarks = ['douban', 'music', 'audio', 'novel', 'comic', 'radio', 'read'];
+  const keyMarks = [
+    'douban',
+    'music',
+    'audio',
+    'novel',
+    'comic',
+    'radio',
+    'read',
+  ];
   return nameMarks.any(name.contains) || keyMarks.any(key.contains);
 }
 
@@ -101,12 +109,12 @@ class AggregateSearch {
     final seen = <String>{};
 
     SearchProgress snapshot(bool finished) => SearchProgress(
-          done: done,
-          total: total,
-          skipped: skipped,
-          hits: sortHits(keyword, hits),
-          finished: finished,
-        );
+      done: done,
+      total: total,
+      skipped: skipped,
+      hits: sortHits(keyword, hits),
+      finished: finished,
+    );
 
     yield snapshot(false);
 
@@ -120,8 +128,11 @@ class AggregateSearch {
         final site = queue[index++];
         active++;
         try {
-          final items =
-              await client.search(site, keyword, timeout: siteTimeout);
+          final items = await client.search(
+            site,
+            keyword,
+            timeout: siteTimeout,
+          );
           for (final it in items) {
             if (isGenericVodName(it.name)) continue;
             if (requireTitleMatch && !it.name.contains(keyword)) continue;
@@ -141,10 +152,12 @@ class AggregateSearch {
       for (var i = 0; i < concurrency && i < queue.length; i++) worker(),
     ];
     var workersDone = false;
-    unawaited(Future.wait(workers).then((_) {
-      workersDone = true;
-      if (!completions.isClosed) completions.add(null);
-    }));
+    unawaited(
+      Future.wait(workers).then((_) {
+        workersDone = true;
+        if (!completions.isClosed) completions.add(null);
+      }),
+    );
 
     await for (final _ in completions.stream) {
       yield snapshot(false);
