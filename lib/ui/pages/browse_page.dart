@@ -66,6 +66,18 @@ class BrowsePageState extends State<BrowsePage> {
   bool _isLoading = false;
   bool _hasMore = true;
   bool _filterOpen = false;
+
+  bool get filterActive => _filterOpen || !_filters.isEmpty;
+  int get filterActiveCount => _filters.activeCount;
+  void toggleFilter() {
+    _guardSettledCategoryBeforeFilter();
+    if (_filterOpen) {
+      setState(() => _filterOpen = false);
+    } else {
+      _openFilterDrawer(focusFirst: true);
+    }
+  }
+
   BrowseFilterSelection _filters = const BrowseFilterSelection();
   List<BrowseFilterGroup> _filterGroups = BrowseFilterSelection.defaultGroups;
   final List<VodItem> _items = [];
@@ -754,72 +766,6 @@ class BrowsePageState extends State<BrowsePage> {
               ),
             ),
           ),
-        SliverToBoxAdapter(
-          key: const ValueKey('browse_hero_backdrop'),
-          child: preview == null
-              ? const SizedBox.shrink()
-              : CinemaBackdrop(
-                  title: preview.title,
-                  posterUrl: preview.posterUrl,
-                  meta: _previewMeta,
-                  height: heroHeight,
-                  compact: true,
-                  overlay: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      leftPad,
-                      (_filterOpen ? 10 : 18) + topInset,
-                      rightPad,
-                      _filterOpen ? 12 : 18,
-                    ),
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isWide ? 540 : double.infinity,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              TitleCleaner.cleanTitle(preview.title),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: CupoColors.textPrimary,
-                                fontSize: isWide ? (_filterOpen ? 20 : 24) : 18,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            if (!_filterOpen) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                (_previewMeta?.overview.isNotEmpty == true)
-                                    ? _previewMeta!.overview
-                                    : (TitleCleaner.cleanRemarks(
-                                            preview.remarks,
-                                          ).isNotEmpty
-                                          ? TitleCleaner.cleanRemarks(
-                                              preview.remarks,
-                                            )
-                                          : preview.siteName),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: CupoColors.textSecondary,
-                                  fontSize: 13,
-                                  height: 1.45,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-
         // Category pills (280ms debounced focus-to-switch on TV D-Pad) + Filter toggle
         if (categories.isNotEmpty)
           SliverToBoxAdapter(
@@ -888,59 +834,60 @@ class BrowsePageState extends State<BrowsePage> {
                           onSelect: _showMultiRepoSwitcher,
                         ),
                       ),
-                    const SizedBox(width: 4),
-                    Padding(
-                      padding: EdgeInsets.only(right: rightPad),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: CupoColors.canvas,
-                          borderRadius: BorderRadius.circular(999),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: CupoColors.canvas,
-                              blurRadius: 8,
-                              spreadRadius: 4,
+                    if (isWide) const SizedBox(width: 4),
+                    if (isWide)
+                      Padding(
+                        padding: EdgeInsets.only(right: rightPad),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: CupoColors.canvas,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: CupoColors.canvas,
+                                blurRadius: 8,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: CupoFocusPill(
+                            key: const ValueKey('browse_filter_toggle'),
+                            focusNode: _filterToggleNode,
+                            label: _filters.isEmpty
+                                ? '筛选'
+                                : '筛选 · ${_filters.activeCount}',
+                            selected: _filterOpen || !_filters.isEmpty,
+                            autoSelectOnFocus: false,
+                            onFocusChange: (focused) {
+                              if (focused) {
+                                _guardSettledCategoryBeforeFilter();
+                              }
+                            },
+                            onKeyEvent: _handleTopBarKeyEvent,
+                            leading: Icon(
+                              _filterOpen
+                                  ? Icons.filter_alt_rounded
+                                  : Icons.tune_rounded,
+                              size: 15,
+                              color: (_filterOpen || !_filters.isEmpty)
+                                  ? Colors.white
+                                  : CupoColors.textSecondary,
                             ),
-                          ],
-                        ),
-                        child: CupoFocusPill(
-                          key: const ValueKey('browse_filter_toggle'),
-                          focusNode: _filterToggleNode,
-                          label: _filters.isEmpty
-                              ? '筛选'
-                              : '筛选 · ${_filters.activeCount}',
-                          selected: _filterOpen || !_filters.isEmpty,
-                          autoSelectOnFocus: false,
-                          onFocusChange: (focused) {
-                            if (focused) {
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 8,
+                            ),
+                            onSelect: () {
                               _guardSettledCategoryBeforeFilter();
-                            }
-                          },
-                          onKeyEvent: _handleTopBarKeyEvent,
-                          leading: Icon(
-                            _filterOpen
-                                ? Icons.filter_alt_rounded
-                                : Icons.tune_rounded,
-                            size: 15,
-                            color: (_filterOpen || !_filters.isEmpty)
-                                ? Colors.white
-                                : CupoColors.textSecondary,
+                              if (_filterOpen) {
+                                setState(() => _filterOpen = false);
+                              } else {
+                                _openFilterDrawer(focusFirst: true);
+                              }
+                            },
                           ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 8,
-                          ),
-                          onSelect: () {
-                            _guardSettledCategoryBeforeFilter();
-                            if (_filterOpen) {
-                              setState(() => _filterOpen = false);
-                            } else {
-                              _openFilterDrawer(focusFirst: true);
-                            }
-                          },
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1115,6 +1062,72 @@ class BrowsePageState extends State<BrowsePage> {
               ),
             ),
           ),
+
+        SliverToBoxAdapter(
+          key: const ValueKey('browse_hero_backdrop'),
+          child: preview == null
+              ? const SizedBox.shrink()
+              : CinemaBackdrop(
+                  title: preview.title,
+                  posterUrl: preview.posterUrl,
+                  meta: _previewMeta,
+                  height: heroHeight,
+                  compact: true,
+                  overlay: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      leftPad,
+                      (_filterOpen ? 10 : 18) + topInset,
+                      rightPad,
+                      _filterOpen ? 12 : 18,
+                    ),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWide ? 540 : double.infinity,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              TitleCleaner.cleanTitle(preview.title),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: CupoColors.textPrimary,
+                                fontSize: isWide ? (_filterOpen ? 20 : 24) : 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (!_filterOpen) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                (_previewMeta?.overview.isNotEmpty == true)
+                                    ? _previewMeta!.overview
+                                    : (TitleCleaner.cleanRemarks(
+                                            preview.remarks,
+                                          ).isNotEmpty
+                                          ? TitleCleaner.cleanRemarks(
+                                              preview.remarks,
+                                            )
+                                          : preview.siteName),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
 
         if (_items.isEmpty && !_isLoading)
           const SliverFillRemaining(

@@ -1907,10 +1907,11 @@ class _CupoShellState extends State<CupoShell>
                             child: OnlyBrandMark(
                               logoSize: brandLogoSize,
                               fontSize: brandFontSize,
+                              showLogo: false,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const Spacer(),
                         if (widget.sourceManager.isMultiRepo) ...[
                           InkWell(
                             key: const ValueKey('mobile_quick_switch_repo_btn'),
@@ -1986,6 +1987,43 @@ class _CupoShellState extends State<CupoShell>
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          key: const ValueKey('browse_filter_toggle'),
+                          onTap: () =>
+                              _browsePageKey.currentState?.toggleFilter(),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: CupoColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: CupoColors.hairline),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.tune_rounded,
+                                  size: 15,
+                                  color: CupoColors.textSecondary,
+                                ),
+                                SizedBox(width: 5),
+                                Text(
+                                  '筛选',
+                                  style: TextStyle(
+                                    color: CupoColors.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],
@@ -2095,6 +2133,7 @@ class _MobileFloatingBar extends StatefulWidget {
   static const List<int> slotTabIndices = [0, 1, 3, 4, 2];
   static const double _gap = 10;
   static const double _capsulePadding = 6;
+
   /// Search circle diameter: smaller than the 64-high capsule so it
   /// stops covering poster content (real-device feedback v1.1.5).
   static const double _searchDiameter = 52;
@@ -2127,7 +2166,9 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
   List<double> get _slotCenters => [
     for (var slot = 0; slot < 4; slot++)
       _MobileFloatingBar._capsulePadding + _slotWidth * (slot + 0.5),
-    _capsuleWidth + _MobileFloatingBar._gap + _MobileFloatingBar._searchDiameter / 2,
+    _capsuleWidth +
+        _MobileFloatingBar._gap +
+        _MobileFloatingBar._searchDiameter / 2,
   ];
 
   int get _selectedSlot =>
@@ -2167,7 +2208,7 @@ class _MobileFloatingBarState extends State<_MobileFloatingBar> {
     }
     setState(() {
       _dragging = true;
-        _dragX = event.localPosition.dx;
+      _dragX = event.localPosition.dx;
       _hoverSlot = hoverSlot;
       _dragOutside = _isOutside(event.localPosition);
     });

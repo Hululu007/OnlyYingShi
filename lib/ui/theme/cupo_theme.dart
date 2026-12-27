@@ -286,11 +286,13 @@ class OnlyBrandMark extends StatelessWidget {
     super.key,
     this.logoSize = 30,
     this.showWordmark = true,
+    this.showLogo = true,
     this.fontSize = 18,
   });
 
   final double logoSize;
   final bool showWordmark;
+  final bool showLogo;
   final double fontSize;
 
   @override
@@ -298,17 +300,18 @@ class OnlyBrandMark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(logoSize * 0.24),
-          child: Image.asset(
-            'assets/icon-src/icon-512.png',
-            width: logoSize,
-            height: logoSize,
-            fit: BoxFit.cover,
+        if (showLogo)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(logoSize * 0.24),
+            child: Image.asset(
+              'assets/icon-src/icon-512.png',
+              width: logoSize,
+              height: logoSize,
+              fit: BoxFit.cover,
+            ),
           ),
-        ),
         if (showWordmark) ...[
-          const SizedBox(width: 10),
+          if (showLogo) const SizedBox(width: 10),
           RichText(
             text: TextSpan(
               style: TextStyle(
@@ -318,7 +321,11 @@ class OnlyBrandMark extends StatelessWidget {
                 color: CupoColors.textPrimary,
               ),
               children: const [
-                TextSpan(text: 'Only'),
+                TextSpan(
+                  text: 'O',
+                  style: TextStyle(color: CupoColors.red),
+                ),
+                TextSpan(text: 'nly'),
                 TextSpan(
                   text: '影视',
                   style: TextStyle(color: CupoColors.red),
