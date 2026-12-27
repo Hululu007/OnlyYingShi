@@ -4,17 +4,79 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 const _s = <int>[
-  7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-  5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-  4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-  6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21,
 ];
 
 int _rotl(int x, int c) => ((x << c) | (x >>> (32 - c))) & 0xffffffff;
 
 String md5Hex(List<int> input) {
   final k = List<int>.generate(
-      64, (i) => (math.sin(i + 1).abs() * 4294967296).floor() & 0xffffffff);
+    64,
+    (i) => (math.sin(i + 1).abs() * 4294967296).floor() & 0xffffffff,
+  );
   final origLen = input.length;
   final padded = BytesBuilder()
     ..add(input)
@@ -30,7 +92,10 @@ String md5Hex(List<int> input) {
   for (var off = 0; off < msg.length; off += 64) {
     final m = List<int>.generate(16, (i) {
       final j = off + i * 4;
-      return msg[j] | (msg[j + 1] << 8) | (msg[j + 2] << 16) | (msg[j + 3] << 24);
+      return msg[j] |
+          (msg[j + 1] << 8) |
+          (msg[j + 2] << 16) |
+          (msg[j + 3] << 24);
     });
     var a = a0, b = b0, c = c0, d = d0;
     for (var i = 0; i < 64; i++) {

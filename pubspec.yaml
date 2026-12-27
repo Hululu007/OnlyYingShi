@@ -1,5 +1,5 @@
 name: only_yingshi
-description: "Only影视 — 只做猫源的五端极简影院播放器，0内置源"
+description: "Only影视 — 猫源播放器（安卓 / 安卓 TV / Windows / Mac / iOS），基于 CupO-X (MIT) 二次开发。"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,10 +16,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.8+9
+version: 1.0.9+10
 
 environment:
-  sdk: ^3.14.4
+  sdk: ^3.14.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -35,11 +35,29 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+
+  # Native libmpv 4K hardware-accelerated playback engine (macOS/Windows/iOS/Android)
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
-  flutter_secure_storage: ^11.2.0
-  path_provider: ^2.1.7
+
+  # Networking & catalog parsers
+  dio: ^5.11.1
+  html: ^0.15.7
+  xml: ^7.0.1
+
+  # Cross-platform local persistence & caching (zero FFI risk)
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.6
+
+  # Media posters (custom Referer headers), cloud drive QR login, vector logo & desktop window
+  cached_network_image: ^4.1.1
+  qr_flutter: ^4.1.0
+  window_manager: ^0.7.2
+  flutter_svg: ^2.5.1
+
+  # Host graft (stage 2): credential storage & source config-center WebView
+  flutter_secure_storage: ^10.0.0
   webview_flutter: ^4.10.0
 
 dev_dependencies:
@@ -53,6 +71,11 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+hooks:
+  user_defines:
+    cnativeapi:
+      skip_platforms: [android, ios, linux]
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -63,10 +86,12 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
   assets:
-    - assets/host/host_runner.js
-    - assets/host/ca-certificates.crt
-    - assets/licenses/NODE-LICENSE.txt
+    - assets/logo/
+    # Host graft: merged Node runner (Android extracts it from
+    # flutter_assets) + bundled CA certs for embedded/desktop Node.
+    - assets/host/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

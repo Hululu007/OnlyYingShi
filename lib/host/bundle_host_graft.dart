@@ -1,0 +1,420 @@
+/// Composition root for the stage-2 graft: one configured
+/// [CatPawBundleHost] shared by the subscription loader and the JS
+/// engine, wired to
+///
+/// * desktop Node resolution: `ONLY_NODE_BINARY` → bundled
+///   `<exeDir>/node/node[.exe]` → system Node discovery;
+/// * Android external launcher: MethodChannelNodeHost (:node
+///   process), with CA certs + dart_port.txt + bundle_key.txt dropped
+///   into the persistent data dir before start, and a /config probe
+///   after the port report (runner already waits for readiness
+///   before writing the port file; the probe is belt-and-braces
+///   against reset/500 during bundle async init);
+/// * persistent layout under `<appSupport>/only_yingshi/`:
+///   download cache at the root, per-bundle data at
+///   `sources/<cacheKey>/data` (JsonDB / pan cookies survive
+///   restarts and stop/dispose never deletes them);
+/// * the Dart action server (messageToDart), started before any
+///   bundle boots, its port injected via environment (desktop) or
+///   dart_port.txt (Android);
+/// * bundle-URL credentials in secure storage only
+///   ([BundleCredentialVault]);
+/// * pan credential injection into each freshly booted bundle and
+///   sync-back after the config center closes.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path_provider/path_provider.dart';
+
+import '../core/sources/catpaw_bundle_host.dart';
+import '../core/storage/storage_service.dart';
+import '../core/utils/http_client.dart' as cupo_http;
+import 'action_server.dart';
+import 'bundle_credential_vault.dart';
+import 'credential_store.dart';
+import 'method_channel_node_host.dart';
+import 'pan_providers.dart';
+
+class BundleHostGraft {
+  BundleHostGraft._({
+    required this.host,
+    required this.vault,
+    required this.credentials,
+    required this.rootDir,
+    required this.actionServerInstance,
+    required this.androidNode,
+    required this.storage,
+  });
+
+  final CatPawBundleHost host;
+  final BundleCredentialVault vault;
+  final CredentialStore credentials;
+
+  /// `<appSupport>/only_yingshi` — cacheRoot + sources/ parent.
+  final Directory rootDir;
+  final ActionServer actionServerInstance;
+
+  /// Non-null only on Android.
+  final MethodChannelNodeHost? androidNode;
+  final StorageService? storage;
+
+  bool get isAndroid => androidNode != null;
+
+  ActionHandler? _shellHandler;
+  Completer<ActionHandler>? _shellHandlerWaiter;
+
+  /// The shell installs its dispatcher here once it exists. A bundle
+  /// can boot (home load) before the shell's first frame; action
+  /// calls arriving in that window wait for registration instead of
+  /// answering null and breaking bundle login/config flows.
+  void setShellHandler(ActionHandler? handler) {
+    _shellHandler = handler;
+    final waiter = _shellHandlerWaiter;
+    if (handler != null && waiter != null && !waiter.isCompleted) {
+      waiter.complete(handler);
+    }
+    if (handler == null) _shellHandlerWaiter = null;
+  }
+
+  Future<Object?> _dispatchAction(
+    String action,
+    Map<String, dynamic> opt,
+    String bundleKey,
+  ) async {
+    var handler = _shellHandler;
+    if (handler == null) {
+      final waiter = _shellHandlerWaiter ??= Completer<ActionHandler>();
+      try {
+        handler = await waiter.future.timeout(const Duration(seconds: 15));
+      } catch (_) {
+        return null;
+      }
+    }
+    return handler(action, opt, bundleKey);
+  }
+
+  /// Android runs one bundle at a time; SourceManager uses this to
+  /// keep only the first bundle's sites on import (desktop: false).
+  bool get singleBundleOnly => isAndroid;
+
+  static Future<BundleHostGraft> create({
+    required cupo_http.HttpClient httpClient,
+    StorageService? storage,
+    Directory? appSupportDir,
+    CredentialStore? credentialStore,
+    bool? forceAndroidLauncher,
+    MethodChannelNodeHost? androidNodeOverride,
+    Map<String, String>? environmentOverride,
+    String? executableDirOverride,
+  }) async {
+    final support = appSupportDir ?? await getApplicationSupportDirectory();
+    final root = Directory(
+      '${support.path}${Platform.pathSeparator}only_yingshi',
+    );
+    await root.create(recursive: true);
+
+    final credentials = credentialStore ?? SecureCredentialStore();
+    final vault = BundleCredentialVault(credentials);
+    final server = actionServer;
+    final useAndroid = forceAndroidLauncher ?? (!kIsWeb && Platform.isAndroid);
+    final androidNode = useAndroid
+        ? (androidNodeOverride ?? MethodChannelNodeHost())
+        : null;
+
+    late final BundleHostGraft graft;
+    String? cachedNodeBin;
+    var nodeBinResolved = false;
+
+    Future<String?> resolveDesktopNode() async {
+      if (useAndroid || (!kIsWeb && Platform.isIOS)) return null;
+      if (nodeBinResolved) return cachedNodeBin;
+      nodeBinResolved = true;
+      final env = environmentOverride ?? Platform.environment;
+      final fromEnv = env['ONLY_NODE_BINARY']?.trim() ?? '';
+      if (fromEnv.isNotEmpty && File(fromEnv).existsSync()) {
+        return cachedNodeBin = fromEnv;
+      }
+      if (fromEnv.isNotEmpty) {
+        debugPrint(
+          '[BundleHostGraft] ONLY_NODE_BINARY=$fromEnv not found, '
+          'falling back to bundled/system Node',
+        );
+      }
+      final exeDir =
+          executableDirOverride ??
+          File(Platform.resolvedExecutable).parent.path;
+      final sep = Platform.pathSeparator;
+      final bundled = Platform.isWindows
+          ? '$exeDir${sep}node${sep}node.exe'
+          : '$exeDir${sep}node${sep}node';
+      if (File(bundled).existsSync()) return cachedNodeBin = bundled;
+      return cachedNodeBin = await CatPawBundleHost.findNodeExecutable();
+    }
+
+    Future<Directory> workDirFor(String cacheKey, String bundleUrl) async {
+      final sep = Platform.pathSeparator;
+      final dir = Directory('${root.path}${sep}sources$sep$cacheKey${sep}data');
+      await dir.create(recursive: true);
+      return dir;
+    }
+
+    Future<Map<String, String>> desktopEnvironment(
+      String cacheKey,
+      String bundleUrl,
+      Directory workDir,
+    ) async {
+      final port = await server.start();
+      final env = <String, String>{'ONLY_DART_PORT': '$port'};
+      final ca = await graft._ensureCaCertFile(root);
+      if (ca != null) env['NODE_EXTRA_CA_CERTS'] = ca.path;
+      return env;
+    }
+
+    Future<CatPawExternalBundleHandle> androidLauncher(
+      CatPawExternalLaunchRequest request,
+    ) async {
+      final node = androidNode!;
+      final dataDir = request.workDir;
+      await dataDir.create(recursive: true);
+      // Embedded Node has no system CA path; the JNI bridge points
+      // NODE_EXTRA_CA_CERTS at <dataDir>/ca-certificates.crt when it
+      // exists. Action channel + bundle namespace travel as sidecar
+      // files because JNI sets no ONLY_DART_PORT/ONLY_BUNDLE_KEY.
+      final sep = Platform.pathSeparator;
+      try {
+        final ca = await rootBundle.loadString(
+          'assets/host/ca-certificates.crt',
+        );
+        await File('${dataDir.path}${sep}ca-certificates.crt')
+            .writeAsString(ca, flush: true);
+      } catch (_) {}
+      final dartPort = await server.start();
+      await File('${dataDir.path}${sep}dart_port.txt')
+          .writeAsString('$dartPort', flush: true);
+      await File('${dataDir.path}${sep}bundle_key.txt')
+          .writeAsString(request.cacheKey, flush: true);
+
+      final port = await node.start(
+        bundlePath: request.jsFile.path,
+        dataDir: dataDir.path,
+      );
+      // Runner writes the port file only after /config answers, but
+      // keep the bounded retry: a bundle can still 500/reset while
+      // its async init finishes, and Dart must not hand the engine
+      // a port that is not actually serving sites yet.
+      final configJson = await graft._probeConfigWithRetry(port);
+      return CatPawExternalBundleHandle(
+        port: port,
+        configJson: configJson,
+        onStop: node.stop,
+        isAliveCheck: () =>
+            node.isRunningSameTarget(request.jsFile.path, dataDir.path),
+      );
+    }
+
+    final host = CatPawBundleHost(
+      httpClient: httpClient,
+      cacheRoot: root,
+      // Runner waits up to 18s for /config on desktop; Dart must not
+      // kill it first on a cold, slow bundle.
+      startupTimeout: const Duration(seconds: 45),
+      nodeExecutableResolver: resolveDesktopNode,
+      workDirResolver: workDirFor,
+      externalLauncher: useAndroid ? androidLauncher : null,
+      environmentResolver: useAndroid ? null : desktopEnvironment,
+      bundleUrlResolver: vault.resolveByCacheKey,
+      bundleUrlRememberer: vault.rememberByCacheKey,
+      onBundleStarted: (cacheKey, bundleUrl, port) =>
+          graft.injectPanCredentials(port),
+    );
+
+    graft = BundleHostGraft._(
+      host: host,
+      vault: vault,
+      credentials: credentials,
+      rootDir: root,
+      actionServerInstance: server,
+      androidNode: androidNode,
+      storage: storage,
+    );
+
+    // Action server must be listening before the first bundle boots;
+    // the shell installs the handler via setShellHandler, and early
+    // calls wait for it (see _dispatchAction).
+    server.handler = graft._dispatchAction;
+    await server.start();
+    return graft;
+  }
+
+  File? _caCertFile;
+  Future<File?> _ensureCaCertFile(Directory root) async {
+    if (_caCertFile != null) return _caCertFile;
+    try {
+      final ca = await rootBundle.loadString('assets/host/ca-certificates.crt');
+      final file = File(
+        '${root.path}${Platform.pathSeparator}ca-certificates.crt',
+      );
+      await file.writeAsString(ca, flush: true);
+      return _caCertFile = file;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Polls /config until it serves sites or the budget runs out.
+  /// Reset/refused/5xx are retryable (bundle async init); a 200
+  /// without sites/video is not readiness.
+  Future<String?> _probeConfigWithRetry(
+    int port, {
+    Duration budget = const Duration(seconds: 45),
+  }) async {
+    final deadline = DateTime.now().add(budget);
+    Object? lastError;
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        final res = await _loopback(port, 'GET', '/config');
+        if (res.statusCode == 200 &&
+            (res.body.contains('"sites"') || res.body.contains('"video"'))) {
+          return res.body;
+        }
+        lastError = 'HTTP ${res.statusCode}';
+      } catch (e) {
+        lastError = e;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    throw StateError('猫源服务已启动但 /config 未就绪（$lastError）');
+  }
+
+  Future<({int statusCode, String body})> _loopback(
+    int port,
+    String method,
+    String path, {
+    Map<String, dynamic>? jsonBody,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final client = HttpClient();
+    client.findProxy = (_) => 'DIRECT';
+    client.connectionTimeout = const Duration(seconds: 3);
+    try {
+      final uri = Uri(
+        scheme: 'http',
+        host: '127.0.0.1',
+        port: port,
+        path: path,
+      );
+      final req = await client.openUrl(method, uri).timeout(timeout);
+      if (jsonBody != null) {
+        final bytes = utf8.encode(jsonEncode(jsonBody));
+        req.headers.contentType = ContentType.json;
+        req.headers.contentLength = bytes.length;
+        req.add(bytes);
+      }
+      final resp = await req.close().timeout(timeout);
+      final body = await const Utf8Decoder(allowMalformed: true)
+          .bind(resp)
+          .join()
+          .timeout(timeout);
+      return (statusCode: resp.statusCode, body: body);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Current config-center URL for [bundleUrl], booting the bundle
+  /// if needed. The port is always taken fresh from the host.
+  Future<String> ensureConfigCenterUrl(String bundleUrl) async {
+    final port = await host.ensureBundlePort(bundleUrl);
+    return 'http://127.0.0.1:$port/';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pan credential bridge: secure storage / shell cookies -> bundle,
+  // and bundle -> secure storage after config-center login.
+  // Values are never logged or displayed.
+  // ---------------------------------------------------------------------------
+
+  Future<String?> _savedPanCredential(PanProvider provider) async {
+    try {
+      final value = await credentials.read(provider.storageKey);
+      if (value != null && value.trim().isNotEmpty) return value.trim();
+    } catch (_) {}
+    final shell = storage;
+    if (shell != null && shell.isInitialized) {
+      final cookie = switch (provider.id) {
+        'quark' => shell.quarkCookie,
+        'uc' => shell.ucCookie,
+        'baidu' => shell.baiduCookie,
+        _ => '',
+      };
+      if (cookie.trim().isNotEmpty) return cookie.trim();
+    }
+    return null;
+  }
+
+  /// Pushes every saved drive credential into the running bundle.
+  /// Tolerant per provider: a bundle without an endpoint (404) or a
+  /// provider the user never configured must not block startup.
+  Future<void> injectPanCredentials(int port) async {
+    for (final provider in kPanProviders) {
+      final value = await _savedPanCredential(provider);
+      if (value == null) continue;
+      await _setPanCredential(port, provider, value);
+    }
+  }
+
+  Future<bool> _setPanCredential(
+    int port,
+    PanProvider provider,
+    String value,
+  ) async {
+    for (final method in ['PUT', 'POST']) {
+      try {
+        final res = await _loopback(
+          port,
+          method,
+          provider.endpoint,
+          jsonBody: {provider.field: value},
+          timeout: const Duration(seconds: 3),
+        );
+        if (res.statusCode >= 200 && res.statusCode < 300) return true;
+      } catch (_) {
+        // Try the next verb; bundles differ.
+      }
+    }
+    return false;
+  }
+
+  /// Reads credentials back out of the bundle (after the user logged
+  /// in through the config center) into secure storage, so the next
+  /// bundle / reinstall of the same source can be injected without
+  /// another QR scan. Best-effort and silent.
+  Future<void> syncPanCredentialsFromBundle(int port) async {
+    for (final provider in kPanProviders) {
+      try {
+        final res = await _loopback(
+          port,
+          'GET',
+          provider.endpoint,
+          timeout: const Duration(seconds: 3),
+        );
+        if (res.statusCode < 200 || res.statusCode >= 300) continue;
+        Object? decoded;
+        try {
+          decoded = jsonDecode(res.body);
+        } catch (_) {
+          decoded = res.body;
+        }
+        final value = extractPanCredential(decoded, provider.field);
+        if (value != null) {
+          await credentials.save(provider.storageKey, value);
+        }
+      } catch (_) {}
+    }
+  }
+}

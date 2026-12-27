@@ -19,11 +19,10 @@ abstract class CredentialStore {
 
 class SecureCredentialStore implements CredentialStore {
   SecureCredentialStore()
-      : _storage = const FlutterSecureStorage(
-          mOptions: MacOsOptions(usesDataProtectionKeychain: false),
-          iOptions: IOSOptions(
-              accessibility: KeychainAccessibility.first_unlock),
-        );
+    : _storage = const FlutterSecureStorage(
+        mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+      );
 
   final FlutterSecureStorage _storage;
 

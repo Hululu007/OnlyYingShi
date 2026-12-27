@@ -1,11 +1,15 @@
 /// Dart-side action server for bundle `messageToDart` calls.
 ///
 /// The bundle calls shell capabilities (toast / openInternalWebview /
-/// saveProfile / queryProfile / urlPush / getPlayInfo ...) through the
-/// host runner, which forwards them here over loopback HTTP. The JSON
-/// result is returned to the bundle, so queryProfile/getPlayInfo get
-/// real values instead of the old always-null stub (which silently
-/// broke config/login sites inside sources).
+/// saveProfile / queryProfile / urlPush / getPlayInfo / UZN actions
+/// ...) through the host runner, which forwards them here over
+/// loopback HTTP as `{action, opt, bundle}` — `bundle` is the host
+/// cache key of the calling bundle, injected by the runner so
+/// profile storage and authorization grants can be namespaced per
+/// bundle (the bundle itself never sees or sets it). The JSON result
+/// is returned verbatim: envelope actions answer
+/// `{success, message, data}`, save/queryProfile and the classic
+/// toast/danmuPush/urlPush/getPlayInfo answer bare values.
 library;
 
 import 'dart:convert';
@@ -14,6 +18,7 @@ import 'dart:io';
 typedef ActionHandler = Future<Object?> Function(
   String action,
   Map<String, dynamic> opt,
+  String bundleKey,
 );
 
 class ActionServer {
@@ -38,11 +43,20 @@ class ActionServer {
             ? decoded.cast<String, dynamic>()
             : <String, dynamic>{};
         final action = '${map['action'] ?? ''}';
+        final bundleKey = '${map['bundle'] ?? ''}';
         final optRaw = map['opt'];
-        final opt = optRaw is Map
-            ? optRaw.cast<String, dynamic>()
-            : <String, dynamic>{};
-        final result = await handler?.call(action, opt);
+        final Map<String, dynamic> opt;
+        if (optRaw is Map) {
+          opt = optRaw.cast<String, dynamic>();
+        } else if (optRaw != null) {
+          opt = <String, dynamic>{'value': optRaw};
+        } else {
+          // Tolerate flat {action, ...fields} callers.
+          opt = Map<String, dynamic>.from(map)
+            ..remove('action')
+            ..remove('bundle');
+        }
+        final result = await handler?.call(action, opt, bundleKey);
         req.response.headers.contentType = ContentType.json;
         req.response.write(jsonEncode(result));
         await req.response.close();
@@ -56,7 +70,14 @@ class ActionServer {
     });
     return server.port;
   }
+
+  Future<void> stop() async {
+    final server = _server;
+    _server = null;
+    await server?.close(force: true);
+  }
 }
 
-/// Process-wide singleton; ShellPage installs the handler.
+/// Process-wide singleton; the shell installs the handler, the graft
+/// composition root starts the server before any bundle boots.
 final actionServer = ActionServer();
