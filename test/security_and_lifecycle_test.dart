@@ -790,6 +790,10 @@ module.exports = {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
+        // Wide Master-Detail: subscription field lives in 订阅管理 group.
+        await tester.tap(find.byKey(const ValueKey('settings_group_nav_1')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(
           find.text('https://alice:***@demo.example.invalid/cat/index.js.md5'),

@@ -474,7 +474,7 @@ void main() {
         settle: const Duration(milliseconds: 250),
       );
       expect(detailAttempts, 2);
-      expect(find.text('极速线 (1) · 直连'), findsOneWidget);
+      expect(find.text('极速线 · 直连 · 1集'), findsOneWidget);
 
       expect(tester.takeException(), isNull);
     },
