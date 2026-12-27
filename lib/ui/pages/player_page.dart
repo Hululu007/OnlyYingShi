@@ -112,6 +112,36 @@ class PlayerPage extends StatefulWidget {
     session._publishBufferStatus();
   }
 
+  /// Enter/exit transition: fade + slight scale/slide up on enter,
+  /// reversed on exit (PageRouteBuilder reverseDuration).
+  static PageRoute<void> route(Widget page) {
+    return PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 320),
+      reverseTransitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (_, _, _) => page,
+      transitionsBuilder: (_, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.045),
+              end: Offset.zero,
+            ).animate(curved),
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
@@ -5338,10 +5368,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ignoring: !_showOsd || errorVisible,
                         child: AnimatedOpacity(
                           opacity: _showOsd && !errorVisible ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 220),
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [_buildTopBar(), _buildBottomBar()],
+                            children: [
+                              AnimatedSlide(
+                                offset: _showOsd
+                                    ? Offset.zero
+                                    : const Offset(0, -0.35),
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOutCubic,
+                                child: _buildTopBar(),
+                              ),
+                              AnimatedSlide(
+                                offset: _showOsd
+                                    ? Offset.zero
+                                    : const Offset(0, 0.35),
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOutCubic,
+                                child: _buildBottomBar(),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -5349,6 +5397,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
 
                   if (isMobileTouch && !errorVisible) _buildLockButton(),
+                  _buildRightIconRail(),
                   if (_nextEpisodeCountdownSec > 0 && !errorVisible)
                     IgnorePointer(
                       ignoring: _isScreenLocked,
@@ -5579,6 +5628,79 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } else {
       _wakeOsd();
     }
+  }
+
+  /// Right-side vertical icon rail (reference layout): danmaku,
+  /// subtitles, aspect, episodes — glass circles, our theme.
+  Widget _buildRightIconRail() {
+    Widget railButton(
+      String key,
+      IconData icon,
+      String tooltip,
+      VoidCallback onTap,
+    ) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: IconButton(
+        key: ValueKey(key),
+        tooltip: tooltip,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black54,
+          side: const BorderSide(color: CupoColors.hairline),
+        ),
+        icon: Icon(icon, color: Colors.white, size: 20),
+        onPressed: () {
+          onTap();
+          _wakeOsd();
+        },
+      ),
+    );
+    return Align(
+      alignment: Alignment.centerRight,
+      child: SafeArea(
+        minimum: const EdgeInsets.only(right: 12),
+        child: IgnorePointer(
+          ignoring: !_showOsd,
+          child: AnimatedSlide(
+            offset: _showOsd ? Offset.zero : const Offset(0.6, 0),
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: _showOsd ? 1 : 0,
+              duration: const Duration(milliseconds: 220),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  railButton(
+                    'player_rail_danmaku_btn',
+                    Icons.subtitles_rounded,
+                    '弹幕设置',
+                    () => unawaited(_showDanmakuSettingsSheet()),
+                  ),
+                  railButton(
+                    'player_rail_tracks_btn',
+                    Icons.audiotrack_rounded,
+                    '音轨/字幕',
+                    _showTracksDialog,
+                  ),
+                  railButton(
+                    'player_rail_aspect_btn',
+                    Icons.aspect_ratio_rounded,
+                    '画面比例',
+                    _cycleAspectRatio,
+                  ),
+                  railButton(
+                    'player_rail_episodes_btn',
+                    Icons.playlist_play_rounded,
+                    '选集',
+                    _showEpisodeDrawer,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildLockButton() {

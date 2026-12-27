@@ -125,8 +125,8 @@ class _LivePageState extends State<LivePage> {
       ],
     );
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlayerPage.vod(
+      PlayerPage.route(
+        PlayerPage.vod(
           sourceManager: widget.sourceManager,
           vod: vod,
           initialEpisodeIndex: index < 0 ? 0 : index,

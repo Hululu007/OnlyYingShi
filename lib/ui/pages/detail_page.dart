@@ -644,8 +644,8 @@ class _DetailPageState extends State<DetailPage> {
         return;
       }
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerPage.vod(
+        PlayerPage.route(
+          PlayerPage.vod(
             sourceManager: widget.sourceManager,
             vod: _vod,
             initialRouteIndex: routeIndex,

@@ -794,8 +794,8 @@ class _CupoShellState extends State<CupoShell>
         target.id,
       );
       await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerPage.vod(
+        PlayerPage.route(
+          PlayerPage.vod(
             sourceManager: widget.sourceManager,
             vod: target,
             initialRouteIndex: history?.routeIndex ?? 0,
@@ -1129,8 +1129,8 @@ class _CupoShellState extends State<CupoShell>
     ]);
     unawaited(
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerPage.vod(
+        PlayerPage.route(
+          PlayerPage.vod(
             sourceManager: widget.sourceManager,
             vod: detailed,
             initialRouteIndex: routeIndex,
@@ -1173,8 +1173,8 @@ class _CupoShellState extends State<CupoShell>
     );
     unawaited(
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => PlayerPage.vod(
+        PlayerPage.route(
+          PlayerPage.vod(
             sourceManager: widget.sourceManager,
             vod: vod,
             onOpenCloudSettings: () =>
