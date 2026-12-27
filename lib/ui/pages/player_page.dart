@@ -123,7 +123,15 @@ class _PlayerPageState extends State<PlayerPage> {
   );
   VideoController? _videoController;
   final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
-  final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'PlayerRoot');
+  // skipTraversal: the full-screen root node must not compete in D-Pad
+  // directional traversal. On wide TV surfaces its center is closer to the
+  // left OSD pills than the right-hand pill group, so arrow-right from
+  // next_ep escaped focus to PlayerRoot instead of reaching quality.
+  // Explicit requestFocus() still works for the hidden-OSD state.
+  final FocusNode _keyboardFocusNode = FocusNode(
+    debugLabel: 'PlayerRoot',
+    skipTraversal: true,
+  );
   final _osdPrimaryFocusNode = FocusNode(debugLabel: 'PlayerOsdPlayPause');
   final FocusNode _osdAspectFocusNode = FocusNode(
     debugLabel: 'PlayerOsdAspect',
