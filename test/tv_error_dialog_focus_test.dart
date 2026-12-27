@@ -440,15 +440,26 @@ void main() {
         findsOneWidget,
       );
 
-      // Navigate with D-Pad down to "重试加载" button and activate via Select
+      // Navigate with D-Pad down to the error actions （聚合搜索同名 primary,
+      // 重试加载 beside it) and activate retry via Select.
       for (var i = 0; i < 6; i++) {
         if (_isKeyDescendantFocused(
-          tester,
-          const ValueKey('detail_error_retry_btn'),
-        )) {
+              tester,
+              const ValueKey('detail_error_retry_btn'),
+            ) ||
+            _isKeyDescendantFocused(
+              tester,
+              const ValueKey('detail_error_search_same_btn'),
+            )) {
           break;
         }
         await _sendRemoteKey(tester, LogicalKeyboardKey.arrowDown);
+      }
+      if (!_isKeyDescendantFocused(
+        tester,
+        const ValueKey('detail_error_retry_btn'),
+      )) {
+        await _sendRemoteKey(tester, LogicalKeyboardKey.arrowRight);
       }
       expect(
         _isKeyDescendantFocused(

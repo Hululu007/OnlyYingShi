@@ -675,11 +675,13 @@ void main() {
       tester.widget<IndexedStack>(find.byType(IndexedStack)).children,
       hasLength(5),
     );
-    for (final page in [BrowsePage, SettingsPage]) {
-      expect(find.byType(page, skipOffstage: false), findsNothing);
-    }
+    // Browse wall IS the home tab now (built immediately); the large
+    // settings tree stays deferred until entry.
+    expect(find.byType(BrowsePage, skipOffstage: false), findsOneWidget);
+    expect(find.byType(SettingsPage, skipOffstage: false), findsNothing);
     expect(find.textContaining('额外站', skipOffstage: false), findsNothing);
-    expect(fake.categoryRequests, 0);
+    // Home wall loads its first category once on entry.
+    expect(fake.categoryRequests, 1);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -687,12 +689,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump(const Duration(milliseconds: 160));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, i);
-      expect(fake.categoryRequests, 0);
+      expect(fake.categoryRequests, 1);
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
     expect(find.byType(SettingsPage, skipOffstage: false), findsOneWidget);
-    expect(fake.categoryRequests, 0);
+    expect(fake.categoryRequests, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

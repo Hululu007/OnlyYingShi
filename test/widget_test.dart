@@ -24,7 +24,6 @@ import 'package:only_yingshi/core/utils/title_cleaner.dart';
 import 'package:only_yingshi/main.dart';
 import 'package:only_yingshi/ui/pages/browse_page.dart';
 import 'package:only_yingshi/ui/pages/detail_page.dart';
-import 'package:only_yingshi/ui/pages/home_page.dart';
 import 'package:only_yingshi/ui/pages/search_page.dart';
 import 'package:only_yingshi/ui/pages/settings_page.dart';
 import 'package:only_yingshi/ui/shell/cupo_shell.dart';
@@ -71,6 +70,8 @@ class _OfflineDoubanEngine extends DoubanDiscoveryEngine {
 
 Future<({Directory tempDir, StorageService storage, SourceManager manager})>
 _createSeededTvEnv(WidgetTester tester) async {
+  CupoDeviceProfile.debugOverrideIsTv = true;
+  addTearDown(CupoDeviceProfile.resetForTesting);
   SharedPreferences.setMockInitialValues({});
   final tempDir = Directory.systemTemp.createTempSync('cupox_tv_test_');
 
@@ -155,20 +156,21 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('欢迎来到 Only影视'), findsOneWidget);
-    expect(find.text('导入订阅'), findsOneWidget);
-    expect(find.text('绑定夸克 4K'), findsOneWidget);
+    expect(find.text('尚未导入站源（0 内置源）'), findsOneWidget);
+    expect(find.text('手机扫码导源'), findsWidgets);
+    expect(find.text('去设置导入'), findsOneWidget);
 
-    // Jump directly to Settings via onboarding CTA
-    await tester.tap(find.text('导入订阅'));
+    // Jump directly to Settings via zero-source banner CTA
+    await tester.tap(find.text('去设置导入'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('影院设置'), findsOneWidget);
-    expect(find.text('TV / 快捷操作'), findsOneWidget);
+    // Desktop: TV-only quick actions hidden, general groups remain.
+    expect(find.text('TV / 快捷操作'), findsNothing);
     expect(find.text('站源与订阅'), findsOneWidget);
-    expect(find.text('网盘绑定 (夸克 / UC / 百度)'), findsOneWidget);
-    expect(find.text('Only影视 v1.1.3 · 猫源播放器'), findsOneWidget);
+    expect(find.text('网盘'), findsOneWidget);
+    expect(find.text('Only影视 v1.1.4 · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -203,12 +205,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('首页'), findsOneWidget);
-    expect(find.text('片库'), findsOneWidget);
+    expect(find.text('直播'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('mobile_search_circle_btn')),
       findsOneWidget,
     );
-    expect(find.text('片单'), findsOneWidget);
+    expect(find.text('追剧'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
 
     // Populate watch history + favorites and verify LibraryPage & SettingsPage
@@ -238,7 +240,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('片单'));
+    await tester.tap(find.text('追剧'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('星际穿越'), findsAtLeastNWidgets(1));
@@ -253,7 +255,7 @@ void main() {
     await tester.tap(find.text('设置'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('TV / 快捷操作'), findsOneWidget);
+    expect(find.text('TV / 快捷操作'), findsNothing);
     expect(find.text('默认倍速'), findsOneWidget);
     expect(find.text('默认画面比例'), findsOneWidget);
   });
@@ -412,7 +414,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // Open rail -> auto-switch to Browse (index 1) -> close rail into Browse.
+      // Open rail -> auto-switch to 直播 (index 1) -> close rail into 直播.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
@@ -423,40 +425,28 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+      expect(find.text('暂无直播源'), findsOneWidget);
 
-      // Layer 3 check: open rail on Browse, press Android system Back (PopScope)
-      // -> collapses rail & stays on Browse.
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(_railWidth(tester), closeTo(204.0, 1.0));
-
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
-      expect(_railWidth(tester), closeTo(72.0, 1.0));
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
-
-      // Layer 4a check: on Browse (non-Home) with rail collapsed, press Escape -> Home (0).
+      // Non-home Escape -> Home (0).
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
-      expect(_railWidth(tester), closeTo(72.0, 1.0));
 
-      // Layer 2 check: from Browse (1), tap a Douban item to jump to Search (2),
-      // then press Back -> returns precisely to Browse (1), NOT Home (0)!
+      // Rail collapse layer: open rail on Home, system Back collapses it
+      // and stays on Home.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 160));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(_railWidth(tester), closeTo(204.0, 1.0));
+      await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+      expect(_railWidth(tester), closeTo(72.0, 1.0));
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
 
+      // Cover tap on Home （豆瓣） -> aggregate Search (2); Back returns to
+      // the origin tab Home (0).
       await tester.tap(
         find
             .descendant(
@@ -469,15 +459,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 2);
 
-      // Press Android system Back (PopScope) on Search -> returns cleanly to Browse (1).
       await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 160));
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
-      expect(_railWidth(tester), closeTo(72.0, 1.0));
-
-      // Press Back once more on Browse (1) -> returns cleanly to Home (0).
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 160));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
@@ -713,7 +695,7 @@ void main() {
   );
 
   testWidgets(
-    'Mobile CupoShell hides top bar on Search tab and SearchPage pins site filter on CustomScrollView scroll',
+    'Mobile CupoShell floating bar geometry and SearchPage left site rail',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final tempDir = Directory.systemTemp.createTempSync(
@@ -762,7 +744,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
 
-      // Trigger search and confirm SliverCustomScrollView + pinned site header + wogg #1.
+      // Trigger search and confirm left site rail + wogg #1 (MiraPlay layout).
       await tester.tap(find.byType(CupoTvTextField));
       await tester.pump();
       await tester.enterText(find.byType(TextField), '庆余年');
@@ -778,18 +760,177 @@ void main() {
         find.byKey(const ValueKey('search_site_cms_fast')),
         findsOneWidget,
       );
-      final woggLeft = tester
+      expect(find.byKey(const ValueKey('search_site_rail')), findsOneWidget);
+      expect(find.textContaining('2/2站'), findsWidgets);
+      final woggTop = tester
           .getTopLeft(find.byKey(const ValueKey('search_site_wogg_4k')))
-          .dx;
-      final cmsLeft = tester
+          .dy;
+      final cmsTop = tester
           .getTopLeft(find.byKey(const ValueKey('search_site_cms_fast')))
-          .dx;
-      expect(woggLeft, lessThan(cmsLeft));
+          .dy;
+      expect(woggTop, lessThan(cmsTop));
 
-      // Scroll results grid down: search input scrolls away while pinned filter stays visible!
+      // True floating bar: 16 side margins, 14 above bottom edge, search
+      // circle same height/bottom as the capsule.
+      final barRect = tester.getRect(
+        find.byKey(const ValueKey('mobile_floating_bottom_bar')),
+      );
+      final circleRect = tester.getRect(
+        find.byKey(const ValueKey('mobile_search_circle_btn')),
+      );
+      expect(barRect.left, 16);
+      expect(barRect.bottom, 844 - 14);
+      expect(barRect.height, 64);
+      expect(circleRect.height, barRect.height);
+      expect(circleRect.bottom, barRect.bottom);
+      expect(circleRect.right, 390 - 16);
+
+      // Scroll results grid down: site rail stays put beside the grid.
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
       await tester.pump();
       expect(find.byKey(const ValueKey('search_site_all')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Aggregate search defaults to exact/high relevance, expand reveals low, orange remarks + real score badge',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tempDir = Directory.systemTemp.createTempSync('cupox_relevance_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final storage = StorageService(supportDirectory: tempDir);
+      await storage.init();
+      await storage.saveSites(const [
+        SiteConfig(
+          key: 'site_a',
+          name: '站点甲',
+          type: SiteType.catvodJs,
+          apiUrl: 'https://a.example.com',
+        ),
+        SiteConfig(
+          key: 'site_b',
+          name: '站点乙',
+          type: SiteType.catvodJs,
+          apiUrl: 'https://b.example.com',
+        ),
+      ]);
+      final manager = SourceManager(
+        storage: storage,
+        catvodJsEngine: _MockRelevanceSearchEngine(),
+      );
+      await manager.init();
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SearchPage(
+              sourceManager: manager,
+              onOpenDetail: (_) {},
+              externalQuery: '天赋',
+              externalQueryNonce: 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      // Exact title visible; unrelated noise hidden by default with counts.
+      expect(find.text('天赋'), findsWidgets);
+      expect(find.text('末日不对劲'), findsNothing);
+      expect(find.text('COMPASS'), findsNothing);
+      expect(find.textContaining('已隐藏低相关 3 条'), findsOneWidget);
+      expect(find.byKey(const ValueKey('search_site_rail')), findsOneWidget);
+      expect(find.textContaining('2/2站'), findsWidgets);
+      // Real score from remarks, never a truncated 评分… remark.
+      expect(find.text('8.5'), findsWidgets);
+      expect(find.textContaining('评分'), findsNothing);
+      expect(find.text('更新至12集'), findsWidgets);
+
+      // Expand all reveals the low-relevance rows.
+      await tester.tap(find.byKey(const ValueKey('search_relevance_toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('末日不对劲'), findsWidgets);
+      expect(find.textContaining('已显示全部'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Nav order 首页/直播/搜索/追剧/设置, live empty state, settings hides TV group on phone and site list is separate page',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final tempDir = Directory.systemTemp.createTempSync('cupox_nav_live_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final storage = StorageService(supportDirectory: tempDir);
+      await storage.init();
+      await storage.saveSites(const [
+        SiteConfig(
+          key: 'vod_a',
+          name: '影视站甲',
+          type: SiteType.catvodJs,
+          apiUrl: 'https://a.example.com/vod.js',
+        ),
+        SiteConfig(
+          key: 'cfg',
+          name: '配置中心',
+          type: SiteType.catvodJs,
+          apiUrl: 'https://a.example.com/cfg.js',
+          indexs: true,
+        ),
+      ]);
+      final manager = SourceManager(storage: storage);
+      await manager.init();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(CupoXApp(sourceManager: manager));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      for (final label in ['首页', '直播', '追剧', '设置']) {
+        expect(find.text(label), findsWidgets, reason: label);
+      }
+      expect(find.text('片库'), findsNothing);
+      expect(find.text('片单'), findsNothing);
+
+      await tester.tap(find.text('直播').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('暂无直播源'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('live_empty_import_btn')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('设置').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      // TV-only group hidden on phone; groups converged.
+      expect(find.text('TV / 快捷操作'), findsNothing);
+      expect(find.text('站源与订阅'), findsOneWidget);
+      expect(find.text('已导入站源'), findsOneWidget);
+      expect(find.text('2 个'), findsOneWidget);
+      // 85-site style list is NOT铺 on settings page.
+      expect(find.text('影视站甲'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('settings_site_list_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        find.byKey(const ValueKey('settings_site_search_field')),
+        findsOneWidget,
+      );
+      expect(find.text('影视站甲'), findsOneWidget);
+      expect(find.text('配置中心'), findsWidgets);
+      expect(find.text('打开配置中心'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -911,36 +1052,6 @@ void main() {
       expect(find.text('cat2-片0'), findsWidgets);
       expect(browseCtrl.offset, lessThan(160));
 
-      // 3. Also verify HomePage background/foreground + manager refresh keeps offset > 500.
-      CupoFocusNavigationTracker.reset();
-      final homeCtrl = ScrollController();
-      addTearDown(homeCtrl.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: CupoTheme.build(),
-          home: Scaffold(
-            body: HomePage(
-              sourceManager: manager,
-              scrollController: homeCtrl,
-              onOpenDetail: (_) {},
-              onPlayItem: (_) {},
-              onResumeHistory: (_) {},
-              onGoSettings: () {},
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
-      homeCtrl.jumpTo(600);
-      await tester.pump();
-      expect(homeCtrl.offset, greaterThan(500));
-
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.runAsync(() => manager.loadHome(forceRefresh: false));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(homeCtrl.offset, greaterThan(500));
       expect(tester.takeException(), isNull);
     },
   );
@@ -1835,9 +1946,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final cards = tester
+      // Default relevance filter: only the two exact 小城良方 cards show;
+      // the unrelated 无图新剧 is held back as low-relevance.
+      var cards = tester
           .widgetList<PosterCard>(find.byType(PosterCard))
           .toList();
+      expect(cards, hasLength(2));
+      await tester.tap(find.byKey(const ValueKey('search_relevance_toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      cards = tester.widgetList<PosterCard>(find.byType(PosterCard)).toList();
       expect(cards, hasLength(3));
       // Card 1 & Card 2 both share cleaned title `小城良方`: Card 2 borrows Card 1's Douban poster!
       expect(
@@ -2569,7 +2687,7 @@ void main() {
       expect(find.byKey(const ValueKey('settings_update_dot')), findsOneWidget);
 
       // Navigate to Settings and verify About & Update card renders new version + channel
-      await tester.tap(find.text('导入订阅'));
+      await tester.tap(find.text('去设置导入'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -2800,7 +2918,7 @@ void main() {
   );
 
   testWidgets(
-    'HomePage zero-source onboarding includes direct QR push button',
+    'Home (browse wall) zero-source banner includes direct QR push button',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final tempDir = Directory.systemTemp.createTempSync(
@@ -2813,18 +2931,11 @@ void main() {
       final manager = SourceManager(storage: storage);
       await manager.init();
 
-      // 1. HomePage zero-source onboarding exposes direct QR push CTA
       await tester.pumpWidget(
         MaterialApp(
           theme: CupoTheme.build(),
           home: Scaffold(
-            body: HomePage(
-              sourceManager: manager,
-              onOpenDetail: (_) {},
-              onPlayItem: (_) {},
-              onResumeHistory: (_) {},
-              onGoSettings: () {},
-            ),
+            body: BrowsePage(sourceManager: manager, onOpenDetail: (_) {}),
           ),
         ),
       );
@@ -3820,6 +3931,59 @@ class _MockPagedBrowseCmsEngine extends CatVodJsEngine {
         title: 'cat$typeId-片$i',
       ),
     );
+  }
+}
+
+class _MockRelevanceSearchEngine extends CatVodJsEngine {
+  _MockRelevanceSearchEngine() : super(httpClient: HttpClient());
+
+  @override
+  Future<List<VodItem>> search(
+    SiteConfig site,
+    String keyword, {
+    bool quick = false,
+    int page = 1,
+  }) async {
+    if (site.key == 'site_a') {
+      return [
+        VodItem(
+          id: 'a1',
+          siteKey: site.key,
+          siteName: site.name,
+          title: '天赋',
+          remarks: '豆瓣评分：8.5 更新至12集',
+        ),
+        VodItem(
+          id: 'a2',
+          siteKey: site.key,
+          siteName: site.name,
+          title: '末日不对劲',
+          remarks: '更新至3集',
+        ),
+        VodItem(
+          id: 'a3',
+          siteKey: site.key,
+          siteName: site.name,
+          title: 'COMPASS',
+        ),
+      ];
+    }
+    return [
+      VodItem(
+        id: 'b1',
+        siteKey: site.key,
+        siteName: site.name,
+        title: '天赋异禀',
+        remarks: '完结',
+      ),
+      VodItem(
+        id: 'b2',
+        siteKey: site.key,
+        siteName: site.name,
+        title: '天赋',
+        remarks: 'HD',
+      ),
+    ];
   }
 }
 

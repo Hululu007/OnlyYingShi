@@ -13,10 +13,8 @@ import 'package:only_yingshi/core/storage/storage_service.dart';
 import 'package:only_yingshi/core/utils/http_client.dart' as net;
 import 'package:only_yingshi/ui/pages/browse_page.dart';
 import 'package:only_yingshi/ui/pages/detail_page.dart';
-import 'package:only_yingshi/ui/pages/home_page.dart';
 import 'package:only_yingshi/ui/pages/search_page.dart';
 import 'package:only_yingshi/ui/theme/cupo_theme.dart';
-import 'package:only_yingshi/ui/widgets/cinema_backdrop.dart';
 import 'package:only_yingshi/ui/widgets/multi_repo_switcher_dialog.dart';
 import 'package:only_yingshi/ui/widgets/poster_card.dart';
 import 'package:only_yingshi/ui/widgets/tv_focusable.dart';
@@ -944,7 +942,7 @@ void main() {
     },
   );
 
-  for (final page in ['browse', 'late', 'search', 'home']) {
+  for (final page in ['browse', 'late', 'search']) {
     testWidgets(
       '$page isolates warehouses sharing site key, category and vod id',
       (tester) async {
@@ -960,13 +958,6 @@ void main() {
             theme: CupoTheme.build(),
             home: Scaffold(
               body: switch (page) {
-                'home' => HomePage(
-                  sourceManager: m,
-                  onOpenDetail: (_) {},
-                  onPlayItem: (_) {},
-                  onResumeHistory: (_) {},
-                  onGoSettings: () {},
-                ),
                 'search' => SearchPage(
                   sourceManager: m,
                   onOpenDetail: (_) {},
@@ -989,16 +980,6 @@ void main() {
           expect(posters(), contains('SearchA'));
           expect(posters(), contains('SearchA'));
         }
-        if (page == 'home') {
-          final gate = Completer<HomePageData>()..complete(home('Updated'));
-          f.fake.queued.add(gate);
-          await tester.runAsync(() => m.loadHome(forceRefresh: true));
-          await tester.pump();
-          expect(
-            tester.widget<CinemaBackdrop>(find.byType(CinemaBackdrop)).title,
-            'Updated',
-          );
-        }
         await tester.runAsync(() async {
           await m.switchRepoRoute(m.repoRoutes.last);
           await f.waitHome();
@@ -1015,11 +996,6 @@ void main() {
                 .controller
                 .text,
             '电影',
-          );
-        } else if (page == 'home') {
-          expect(
-            tester.widget<CinemaBackdrop>(find.byType(CinemaBackdrop)).title,
-            'HomeC',
           );
         } else {
           expect(posters(), contains('BrowseC'));

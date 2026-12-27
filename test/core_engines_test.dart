@@ -10,6 +10,7 @@ import 'package:only_yingshi/core/cloud/local_stream_proxy.dart';
 import 'package:only_yingshi/core/cloud/pan_resolver.dart';
 import 'package:only_yingshi/core/cloud/quark_drive.dart';
 import 'package:only_yingshi/core/cloud/uc_drive.dart';
+import 'package:only_yingshi/core/live/live_models.dart';
 import 'package:only_yingshi/core/metadata/media_meta_service.dart';
 import 'package:only_yingshi/core/models/media_meta.dart';
 import 'package:only_yingshi/core/models/playback_models.dart';
@@ -82,6 +83,32 @@ void main() {
       expect(TitleCleaner.extractScore('8.9'), 8.9);
       expect(TitleCleaner.extractScore('豆瓣: 9.2分'), 9.2);
       expect(TitleCleaner.extractScore('评分：10.0'), 10.0);
+      // Labelled rating inside an episode remark: never the episode number.
+      expect(TitleCleaner.extractScore('更新至12集 评分8.5'), 8.5);
+      expect(TitleCleaner.extractScore('豆瓣评分：8.5 更新至12集'), 8.5);
+      expect(TitleCleaner.extractScore('★7.9'), 7.9);
+      expect(TitleCleaner.extractScore('全24集'), isNull);
+    });
+
+    test('strips rating segment from remarks, keeps episode info', () {
+      expect(TitleCleaner.cleanRemarks('评分：8.5'), isEmpty);
+      expect(TitleCleaner.cleanRemarks('豆瓣评分：8.5 更新至12集'), '更新至12集');
+      expect(TitleCleaner.cleanRemarks('更新至12集 · 评分 8.5分'), '更新至12集');
+      expect(TitleCleaner.cleanRemarks('8.5分'), isEmpty);
+      expect(TitleCleaner.cleanRemarks('更新至12集'), '更新至12集');
+    });
+
+    test('title relevance: exact/high first, fuzzy noise scores low', () {
+      expect(TitleCleaner.titleRelevanceScore('天赋', '天赋'), 100);
+      expect(TitleCleaner.isExactTitleMatch('庆余年', '庆余年第二季'), isTrue);
+      expect(TitleCleaner.isExactTitleMatch('庆余年', '庆余年 (2024)'), isTrue);
+      expect(TitleCleaner.isHighRelevanceTitle('庆余年', '庆余年2'), isTrue);
+      expect(TitleCleaner.isHighRelevanceTitle('坠落2：死点', '坠落2'), isTrue);
+      // The reported noise: unrelated titles must not count as related.
+      expect(TitleCleaner.titleRelevanceScore('天赋', '末日不对劲'), 0);
+      expect(TitleCleaner.titleRelevanceScore('天赋', 'COMPASS'), 0);
+      expect(TitleCleaner.isHighRelevanceTitle('天赋', '天赋异禀'), isFalse);
+      expect(TitleCleaner.isHighRelevanceTitle('天赋', '我有天赋'), isFalse);
     });
 
     test('sorts episodes in natural numeric order', () {
@@ -203,6 +230,87 @@ void main() {
       expect(result.sites.single.name, '猫源JS站');
       expect(result.sites.single.type, SiteType.catvodJs);
       expect(result.warnings, isNotEmpty);
+    });
+  });
+
+  group('Site classification (config center / info sites)', () {
+    SiteConfig site(String key, String name, {bool indexs = false}) =>
+        SiteConfig(
+          key: key,
+          name: name,
+          type: SiteType.catvodJs,
+          apiUrl: 'https://example.com/$key.js',
+          indexs: indexs,
+        );
+
+    test('config center and info sites are not content sites', () {
+      expect(site('cfg', '配置中心').isConfigCenterSite, isTrue);
+      expect(site('cfg', '配置中心').isContentSite, isFalse);
+      expect(site('config_center', '网盘').isConfigCenterSite, isTrue);
+      expect(site('news', '影视资讯').isInfoSite, isTrue);
+      expect(site('idx', '首页推荐', indexs: true).isContentSite, isFalse);
+      expect(site('wogg', '玩偶哥哥').isContentSite, isTrue);
+    });
+
+    test('subscription parser keeps the indexs marker', () {
+      final loader = SubscriptionLoader();
+      final result = loader.parseSubscriptionText(
+        '{"sites":['
+        '{"key":"cfg","name":"配置中心","type":3,"api":"https://e.com/cfg.js","indexs":1},'
+        '{"key":"vod","name":"影视站","type":3,"api":"https://e.com/vod.js"}'
+        ']}',
+        baseUrl: 'https://sub.example.com/tv.json',
+      );
+      expect(result.sites, hasLength(2));
+      final cfg = result.sites.firstWhere((s) => s.key == 'cfg');
+      expect(cfg.indexs, isTrue);
+      expect(cfg.isContentSite, isFalse);
+      expect(
+        result.sites.firstWhere((s) => s.key == 'vod').isContentSite,
+        isTrue,
+      );
+      // Persisted round-trip keeps classification.
+      expect(SiteConfig.fromJson(cfg.toJson()).isContentSite, isFalse);
+    });
+  });
+
+  group('Live playlist parser & config lives', () {
+    test('parses M3U with group/logo and TXT with genre groups', () {
+      final m3u = LivePlaylistParser.parse('''
+#EXTM3U
+#EXTINF:-1 tvg-logo="https://e.com/cctv1.png" group-title="央视",CCTV-1 综合
+https://e.com/cctv1.m3u8
+#EXTINF:-1 group-title="卫视",湖南卫视
+https://e.com/hunan.m3u8
+''');
+      expect(m3u, hasLength(2));
+      expect(m3u.first.name, 'CCTV-1 综合');
+      expect(m3u.first.group, '央视');
+      expect(m3u.first.logoUrl, 'https://e.com/cctv1.png');
+      final txt = LivePlaylistParser.parse('''
+央视,#genre#
+CCTV-1,https://e.com/cctv1.m3u8
+卫视,#genre#
+湖南卫视,https://e.com/hunan.m3u8
+''');
+      expect(txt, hasLength(2));
+      expect(txt.last.group, '卫视');
+    });
+
+    test('config lives and 直播站 auto-detected as live sources', () {
+      final loader = SubscriptionLoader();
+      final result = loader.parseSubscriptionText(
+        '{"sites":['
+        '{"key":"vod","name":"影视站","type":3,"api":"https://e.com/vod.js"},'
+        '{"key":"live1","name":"电视直播","type":0,"api":"https://e.com/live.m3u"}'
+        '],"lives":[{"name":"官方直播","url":"https://e.com/official.m3u"}]}',
+        baseUrl: 'https://sub.example.com/tv.json',
+      );
+      expect(result.sites.map((s) => s.key), ['vod']);
+      expect(
+        result.liveSources.map((s) => s.url),
+        containsAll(['https://e.com/official.m3u', 'https://e.com/live.m3u']),
+      );
     });
   });
 
