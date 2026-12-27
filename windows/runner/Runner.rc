@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.onlyyingshi" "\0"
-            VALUE "FileDescription", "Only影视" "\0"
+            VALUE "FileDescription", "OnlyYingShi" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "only_yingshi" "\0"
+            VALUE "InternalName", "OnlyYingShi" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.onlyyingshi. All rights reserved." "\0"
-            VALUE "OriginalFilename", "only_yingshi.exe" "\0"
-            VALUE "ProductName", "Only影视" "\0"
+            VALUE "OriginalFilename", "OnlyYingShi.exe" "\0"
+            VALUE "ProductName", "OnlyYingShi" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
