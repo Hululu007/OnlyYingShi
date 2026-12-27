@@ -221,7 +221,8 @@ void main() {
         expect(button.hitTestable(), findsOneWidget, reason: id);
         expect(find.text('+10s'), findsNothing);
       }
-      await _press(t, left);
+      // drawer -> aspect -> tracks (danmaku pill is before tracks, so the
+      // leftward count from drawer is unchanged).
       await _press(t, left);
       await _press(t, left);
       _focused('tracks');
