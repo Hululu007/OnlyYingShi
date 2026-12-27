@@ -809,6 +809,316 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
     });
   });
 
+  group('DanmakuSettings extended (v1.1.8)', () {
+    test('old JSON without new fields decodes to defaults', () {
+      final old = DanmakuSettings.fromJson({
+        'enabled': true,
+        'customApiUrl': 'https://example.com/{title}',
+        'opacity': 0.6,
+        'fontSize': 22,
+        'speed': 1.4,
+        'blockedWords': ['广告'],
+        'area': 'half',
+        'maxOnScreen': 40,
+      });
+      expect(old.autoLoad, isTrue);
+      expect(old.sourceMode, DanmakuSourceMode.auto);
+      expect(old.maxLines, 0);
+      expect(old.topMargin, 0);
+      expect(old.showScroll && old.showTop && old.showBottom, isTrue);
+      expect(old.colorMode, DanmakuColorMode.original);
+      expect(old.bold, isTrue);
+      expect(old.strokeLevel, DanmakuStrokeLevel.light);
+      expect(old.fancyEnabled, isFalse);
+      expect(old.fancyProbability, 0.1);
+      expect(old.fancyRoleName, '');
+      // Round trip preserves every new field.
+      const full = DanmakuSettings(
+        autoLoad: false,
+        sourceMode: DanmakuSourceMode.custom,
+        maxLines: 6,
+        topMargin: 48,
+        lineSpacing: 1.3,
+        delaySeconds: -2.5,
+        showScroll: false,
+        showTop: false,
+        colorMode: DanmakuColorMode.rainbow,
+        customColorArgb: 0xFF40C4FF,
+        bold: false,
+        strokeLevel: DanmakuStrokeLevel.strong,
+        fancyEnabled: true,
+        fancyProbability: 0.35,
+        fancyStyle: DanmakuFancyStyle.glow,
+        fancyRoleName: '阿甘',
+      );
+      expect(DanmakuSettings.fromJson(full.toJson()), full);
+    });
+
+    test('clamps new fields and legacy spellings decode', () {
+      final clamped = const DanmakuSettings(
+        maxLines: 99,
+        topMargin: 9999,
+        lineSpacing: 9,
+        delaySeconds: -99,
+        fancyProbability: 2,
+        fancyRoleName: '一二三四五六七八九十甲乙丙丁',
+      ).normalized();
+      expect(clamped.maxLines, 40);
+      expect(clamped.topMargin, 240);
+      expect(clamped.lineSpacing, 2.0);
+      expect(clamped.delaySeconds, -30);
+      expect(clamped.fancyProbability, 1.0);
+      expect(clamped.fancyRoleName.length, 12);
+
+      final legacy = DanmakuSettings.fromJson({
+        'colorful': false,
+        'line_spacing': 'loose',
+        'font_weight': 'normal',
+        'stroke': 'strong',
+        'delay_seconds': '5',
+        'source': 'cat',
+        'show_top': false,
+      });
+      expect(legacy.colorMode, DanmakuColorMode.white);
+      expect(legacy.lineSpacing, 1.3);
+      expect(legacy.bold, isFalse);
+      expect(legacy.strokeLevel, DanmakuStrokeLevel.strong);
+      expect(legacy.delaySeconds, 5);
+      expect(legacy.sourceMode, DanmakuSourceMode.cat);
+      expect(legacy.showTop, isFalse);
+    });
+
+    test('color modes resolve render colors', () {
+      const item = DanmakuItem(
+        time: Duration(seconds: 1),
+        text: '红',
+        colorArgb: 0xFFFF0000,
+      );
+      int rgb(DanmakuSettings s) => s.colorArgbFor(item) & 0xFFFFFF;
+      expect(rgb(const DanmakuSettings()), 0xFF0000);
+      expect(
+        rgb(const DanmakuSettings(colorMode: DanmakuColorMode.white)),
+        0xFFFFFF,
+      );
+      expect(
+        rgb(
+          const DanmakuSettings(
+            colorMode: DanmakuColorMode.custom,
+            customColorArgb: 0xFF40C4FF,
+          ),
+        ),
+        0x40C4FF,
+      );
+      final rainbow = const DanmakuSettings(
+        colorMode: DanmakuColorMode.rainbow,
+      );
+      // Deterministic per item, saturated (not white/grey).
+      expect(rainbow.colorArgbFor(item), rainbow.colorArgbFor(item));
+      expect(rgb(rainbow), isNot(0xFFFFFF));
+      // Alpha follows opacity.
+      expect(const DanmakuSettings(opacity: 0.5).colorArgbFor(item) >> 24, 128);
+    });
+
+    test('fancy draw is deterministic, probability and prefix apply', () {
+      final items = [
+        for (var i = 0; i < 200; i++)
+          DanmakuItem(
+            time: Duration(seconds: i),
+            text: '弹幕$i',
+          ),
+      ];
+      const none = DanmakuSettings(fancyEnabled: true, fancyProbability: 0);
+      const all = DanmakuSettings(
+        fancyEnabled: true,
+        fancyProbability: 1,
+        fancyRoleName: '阿甘',
+      );
+      const half = DanmakuSettings(fancyEnabled: true, fancyProbability: 0.5);
+      expect(items.where(none.isFancy), isEmpty);
+      expect(items.where(all.isFancy), hasLength(200));
+      final halfCount = items.where(half.isFancy).length;
+      expect(halfCount, inInclusiveRange(60, 140));
+      expect(items.where(half.isFancy).length, halfCount); // stable
+      expect(all.displayTextFor(items.first), '【阿甘】弹幕0');
+      expect(
+        const DanmakuSettings().displayTextFor(items.first),
+        '弹幕0',
+      ); // disabled: no prefix
+      expect(all.resetFancy().fancyEnabled, isFalse);
+      expect(all.resetFancy().fancyRoleName, '');
+    });
+
+    test('autoLoad and sourceMode gate candidates', () {
+      const context = DanmakuRequestContext(title: '仙逆', episodeName: '第3集');
+      List<DanmakuSourceKind> kinds(
+        DanmakuSettings settings, {
+        bool manual = false,
+      }) => DanmakuSources.resolveCandidates(
+        context: context,
+        settings: settings,
+        playPayload: {
+          'extra': {'danmaku': 'https://example.com/exact.xml'},
+        },
+        pendingDanmuUrl: 'https://example.com/pushed.xml',
+        danmuSearchUrl: 'http://127.0.0.1:2333/website/danmu/fe',
+        manual: manual,
+      ).map((c) => c.kind).toList();
+
+      const custom = 'https://api.example.com/dm?name={title}';
+      expect(
+        kinds(const DanmakuSettings(customApiUrl: custom)),
+        containsAll([
+          DanmakuSourceKind.playExtra,
+          DanmakuSourceKind.customApi,
+          DanmakuSourceKind.configSearchPage,
+        ]),
+      );
+      // autoLoad off: nothing until manual.
+      expect(
+        kinds(const DanmakuSettings(autoLoad: false, customApiUrl: custom)),
+        isEmpty,
+      );
+      expect(
+        kinds(
+          const DanmakuSettings(autoLoad: false, customApiUrl: custom),
+          manual: true,
+        ),
+        isNotEmpty,
+      );
+      // cat only: no custom API. custom only: no cat sources.
+      expect(
+        kinds(
+          const DanmakuSettings(
+            sourceMode: DanmakuSourceMode.cat,
+            customApiUrl: custom,
+          ),
+        ),
+        isNot(contains(DanmakuSourceKind.customApi)),
+      );
+      expect(
+        kinds(
+          const DanmakuSettings(
+            sourceMode: DanmakuSourceMode.custom,
+            customApiUrl: custom,
+          ),
+        ),
+        everyElement(DanmakuSourceKind.customApi),
+      );
+    });
+
+    test('allocator honors mode switches, lines, margin, spacing, delay', () {
+      List<DanmakuItem> many(DanmakuMode mode) => [
+        for (var i = 0; i < 30; i++)
+          DanmakuItem(
+            time: const Duration(seconds: 1),
+            text: '弹幕$i',
+            mode: mode,
+          ),
+      ];
+      double widthOf(DanmakuItem item) => item.text.length * 18.0;
+      List<DanmakuPlacement> layout(
+        DanmakuSettings settings,
+        List<DanmakuItem> items, {
+        Duration position = const Duration(seconds: 2),
+      }) => DanmakuLaneAllocator(items: items, settings: settings).layout(
+        position: position,
+        viewportWidth: 800,
+        viewportHeight: 450,
+        textWidthOf: widthOf,
+      );
+
+      expect(
+        layout(
+          const DanmakuSettings(showScroll: false),
+          many(DanmakuMode.scroll),
+        ),
+        isEmpty,
+      );
+      expect(
+        layout(const DanmakuSettings(showTop: false), many(DanmakuMode.top)),
+        isEmpty,
+      );
+      expect(
+        layout(
+          const DanmakuSettings(showBottom: false),
+          many(DanmakuMode.bottom),
+        ),
+        isEmpty,
+      );
+      // Display lines cap lanes even in full-screen area.
+      final lined = layout(
+        const DanmakuSettings(area: DanmakuArea.full, maxLines: 3),
+        many(DanmakuMode.scroll),
+      );
+      expect(lined, hasLength(3));
+      // Top margin shifts the first lane down.
+      final margined = layout(
+        const DanmakuSettings(topMargin: 60),
+        many(DanmakuMode.scroll),
+      );
+      expect(margined.every((p) => p.y >= 60), isTrue);
+      expect(margined.map((p) => p.y).reduce((a, b) => a < b ? a : b), 60);
+      // Line spacing widens lane pitch.
+      final spaced = layout(
+        const DanmakuSettings(area: DanmakuArea.full, lineSpacing: 2),
+        many(DanmakuMode.scroll),
+      );
+      final ys = spaced.map((p) => p.y).toSet().toList()..sort();
+      expect(ys[1] - ys[0], closeTo(18 * 1.4 * 2, 0.01));
+      // Delay: +5s means a 1s item is not yet visible at 2s, visible at 7s.
+      const delayed = DanmakuSettings(delaySeconds: 5);
+      expect(layout(delayed, many(DanmakuMode.scroll)), isEmpty);
+      expect(
+        layout(
+          delayed,
+          many(DanmakuMode.scroll),
+          position: const Duration(seconds: 7),
+        ),
+        isNotEmpty,
+      );
+      // Fancy: placement flagged and text carries the role prefix.
+      final fancy = layout(
+        const DanmakuSettings(
+          fancyEnabled: true,
+          fancyProbability: 1,
+          fancyRoleName: '阿甘',
+        ),
+        many(DanmakuMode.scroll),
+      );
+      expect(fancy.every((p) => p.fancy), isTrue);
+      expect(fancy.first.item.text, startsWith('【阿甘】'));
+    });
+
+    test('legacy generic danmaku prefs migrate into settings', () async {
+      SharedPreferences.setMockInitialValues({
+        'cupox.setting.danmaku.show_top': false,
+        'cupox.setting.danmaku.colorful': false,
+        'cupox.setting.danmaku.line_spacing': 'compact',
+        'cupox.setting.danmaku.stroke': 'strong',
+        'cupox.setting.danmaku.font_weight': 'bold',
+        'cupox.setting.danmaku.delay_seconds': '-2',
+        'cupox.setting.danmaku.source': 'custom',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final storage = StorageService(
+        preferences: prefs,
+        supportDirectory: Directory.systemTemp,
+      );
+      final settings = storage.danmakuSettings;
+      expect(settings.showTop, isFalse);
+      expect(settings.colorMode, DanmakuColorMode.white);
+      expect(settings.lineSpacing, 0.85);
+      expect(settings.strokeLevel, DanmakuStrokeLevel.strong);
+      expect(settings.bold, isTrue);
+      expect(settings.delaySeconds, -2);
+      expect(settings.sourceMode, DanmakuSourceMode.custom);
+      // Saving persists migrated values; new JSON wins afterwards.
+      await storage.setDanmakuSettings(settings.copyWith(showTop: true));
+      expect(storage.danmakuSettings.showTop, isTrue);
+      expect(storage.danmakuSettings.colorMode, DanmakuColorMode.white);
+    });
+  });
+
   group('DanmakuOverlay', () {
     final items = [
       const DanmakuItem(time: Duration(seconds: 1), text: '滚动弹幕'),

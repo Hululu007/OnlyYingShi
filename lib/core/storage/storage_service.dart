@@ -11,6 +11,7 @@ import '../live/live_models.dart';
 import '../models/media_meta.dart';
 import '../models/playback_models.dart';
 import '../player/danmaku.dart';
+import '../player/player_settings.dart';
 import '../models/site_config.dart';
 import '../models/vod_item.dart';
 
@@ -157,6 +158,36 @@ class StorageService {
     await _requirePrefs.setString(_kActiveSiteKey, key.trim());
   }
 
+  /// User site-management overrides （启停/改名/排序/删除墓碑）, keyed by a
+  /// hash of the site identity (see SourceManager). Kept apart from
+  /// [_kSitesJson] so a subscription refresh — which replaces the site
+  /// list wholesale — cannot wipe the user's edits. Contains no
+  /// credentials: identity keys are hashes, values are name/flags/order.
+  static const String _kSiteOverridesJson = 'cupox.site_overrides_json';
+
+  String get siteOverridesJson => _prefs?.getString(_kSiteOverridesJson) ?? '';
+
+  Future<void> saveSiteOverridesJson(String json) async {
+    if (json.isEmpty || json == '{}') {
+      await _requirePrefs.remove(_kSiteOverridesJson);
+      return;
+    }
+    await _requirePrefs.setString(_kSiteOverridesJson, json);
+  }
+
+  /// 跨订阅共享网盘 Cookie: free for everyone, default ON (the historic
+  /// behaviour). ON: pan credentials saved in secure storage are reused
+  /// by every imported subscription/bundle. OFF: each bundle only ever
+  /// sees credentials saved while that same bundle was in use.
+  static const String sharePanCookieSettingKey =
+      'subscription.share_pan_cookie';
+
+  bool get sharePanCookieAcrossSubscriptions =>
+      boolSetting(sharePanCookieSettingKey, defaultValue: true);
+
+  Future<void> setSharePanCookieAcrossSubscriptions(bool value) =>
+      setBoolSetting(sharePanCookieSettingKey, value);
+
   // ---------------------------------------------------------------------------
   // Watch History (max 200, keyed by siteKey::vodId)
   // ---------------------------------------------------------------------------
@@ -227,6 +258,179 @@ class StorageService {
 
   Future<void> setDoubleSetting(String key, double value) =>
       _requirePrefs.setDouble('$_kSettingPrefix$key', value);
+
+  bool hasSetting(String key) =>
+      _prefs?.containsKey('$_kSettingPrefix$key') ?? false;
+
+  // --- 播放器设置 (typed, consumed by PlayerPage; see PlayerSettingKeys) ---
+  bool get playerPreferLandscape =>
+      boolSetting(PlayerSettingKeys.preferLandscape, defaultValue: true);
+  bool get playerBackgroundPause =>
+      boolSetting(PlayerSettingKeys.backgroundPause, defaultValue: true);
+  bool get playerResumePrompt =>
+      boolSetting(PlayerSettingKeys.resumePrompt, defaultValue: false);
+  bool get playerRememberProgress =>
+      boolSetting(PlayerSettingKeys.rememberProgress, defaultValue: true);
+  bool get playerAutoNextEpisode =>
+      boolSetting(PlayerSettingKeys.autoNextEpisode, defaultValue: true);
+  bool get playerAutoSkipIntroOutro =>
+      boolSetting(PlayerSettingKeys.autoSkipIntroOutro, defaultValue: true);
+  bool get playerSystemVolume =>
+      boolSetting(PlayerSettingKeys.systemVolume, defaultValue: true);
+  bool get playerPreloadNext =>
+      boolSetting(PlayerSettingKeys.preloadNext, defaultValue: true);
+  bool get playerPreloadWifiOnly =>
+      boolSetting(PlayerSettingKeys.preloadWifiOnly, defaultValue: true);
+  bool get playerShowInfo =>
+      boolSetting(PlayerSettingKeys.showInfo, defaultValue: true);
+  bool get playerShowMediaBadges =>
+      boolSetting(PlayerSettingKeys.showMediaBadges, defaultValue: true);
+  bool get playerShowTitleLogo =>
+      boolSetting(PlayerSettingKeys.showTitleLogo, defaultValue: true);
+  bool get playerMpvCache =>
+      boolSetting(PlayerSettingKeys.mpvCache, defaultValue: true);
+  bool get playerMpvDiskCache =>
+      boolSetting(PlayerSettingKeys.mpvDiskCache, defaultValue: false);
+
+  int get playerSeekSeconds =>
+      PlayerSettings.seekSeconds(stringSetting(PlayerSettingKeys.seekSeconds));
+  double get playerLongPressSpeed => PlayerSettings.longPressSpeed(
+    stringSetting(PlayerSettingKeys.longPressSpeed),
+  );
+  int get playerPreloadTriggerPercent => PlayerSettings.preloadTriggerPercent(
+    stringSetting(PlayerSettingKeys.preloadTrigger),
+  );
+  int? get playerBufferLimitSecs => PlayerSettings.bufferLimitSecs(
+    stringSetting(PlayerSettingKeys.bufferLimit),
+  );
+  int? get playerBackBufferSecs => PlayerSettings.backBufferSecs(
+    stringSetting(PlayerSettingKeys.backBuffer),
+  );
+  double get playerSubtitleOpacity => PlayerSettings.subtitleOpacity(
+    stringSetting(PlayerSettingKeys.subtitleOpacity),
+  );
+  String get playerSubtitleColor =>
+      stringSetting(PlayerSettingKeys.subtitleColor, defaultValue: 'white');
+  String get playerSubtitleBorder =>
+      stringSetting(PlayerSettingKeys.subtitleBorder, defaultValue: 'thin');
+  String get playerSubtitleBackground =>
+      stringSetting(PlayerSettingKeys.subtitleBackground, defaultValue: 'none');
+  int get playerMpvNetworkTimeoutSecs => PlayerSettings.networkTimeoutSecs(
+    stringSetting(PlayerSettingKeys.mpvNetworkTimeout),
+  );
+  String get playerMpvFramedrop =>
+      PlayerSettings.framedrop(stringSetting(PlayerSettingKeys.mpvFramedrop));
+  int get playerMpvVolumeMax =>
+      PlayerSettings.volumeMax(stringSetting(PlayerSettingKeys.mpvVolumeMax));
+  String get playerHwdecMode =>
+      stringSetting(PlayerSettingKeys.hwdecMode, defaultValue: 'auto');
+
+  /// Explicit 画面填充 choice mapped to a `PlayerAspectSpec.id`, or `null`
+  /// when never set (player then falls back to [aspectRatioMode]).
+  String? get playerAspectSpecIdOverride =>
+      hasSetting(PlayerSettingKeys.aspectFill)
+      ? PlayerSettings.aspectFillToSpecId(
+          stringSetting(PlayerSettingKeys.aspectFill),
+        )
+      : null;
+
+  /// Explicit 字幕大小 scale, or `null` when never set (player then uses
+  /// the in-player sheet's [subtitleScale]).
+  double? get playerSubtitleScaleOverride =>
+      hasSetting(PlayerSettingKeys.subtitleSize)
+      ? PlayerSettings.subtitleSizeScale(
+          stringSetting(PlayerSettingKeys.subtitleSize),
+        )
+      : null;
+
+  /// Explicit 字幕底部位置 margin, or `null` when never set.
+  double? get playerSubtitleBottomMarginOverride =>
+      hasSetting(PlayerSettingKeys.subtitleBottom)
+      ? PlayerSettings.subtitleBottomMargin(
+          stringSetting(PlayerSettingKeys.subtitleBottom),
+        )
+      : null;
+
+  String? get supportDirectoryPath => _supportDir?.path;
+
+  /// On-disk mpv cache directory (only used when 磁盘缓存 is enabled).
+  Directory get mpvCacheDirectory =>
+      Directory('${_supportDir?.path ?? ''}${Platform.pathSeparator}mpv-cache');
+
+  // --- 缓冲文件管理 -------------------------------------------------------
+  /// Files/dirs the 清理缓冲缓存 action really removes: media-meta disk
+  /// cache, home snapshot, mpv on-disk cache and the poster image cache
+  /// (`libCachedImageData`, flutter_cache_manager's directory under temp).
+  Future<List<FileSystemEntity>> _playbackCacheEntries({
+    Directory? tempDirectory,
+  }) async {
+    final support = await _ensureSupportDir();
+    Directory? temp = tempDirectory;
+    if (temp == null) {
+      try {
+        temp = await getTemporaryDirectory();
+      } catch (_) {
+        // path_provider unavailable (tests/headless): support caches only.
+        temp = null;
+      }
+    }
+    String join(Directory dir, String name) =>
+        '${dir.path}${Platform.pathSeparator}$name';
+    return [
+      File(join(support, mediaMetaCacheFileName)),
+      File(join(support, homeSnapshotFileName)),
+      Directory(join(support, 'mpv-cache')),
+      if (temp != null) Directory(join(temp, 'libCachedImageData')),
+    ];
+  }
+
+  static Future<int> _entityBytes(FileSystemEntity entity) async {
+    try {
+      if (entity is File) {
+        return entity.existsSync() ? await entity.length() : 0;
+      }
+      if (entity is Directory && entity.existsSync()) {
+        var total = 0;
+        await for (final child in entity.list(recursive: true)) {
+          if (child is File) total += await child.length();
+        }
+        return total;
+      }
+    } catch (_) {
+      // Unreadable cache entries count as 0 rather than failing settings.
+    }
+    return 0;
+  }
+
+  Future<int> playbackCacheUsageBytes({Directory? tempDirectory}) async {
+    var total = 0;
+    for (final entry in await _playbackCacheEntries(
+      tempDirectory: tempDirectory,
+    )) {
+      total += await _entityBytes(entry);
+    }
+    return total;
+  }
+
+  /// Deletes the playback caches and returns the bytes freed. Also drops
+  /// the in-memory meta/home caches so stale data cannot be re-flushed.
+  Future<int> clearPlaybackCache({Directory? tempDirectory}) async {
+    final entries = await _playbackCacheEntries(tempDirectory: tempDirectory);
+    var freed = 0;
+    for (final entry in entries) {
+      freed += await _entityBytes(entry);
+      try {
+        if (entry.existsSync()) await entry.delete(recursive: true);
+      } catch (_) {
+        // A locked cache file must not fail the whole cleanup.
+      }
+    }
+    _metaCacheDisk = <String, MediaMeta>{};
+    _metaCacheLoadFuture = null;
+    _homeSnapshotsDisk = <String, dynamic>{};
+    _homeSnapshotsLoadFuture = null;
+    return freed;
+  }
 
   /// Backup export: sites/favorites/history/live/search + preferences.
   /// Credentials (cloud cookies, TMDB token, subscription URL which may
@@ -769,16 +973,85 @@ class StorageService {
   /// corrupted stored JSON.
   DanmakuSettings get danmakuSettings {
     final raw = _prefs?.getString(_kDanmakuSettingsJson);
-    if (raw == null || raw.isEmpty) return DanmakuSettings.defaults;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        return DanmakuSettings.fromJson(Map<String, dynamic>.from(decoded));
+    Map<String, dynamic> json = const {};
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) json = Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        // Corrupted settings fall back to defaults (+ legacy overlay).
       }
-    } catch (_) {
-      // Corrupted settings fall back to defaults.
     }
-    return DanmakuSettings.defaults;
+    var settings = DanmakuSettings.fromJson(json);
+    // Legacy generic danmaku rows (danmaku.show_top / colorful /
+    // line_spacing / stroke / font_weight / delay_seconds / source)
+    // were persisted but never consumed. Honor values the user already
+    // picked until the unified settings JSON carries the new fields;
+    // the next save writes them into the JSON and this overlay stops
+    // applying for those fields.
+    bool legacyHas(String key) =>
+        _prefs?.containsKey('$_kSettingPrefix$key') ?? false;
+    if (!json.containsKey('sourceMode') && legacyHas('danmaku.source')) {
+      settings = settings.copyWith(
+        sourceMode: DanmakuSourceMode.fromValue(
+          stringSetting('danmaku.source', defaultValue: 'auto'),
+        ),
+      );
+    }
+    if (!json.containsKey('showTop') && legacyHas('danmaku.show_top')) {
+      settings = settings.copyWith(
+        showTop: boolSetting('danmaku.show_top', defaultValue: true),
+      );
+    }
+    if (!json.containsKey('showBottom') && legacyHas('danmaku.show_bottom')) {
+      settings = settings.copyWith(
+        showBottom: boolSetting('danmaku.show_bottom', defaultValue: true),
+      );
+    }
+    if (!json.containsKey('colorMode') && legacyHas('danmaku.colorful')) {
+      settings = settings.copyWith(
+        colorMode: boolSetting('danmaku.colorful', defaultValue: true)
+            ? DanmakuColorMode.original
+            : DanmakuColorMode.white,
+      );
+    }
+    if (!json.containsKey('lineSpacing') && legacyHas('danmaku.line_spacing')) {
+      settings = settings.copyWith(
+        lineSpacing: switch (stringSetting(
+          'danmaku.line_spacing',
+          defaultValue: 'normal',
+        )) {
+          'compact' => 0.85,
+          'loose' => 1.3,
+          _ => 1.0,
+        },
+      );
+    }
+    if (!json.containsKey('strokeLevel') && legacyHas('danmaku.stroke')) {
+      settings = settings.copyWith(
+        strokeLevel: DanmakuStrokeLevel.fromValue(
+          stringSetting('danmaku.stroke', defaultValue: 'light'),
+        ),
+      );
+    }
+    if (!json.containsKey('bold') && legacyHas('danmaku.font_weight')) {
+      settings = settings.copyWith(
+        bold:
+            stringSetting('danmaku.font_weight', defaultValue: 'normal') ==
+            'bold',
+      );
+    }
+    if (!json.containsKey('delaySeconds') &&
+        legacyHas('danmaku.delay_seconds')) {
+      settings = settings.copyWith(
+        delaySeconds:
+            double.tryParse(
+              stringSetting('danmaku.delay_seconds', defaultValue: '0'),
+            ) ??
+            0,
+      );
+    }
+    return settings;
   }
 
   Future<void> setDanmakuSettings(DanmakuSettings settings) async {

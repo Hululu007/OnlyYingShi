@@ -650,6 +650,10 @@ class SearchPageState extends State<SearchPage> {
       if (byScore != 0) return byScore;
       final byGroup = (rankOf[a] ?? 0).compareTo(rankOf[b] ?? 0);
       if (byGroup != 0) return byGroup;
+      // User drag order （站源管理） inside the priority group, before
+      // arrival order, so reordering sites reorders equal results.
+      final bySiteOrder = a.chunk.siteOrder.compareTo(b.chunk.siteOrder);
+      if (bySiteOrder != 0) return bySiteOrder;
       return a.seq.compareTo(b.seq);
     });
     _visibleCardsCache = visible;

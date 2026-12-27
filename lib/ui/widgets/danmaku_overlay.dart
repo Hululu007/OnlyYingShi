@@ -269,32 +269,84 @@ class _DanmakuPainter extends CustomPainter {
   static final Map<String, TextPainter> _painterCache = {};
   static const int _maxCachedPainters = 256;
 
-  TextStyle _styleFor(DanmakuItem item) {
-    final color = Color(item.colorArgb).withValues(alpha: settings.opacity);
-    return TextStyle(
-      color: color,
-      fontSize: settings.fontSize * item.fontScale,
-      fontWeight: FontWeight.w600,
-      height: 1.2,
-      shadows: [
+  /// Accent color for fancy decoration (hash hue, full saturation).
+  Color _fancyAccent(DanmakuItem item) {
+    final hue = (DanmakuSettings.itemHash(item) % 360).toDouble();
+    return HSVColor.fromAHSV(1, hue, 0.8, 1).toColor();
+  }
+
+  List<Shadow> _shadowsFor(DanmakuItem item, bool fancy) {
+    final opacity = settings.opacity;
+    if (fancy && settings.fancyStyle == DanmakuFancyStyle.glow) {
+      final accent = _fancyAccent(item);
+      return [
+        Shadow(color: accent.withValues(alpha: 0.9 * opacity), blurRadius: 6),
+        Shadow(color: accent.withValues(alpha: 0.7 * opacity), blurRadius: 12),
         Shadow(
-          color: Colors.black.withValues(alpha: 0.85 * settings.opacity),
+          color: Colors.black.withValues(alpha: 0.8 * opacity),
           blurRadius: 2,
           offset: const Offset(0.8, 0.8),
         ),
+      ];
+    }
+    return switch (settings.strokeLevel) {
+      DanmakuStrokeLevel.none => const [],
+      DanmakuStrokeLevel.light => [
         Shadow(
-          color: Colors.black.withValues(alpha: 0.6 * settings.opacity),
+          color: Colors.black.withValues(alpha: 0.85 * opacity),
+          blurRadius: 2,
+          offset: const Offset(0.8, 0.8),
+        ),
+      ],
+      DanmakuStrokeLevel.strong => [
+        Shadow(
+          color: Colors.black.withValues(alpha: 0.95 * opacity),
+          blurRadius: 1,
+          offset: const Offset(1, 1),
+        ),
+        Shadow(
+          color: Colors.black.withValues(alpha: 0.95 * opacity),
+          blurRadius: 1,
+          offset: const Offset(-1, -1),
+        ),
+        Shadow(
+          color: Colors.black.withValues(alpha: 0.95 * opacity),
+          blurRadius: 1,
+          offset: const Offset(1, -1),
+        ),
+        Shadow(
+          color: Colors.black.withValues(alpha: 0.95 * opacity),
+          blurRadius: 1,
+          offset: const Offset(-1, 1),
+        ),
+        Shadow(
+          color: Colors.black.withValues(alpha: 0.6 * opacity),
           blurRadius: 4,
         ),
       ],
+    };
+  }
+
+  TextStyle _styleFor(DanmakuItem item, {bool fancy = false}) {
+    var color = Color(settings.colorArgbFor(item));
+    if (fancy && settings.fancyStyle == DanmakuFancyStyle.rainbow) {
+      color = _fancyAccent(item).withValues(alpha: settings.opacity);
+    }
+    return TextStyle(
+      color: color,
+      fontSize: settings.fontSize * item.fontScale,
+      fontWeight: (settings.bold || fancy) ? FontWeight.w700 : FontWeight.w400,
+      height: 1.2,
+      shadows: _shadowsFor(item, fancy),
     );
   }
 
-  TextPainter _painterFor(DanmakuItem item) {
-    final style = _styleFor(item);
+  TextPainter _painterFor(DanmakuItem item, {bool fancy = false}) {
+    final style = _styleFor(item, fancy: fancy);
     final key =
         '${item.text}|${style.fontSize}|${style.color!.toARGB32()}|'
-        '${textScaler.scale(1)}';
+        '${style.fontWeight!.value}|${style.shadows?.length ?? 0}|'
+        '${fancy ? settings.fancyStyle.name : '-'}|${textScaler.scale(1)}';
     final cached = _painterCache[key];
     if (cached != null) return cached;
     final painter = TextPainter(
@@ -314,6 +366,52 @@ class _DanmakuPainter extends CustomPainter {
     return painter;
   }
 
+  /// Badge pill / outline frame behind fancy text.
+  void _paintFancyBackdrop(
+    Canvas canvas,
+    DanmakuPlacement placement,
+    TextPainter painter,
+    double dy,
+  ) {
+    final style = settings.fancyStyle;
+    if (style != DanmakuFancyStyle.badge && style != DanmakuFancyStyle.frame) {
+      return;
+    }
+    final accent = _fancyAccent(placement.item);
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(
+        placement.x - 6,
+        dy - 2,
+        painter.width + 12,
+        painter.height + 4,
+      ),
+      const Radius.circular(999),
+    );
+    if (style == DanmakuFancyStyle.badge) {
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = accent.withValues(alpha: 0.55 * settings.opacity)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = accent.withValues(alpha: 0.9 * settings.opacity)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    } else {
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = accent.withValues(alpha: 0.95 * settings.opacity)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
@@ -321,15 +419,21 @@ class _DanmakuPainter extends CustomPainter {
       position: position,
       viewportWidth: size.width,
       viewportHeight: size.height,
-      textWidthOf: (item) => _painterFor(item).width,
+      // Width must match the painted (possibly fancy/bold) glyphs;
+      // fancy verdict is per timeline index, approximated here by the
+      // same deterministic draw the allocator used.
+      textWidthOf: (item) =>
+          _painterFor(item, fancy: settings.fancyEnabled).width,
     );
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     for (final placement in placements) {
-      final painter = _painterFor(placement.item);
+      final painter = _painterFor(placement.item, fancy: placement.fancy);
       // Vertically center the glyphs in the lane.
-      final laneHeight = settings.fontSize * 1.4;
-      final dy = placement.y + (laneHeight - painter.height) / 2;
+      final dy = placement.y + (settings.laneHeight - painter.height) / 2;
+      if (placement.fancy) {
+        _paintFancyBackdrop(canvas, placement, painter, dy);
+      }
       painter.paint(canvas, Offset(placement.x, dy));
     }
     canvas.restore();

@@ -179,7 +179,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Only影视 v1.1.6 · 猫源播放器'), findsOneWidget);
+    expect(find.text('Only影视 v$kAppVersion · 猫源播放器'), findsOneWidget);
     expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
@@ -800,7 +800,7 @@ void main() {
       expect(barRect.left, 16);
       expect(barRect.bottom, 844 - 14);
       expect(barRect.height, 64);
-      expect(circleRect.height, 52);
+      expect(circleRect.height, 64);
       expect(circleRect.center.dy, barRect.center.dy);
       expect(circleRect.right, 390 - 16);
 
@@ -863,7 +863,7 @@ void main() {
       expect(find.text('天赋'), findsWidgets);
       expect(find.text('末日不对劲'), findsNothing);
       expect(find.text('COMPASS'), findsNothing);
-      expect(find.textContaining('已隐藏低相关 3 条'), findsOneWidget);
+      expect(find.textContaining('展开全部（另有 3 条低相关）'), findsOneWidget);
       expect(find.byKey(const ValueKey('search_site_rail')), findsOneWidget);
       expect(find.textContaining('2/2站'), findsWidgets);
       // Real score from remarks, never a truncated 评分… remark.
@@ -876,7 +876,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('末日不对劲'), findsWidgets);
-      expect(find.textContaining('已显示全部'), findsOneWidget);
+      expect(find.textContaining('只看精确/高相关'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1030,11 +1030,21 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
 
-      final cat2Pill = find.byKey(const ValueKey('browse_cat_2'));
+      // Category strip now sits at the very top (v1.1.7 top bar), so at
+      // offset 160 the pill is scrolled out of the viewport: locate it
+      // offstage, then land focus on it without any arrow key.
+      final cat2Pill = find.byKey(
+        const ValueKey('browse_cat_2'),
+        skipOffstage: false,
+      );
       expect(cat2Pill, findsOneWidget);
       final cat2Focus = Focus.of(
         tester.element(
-          find.descendant(of: cat2Pill, matching: find.byType(MouseRegion)),
+          find.descendant(
+            of: cat2Pill,
+            matching: find.byType(MouseRegion, skipOffstage: false),
+            skipOffstage: false,
+          ),
         ),
       );
       cat2Focus.requestFocus();
@@ -1061,12 +1071,16 @@ void main() {
       // cat 2: ensureVisible + 120ms autoSelectOnFocus MUST engage & switch!
       browseCtrl.jumpTo(160);
       await tester.pump();
-      final cat2PillFresh = find.byKey(const ValueKey('browse_cat_2'));
+      final cat2PillFresh = find.byKey(
+        const ValueKey('browse_cat_2'),
+        skipOffstage: false,
+      );
       final cat2FocusFresh = Focus.of(
         tester.element(
           find.descendant(
             of: cat2PillFresh,
-            matching: find.byType(MouseRegion),
+            matching: find.byType(MouseRegion, skipOffstage: false),
+            skipOffstage: false,
           ),
         ),
       );
@@ -3542,6 +3556,15 @@ void main() {
           findsNothing,
         );
         expect(find.textContaining('当前预览：'), findsNothing);
+        // Episode list sits below the tall backdrop; on short landscape
+        // viewports (812x375) it starts outside viewport+cache, so scroll
+        // it into view before asserting/rendering its tiles.
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('episode_long_list')),
+          240,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('episode_long_list')), findsOneWidget);
 
         final tile0Finder = find.byKey(const ValueKey('detail_episode_tile_0'));

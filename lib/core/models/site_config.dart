@@ -27,6 +27,7 @@ class SiteConfig {
     this.enabled = true,
     this.danmuSearchUrl = '',
     this.indexs = false,
+    this.nameOverridden = false,
   });
 
   final String key;
@@ -47,6 +48,11 @@ class SiteConfig {
   /// Raw `indexs` marker from the subscription/bundle config. Index/info
   /// entries (配置中心 / 资讯站) carry it and are not content sites.
   final bool indexs;
+
+  /// True when [name] is a user rename (站源管理改名), not the name the
+  /// subscription shipped. Subscription refresh keeps the user name
+  /// instead of overwriting it with the upstream one.
+  final bool nameOverridden;
 
   bool get isCatvodJs => type == SiteType.catvodJs;
 
@@ -94,6 +100,7 @@ class SiteConfig {
     bool? enabled,
     String? danmuSearchUrl,
     bool? indexs,
+    bool? nameOverridden,
   }) {
     return SiteConfig(
       key: key ?? this.key,
@@ -109,6 +116,7 @@ class SiteConfig {
       enabled: enabled ?? this.enabled,
       danmuSearchUrl: danmuSearchUrl ?? this.danmuSearchUrl,
       indexs: indexs ?? this.indexs,
+      nameOverridden: nameOverridden ?? this.nameOverridden,
     );
   }
 
@@ -126,6 +134,7 @@ class SiteConfig {
     'enabled': enabled,
     if (danmuSearchUrl.isNotEmpty) 'danmuSearchUrl': danmuSearchUrl,
     if (indexs) 'indexs': true,
+    if (nameOverridden) 'nameOverridden': true,
   };
 
   factory SiteConfig.fromJson(Map<String, dynamic> json) {
@@ -147,6 +156,7 @@ class SiteConfig {
       enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
       danmuSearchUrl: (json['danmuSearchUrl'] ?? '').toString(),
       indexs: json['indexs'] == true || json['indexs'] == 1,
+      nameOverridden: json['nameOverridden'] == true,
     );
   }
 }

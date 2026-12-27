@@ -489,6 +489,7 @@ class SearchChunk {
     required this.siteKey,
     required this.siteName,
     required this.isPanSite,
+    this.siteOrder = 0,
     this.items = const [],
     this.completed = false,
     this.error = '',
@@ -497,6 +498,10 @@ class SearchChunk {
   final String siteKey;
   final String siteName;
   final bool isPanSite;
+
+  /// User drag order of the producing site （站源管理排序）; tiebreaker
+  /// inside a priority group so reordering sites reorders results.
+  final int siteOrder;
   final List<VodItem> items;
   final bool completed;
   final String error;
@@ -505,6 +510,7 @@ class SearchChunk {
     'siteKey': siteKey,
     'siteName': siteName,
     'isPanSite': isPanSite,
+    'siteOrder': siteOrder,
     'items': items.map((e) => e.toJson()).toList(),
     'completed': completed,
     'error': error,
@@ -523,6 +529,9 @@ class SearchChunk {
       siteKey: (json['siteKey'] ?? '').toString(),
       siteName: (json['siteName'] ?? '').toString(),
       isPanSite: json['isPanSite'] is bool ? json['isPanSite'] as bool : false,
+      siteOrder: json['siteOrder'] is num
+          ? (json['siteOrder'] as num).toInt()
+          : 0,
       items: items,
       completed: json['completed'] is bool ? json['completed'] as bool : false,
       error: (json['error'] ?? '').toString(),

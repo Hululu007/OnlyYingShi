@@ -11,10 +11,12 @@ import '../../core/cloud/quark_drive.dart';
 import '../../core/models/site_config.dart';
 import '../../core/player/danmaku.dart';
 import '../../core/player/player_aspect_mode.dart';
+import '../../core/player/player_settings.dart';
 import '../../core/sources/catpaw_bundle_host.dart';
 import '../../core/sources/lan_push_server.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/sources/subscription_loader.dart';
+import '../../core/storage/storage_service.dart';
 import '../../core/update/update_service.dart';
 import '../../core/utils/crash_blackbox.dart';
 import '../../core/utils/device_profile.dart';
@@ -84,6 +86,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _checkingUc = false;
   bool _checkingBaidu = false;
   int _metaCacheCount = 0;
+  int? _playbackCacheBytes;
 
   void _syncSubscriptionUrlField(String realUrl) {
     final trimmed = realUrl.trim();
@@ -149,51 +152,90 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadAsyncStatuses() async {
-    final storage = widget.sourceManager.storage;
-    final count = await widget.sourceManager.mediaMetaService
-        .getDiskCacheCount();
-    if (!mounted) return;
-    setState(() => _metaCacheCount = count);
+  /// Cache stats and each cloud-account verification load independently
+  /// and concurrently: they used to run strictly sequentially, so slow
+  /// cache IO (or one hung provider check) delayed — and on error,
+  /// permanently blocked — the Baidu/Quark/UC status badges behind it.
+  void _loadAsyncStatuses() {
+    unawaited(_loadCacheStats());
+    unawaited(_verifyQuarkStatus());
+    unawaited(_verifyUcStatus());
+    unawaited(_verifyBaiduStatus());
+  }
 
-    if (storage.quarkCookie.trim().isNotEmpty) {
+  Future<void> _loadCacheStats() async {
+    final storage = widget.sourceManager.storage;
+    try {
+      final count = await widget.sourceManager.mediaMetaService
+          .getDiskCacheCount();
+      final cacheBytes = await storage
+          .playbackCacheUsageBytes()
+          .catchError((_) => 0);
       if (!mounted) return;
-      setState(() => _checkingQuark = true);
-      final info = await widget.sourceManager.panResolver.quark.verifyCookie(
+      setState(() {
+        _metaCacheCount = count;
+        _playbackCacheBytes = cacheBytes;
+      });
+    } catch (_) {
+      // Cache stats are informational; never block account badges.
+    }
+  }
+
+  Future<void> _verifyQuarkStatus() async {
+    final storage = widget.sourceManager.storage;
+    if (storage.quarkCookie.trim().isEmpty) return;
+    setState(() => _checkingQuark = true);
+    CloudAccountInfo? info;
+    try {
+      info = await widget.sourceManager.panResolver.quark.verifyCookie(
         storage.quarkCookie,
       );
-      if (!mounted) return;
-      setState(() {
-        _quarkAccount = info;
-        _checkingQuark = false;
-      });
+    } catch (_) {
+      info = null;
     }
+    if (!mounted) return;
+    setState(() {
+      _quarkAccount = info;
+      _checkingQuark = false;
+    });
+  }
 
-    if (storage.ucCookie.trim().isNotEmpty) {
-      if (!mounted) return;
-      setState(() => _checkingUc = true);
-      final info = await widget.sourceManager.panResolver.uc.verifyCookie(
+  Future<void> _verifyUcStatus() async {
+    final storage = widget.sourceManager.storage;
+    if (storage.ucCookie.trim().isEmpty) return;
+    setState(() => _checkingUc = true);
+    CloudAccountInfo? info;
+    try {
+      info = await widget.sourceManager.panResolver.uc.verifyCookie(
         storage.ucCookie,
       );
-      if (!mounted) return;
-      setState(() {
-        _ucAccount = info;
-        _checkingUc = false;
-      });
+    } catch (_) {
+      info = null;
     }
+    if (!mounted) return;
+    setState(() {
+      _ucAccount = info;
+      _checkingUc = false;
+    });
+  }
 
-    if (storage.baiduCookie.trim().isNotEmpty) {
-      if (!mounted) return;
-      setState(() => _checkingBaidu = true);
-      final info = await widget.sourceManager.panResolver.baidu.verifyCookie(
+  Future<void> _verifyBaiduStatus() async {
+    final storage = widget.sourceManager.storage;
+    if (storage.baiduCookie.trim().isEmpty) return;
+    setState(() => _checkingBaidu = true);
+    CloudAccountInfo? info;
+    try {
+      info = await widget.sourceManager.panResolver.baidu.verifyCookie(
         storage.baiduCookie,
       );
-      if (!mounted) return;
-      setState(() {
-        _baiduAccount = info;
-        _checkingBaidu = false;
-      });
+    } catch (_) {
+      info = null;
     }
+    if (!mounted) return;
+    setState(() {
+      _baiduAccount = info;
+      _checkingBaidu = false;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -317,7 +359,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _tmdbController.text = storage.tmdbToken;
         } else if (payload.type == LanPushType.quarkCookie ||
             payload.type == LanPushType.ucCookie) {
-          unawaited(_loadAsyncStatuses());
+          _loadAsyncStatuses();
         }
         setState(() {});
         _toast('扫码推送成功：${HttpClient.redactCredentialsInText(result.message)}');
@@ -683,9 +725,11 @@ class _SettingsPageState extends State<SettingsPage> {
     required String subtitle,
     required String settingKey,
     bool defaultValue = false,
+    Key? rowKey,
   }) {
     final storage = widget.sourceManager.storage;
     return SettingsSwitchRow(
+      key: rowKey,
       icon: icon,
       title: title,
       subtitle: subtitle,
@@ -697,6 +741,81 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // --- Danmaku rows bound to the unified DanmakuSettings (the old
+  // generic danmaku.* keys were persisted but never consumed; legacy
+  // values are migrated in StorageService.danmakuSettings). ---
+  Widget _danmakuBoolRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool Function(DanmakuSettings settings) read,
+    required DanmakuSettings Function(DanmakuSettings settings, bool value)
+    write,
+  }) {
+    final storage = widget.sourceManager.storage;
+    return SettingsSwitchRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: read(storage.danmakuSettings),
+      onChanged: (v) async {
+        await storage.setDanmakuSettings(write(storage.danmakuSettings, v));
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  Widget _danmakuChoiceRow<T>({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required T Function(DanmakuSettings settings) read,
+    required DanmakuSettings Function(DanmakuSettings settings, T value) write,
+    required Map<T, String> options,
+  }) {
+    final storage = widget.sourceManager.storage;
+    final current = read(storage.danmakuSettings);
+    return SettingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: options[current] ?? '$current',
+      onTap: () async {
+        final picked = await showDialog<T>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(title),
+            children: [
+              for (final e in options.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.of(context).pop(e.key),
+                  child: Row(
+                    children: [
+                      Icon(
+                        e.key == current
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: CupoColors.red,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(e.value),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (picked != null) {
+          await storage.setDanmakuSettings(
+            write(storage.danmakuSettings, picked),
+          );
+          if (mounted) setState(() {});
+        }
+      },
+    );
+  }
+
   Widget _choiceSettingRow({
     required IconData icon,
     required String title,
@@ -704,12 +823,13 @@ class _SettingsPageState extends State<SettingsPage> {
     required String settingKey,
     required Map<String, String> options,
     required String defaultValue,
+    String? currentOverride,
+    Future<void> Function(String picked)? onPicked,
   }) {
     final storage = widget.sourceManager.storage;
-    final current = storage.stringSetting(
-      settingKey,
-      defaultValue: defaultValue,
-    );
+    final current =
+        currentOverride ??
+        storage.stringSetting(settingKey, defaultValue: defaultValue);
     return SettingsRow(
       icon: icon,
       title: title,
@@ -743,10 +863,96 @@ class _SettingsPageState extends State<SettingsPage> {
         );
         if (picked != null) {
           await storage.setStringSetting(settingKey, picked);
+          await onPicked?.call(picked);
           if (mounted) setState(() {});
         }
       },
     );
+  }
+
+  /// Choice row backed by a dedicated storage field (not the generic
+  /// `cupox.setting.` prefix), e.g. preferred audio/subtitle language.
+  Widget _storageChoiceRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String current,
+    required Map<String, String> options,
+    required Future<void> Function(String picked) onPicked,
+  }) {
+    return SettingsRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      value: options[current] ?? current,
+      onTap: () async {
+        final picked = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            title: Text(title),
+            children: [
+              for (final e in options.entries)
+                SimpleDialogOption(
+                  onPressed: () => Navigator.of(context).pop(e.key),
+                  child: Row(
+                    children: [
+                      Icon(
+                        e.key == current
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: CupoColors.red,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(e.value),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+        if (picked != null) {
+          await onPicked(picked);
+          if (mounted) setState(() {});
+        }
+      },
+    );
+  }
+
+  Future<void> _clearPlaybackCache() async {
+    final storage = widget.sourceManager.storage;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清理缓冲缓存'),
+        content: Text(
+          '将删除剧照/首页缓存、海报图片缓存与内核磁盘缓存'
+          '（当前约 ${formatBytes(_playbackCacheBytes ?? 0)}），'
+          '不影响观看历史、收藏与站源配置。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final freed = await storage.clearPlaybackCache();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    if (!mounted) return;
+    setState(() {
+      _playbackCacheBytes = 0;
+      _metaCacheCount = 0;
+    });
+    _toast('已清理缓冲缓存，释放 ${formatBytes(freed)}');
   }
 
   Widget _textSettingRow({
@@ -1021,6 +1227,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               onSelect: () async {
                                 await storage.setAspectRatioMode(spec.id);
+                                await storage.setStringSetting(
+                                  PlayerSettingKeys.aspectFill,
+                                  PlayerSettings.specIdToAspectFill(spec.id),
+                                );
                                 if (mounted) setState(() {});
                               },
                             ),
@@ -1034,7 +1244,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _choiceSettingRow(
               icon: Icons.aspect_ratio_rounded,
               title: '画面填充 / 调整比例',
-              subtitle: '视频画面适配方式，播放页也可临时切换',
+              subtitle: '视频画面适配方式，播放页切换画面也会同步到这里',
               settingKey: 'player.aspect_fill',
               options: const {
                 'fit': '适应屏幕',
@@ -1043,6 +1253,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 'original': '原始比例',
               },
               defaultValue: 'fit',
+              currentOverride:
+                  initialized &&
+                      !storage.hasSetting(PlayerSettingKeys.aspectFill)
+                  ? PlayerSettings.specIdToAspectFill(storage.aspectRatioMode)
+                  : null,
+              onPicked: (picked) => storage.setAspectRatioMode(
+                PlayerSettings.aspectFillToSpecId(picked),
+              ),
             ),
             _boolSettingRow(
               icon: Icons.screen_rotation_rounded,
@@ -1054,7 +1272,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _choiceSettingRow(
               icon: Icons.subtitles_rounded,
               title: '字幕大小',
-              subtitle: '外挂/内封字幕字号档位',
+              subtitle: '外挂/内封字幕字号档位，与播放页字幕缩放同步',
               settingKey: 'player.subtitle_size',
               options: const {
                 'small': '小',
@@ -1063,6 +1281,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 'xlarge': '特大',
               },
               defaultValue: 'medium',
+              currentOverride:
+                  initialized &&
+                      !storage.hasSetting(PlayerSettingKeys.subtitleSize)
+                  ? PlayerSettings.subtitleScaleToSizeKey(storage.subtitleScale)
+                  : null,
+              onPicked: (picked) => storage.setSubtitleScale(
+                PlayerSettings.subtitleSizeScale(picked),
+              ),
             ),
             _choiceSettingRow(
               icon: Icons.opacity_rounded,
@@ -1073,16 +1299,58 @@ class _SettingsPageState extends State<SettingsPage> {
               defaultValue: '100',
             ),
             _choiceSettingRow(
+              icon: Icons.format_color_text_rounded,
+              title: '字幕颜色',
+              subtitle: '字幕文字颜色（播放页覆盖层与内核渲染同步）',
+              settingKey: 'player.subtitle_color',
+              options: const {
+                'white': '白色',
+                'yellow': '黄色',
+                'cyan': '青色',
+                'green': '绿色',
+              },
+              defaultValue: 'white',
+            ),
+            _choiceSettingRow(
+              icon: Icons.border_color_rounded,
+              title: '字幕描边',
+              subtitle: '字幕文字描边粗细',
+              settingKey: 'player.subtitle_border',
+              options: const {'none': '无描边', 'thin': '细描边', 'thick': '粗描边'},
+              defaultValue: 'thin',
+            ),
+            _choiceSettingRow(
+              icon: Icons.rectangle_rounded,
+              title: '字幕底框',
+              subtitle: '字幕文字背景框',
+              settingKey: 'player.subtitle_background',
+              options: const {'none': '无底框', 'translucent': '半透明黑', 'solid': '不透明黑'},
+              defaultValue: 'none',
+            ),
+            _choiceSettingRow(
+              icon: Icons.vertical_align_bottom_rounded,
+              title: '字幕底部位置',
+              subtitle: '字幕距画面底部的距离，与播放页字幕位置同步',
+              settingKey: 'player.subtitle_bottom',
+              options: const {'low': '靠下', 'default': '默认', 'high': '靠上'},
+              defaultValue: 'default',
+              currentOverride:
+                  initialized &&
+                      !storage.hasSetting(PlayerSettingKeys.subtitleBottom)
+                  ? PlayerSettings.subtitleMarginToBottomKey(
+                      storage.subtitleBottomMargin,
+                    )
+                  : null,
+              onPicked: (picked) => storage.setSubtitleBottomMargin(
+                PlayerSettings.subtitleBottomMargin(picked),
+              ),
+            ),
+            _choiceSettingRow(
               icon: Icons.fast_forward_rounded,
               title: '快进 / 快退秒数',
               subtitle: '双击或方向键单次跳转时长',
               settingKey: 'player.seek_seconds',
-              options: const {
-                '5': '5 秒',
-                '10': '10 秒',
-                '15': '15 秒',
-                '30': '30 秒',
-              },
+              options: const {'5': '5 秒', '10': '10 秒', '15': '15 秒', '30': '30 秒'},
               defaultValue: '10',
             ),
             _choiceSettingRow(
@@ -1125,15 +1393,30 @@ class _SettingsPageState extends State<SettingsPage> {
             _choiceSettingRow(
               icon: Icons.storage_rounded,
               title: '缓冲上限',
-              subtitle: '播放器前向缓冲时长上限，越大越抗抖动越占内存',
+              subtitle: '前向缓冲时长（传内核 cache-secs），越大越抗抖动越占内存',
               settingKey: 'player.buffer_limit',
               options: const {
+                'auto': '自动（按设备）',
                 '30': '30 秒',
                 '60': '60 秒',
                 '120': '120 秒',
                 '300': '300 秒',
               },
-              defaultValue: '60',
+              defaultValue: 'auto',
+            ),
+            _choiceSettingRow(
+              icon: Icons.history_rounded,
+              title: '向后缓冲时长',
+              subtitle: '回退时保留的已缓冲内容（传内核 demuxer-max-back-bytes）',
+              settingKey: 'player.back_buffer',
+              options: const {
+                'auto': '自动（按设备）',
+                '10': '10 秒',
+                '30': '30 秒',
+                '60': '60 秒',
+                '120': '120 秒',
+              },
+              defaultValue: 'auto',
             ),
             _boolSettingRow(
               icon: Icons.wifi_rounded,
@@ -1145,9 +1428,156 @@ class _SettingsPageState extends State<SettingsPage> {
             _boolSettingRow(
               icon: Icons.info_outline_rounded,
               title: '播放信息显示',
-              subtitle: '播放页显示网速、码率、帧率与格式徽章',
+              subtitle: '播放页顶栏显示网速与缓冲进度信息',
               settingKey: 'player.show_info',
               defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.bookmark_rounded,
+              title: '记忆播放进度',
+              subtitle: '关闭后不保存进度、也不从上次位置续播',
+              settingKey: 'player.remember_progress',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.skip_next_rounded,
+              title: '自动播放下一集',
+              subtitle: '播完或到片尾时倒计时自动切下一集',
+              settingKey: 'player.auto_next_episode',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.fast_forward_rounded,
+              title: '自动跳片头片尾',
+              subtitle: '按播放页为该剧设置的片头/片尾时长自动跳过',
+              settingKey: 'player.auto_skip_intro_outro',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.volume_up_rounded,
+              title: '系统音量手势',
+              subtitle: '开启：右侧上下滑调系统音量；关闭：调应用内音量',
+              settingKey: 'player.system_volume',
+              defaultValue: true,
+            ),
+            _storageChoiceRow(
+              icon: Icons.audiotrack_rounded,
+              title: '默认音轨语言',
+              subtitle: '多音轨时优先选择该语言（播放页选音轨也会更新）',
+              current: initialized ? storage.preferredAudioLang : '',
+              options: const {
+                '': '自动',
+                'zh': '中文',
+                'yue': '粤语',
+                'en': '英语',
+                'ja': '日语',
+                'ko': '韩语',
+              },
+              onPicked: storage.setPreferredAudioLang,
+            ),
+            _storageChoiceRow(
+              icon: Icons.subtitles_rounded,
+              title: '默认字幕语言',
+              subtitle: '多字幕时优先选择该语言；选关闭则默认不显示字幕',
+              current: initialized ? storage.preferredSubtitleLang : '',
+              options: const {
+                '': '自动',
+                'zh': '中文',
+                'yue': '粤语',
+                'en': '英语',
+                'ja': '日语',
+                'ko': '韩语',
+                'off': '关闭字幕',
+              },
+              onPicked: storage.setPreferredSubtitleLang,
+            ),
+            _boolSettingRow(
+              icon: Icons.badge_rounded,
+              title: '媒体徽章显示',
+              subtitle: '播放页顶栏显示清晰度与硬解/软解徽章',
+              settingKey: 'player.show_media_badges',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.title_rounded,
+              title: '标题与 Logo 显示',
+              subtitle: '播放页顶栏显示 Only Logo 与片名',
+              settingKey: 'player.show_title_logo',
+              defaultValue: true,
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_playback_cache_row'),
+              icon: Icons.cleaning_services_outlined,
+              title: '缓冲文件管理',
+              subtitle: '剧照/首页/海报图片/内核磁盘缓存，点击清理',
+              value: _playbackCacheBytes == null
+                  ? '计算中'
+                  : formatBytes(_playbackCacheBytes!),
+              onTap: _clearPlaybackCache,
+            ),
+            _choiceSettingRow(
+              icon: Icons.memory_rounded,
+              title: '内核高级 · 解码模式',
+              subtitle: '传内核 hwdec；自动跟随上方硬件解码开关，其余为强制模式',
+              settingKey: 'player.hwdec_mode',
+              options: const {
+                'auto': '自动',
+                'direct': '硬解直出',
+                'copy': '硬解拷贝',
+                'software': '软件解码',
+              },
+              defaultValue: 'auto',
+            ),
+            _boolSettingRow(
+              icon: Icons.cached_rounded,
+              title: '内核高级 · 启用缓存',
+              subtitle: '传内核 cache；关闭后边下边播不预缓冲（弱网易卡）',
+              settingKey: 'player.mpv_cache',
+              defaultValue: true,
+            ),
+            _boolSettingRow(
+              icon: Icons.folder_rounded,
+              title: '内核高级 · 磁盘缓存',
+              subtitle: '传内核 cache-on-disk/cache-dir，缓冲落盘（可在上方清理）',
+              settingKey: 'player.mpv_disk_cache',
+              defaultValue: false,
+            ),
+            _choiceSettingRow(
+              icon: Icons.timer_outlined,
+              title: '内核高级 · 网络超时',
+              subtitle: '传内核 network-timeout，超时后自动重试/切线路',
+              settingKey: 'player.mpv_network_timeout',
+              options: const {
+                '10': '10 秒',
+                '20': '20 秒',
+                '30': '30 秒',
+                '60': '60 秒',
+              },
+              defaultValue: '20',
+            ),
+            _choiceSettingRow(
+              icon: Icons.speed_rounded,
+              title: '内核高级 · 掉帧策略',
+              subtitle: '传内核 framedrop；解码跟不上时如何丢帧保流畅',
+              settingKey: 'player.mpv_framedrop',
+              options: const {'vo': '丢显示帧（推荐）', 'decoder': '丢解码帧', 'no': '不丢帧'},
+              defaultValue: 'vo',
+            ),
+            _choiceSettingRow(
+              icon: Icons.volume_up_rounded,
+              title: '内核高级 · 音量上限',
+              subtitle: '传内核 volume-max，播放页音量滑杆上限同步',
+              settingKey: 'player.mpv_volume_max',
+              options: const {'100': '100%', '130': '130%', '150': '150%'},
+              defaultValue: '130',
+            ),
+            _storageChoiceRow(
+              icon: Icons.speaker_rounded,
+              title: '内核高级 · 音频声道',
+              subtitle: '传内核 audio-channels；环绕声异常时可强制立体声',
+              current: initialized ? storage.audioChannelMode : 'auto-safe',
+              options: const {'auto-safe': '自动', 'stereo': '强制立体声'},
+              onPicked: storage.setAudioChannelMode,
             ),
             SettingsRow(
               key: const ValueKey('settings_danmaku_row'),
@@ -1206,8 +1636,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: CupoTvTextField(
                       controller: _subUrlController,
                       decoration: const InputDecoration(
-                        hintText:
-                            '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
+                        hintText: '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
                         prefixIcon: Icon(
                           Icons.link_rounded,
                           color: CupoColors.textSecondary,
@@ -1264,6 +1693,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   : '${widget.sourceManager.bundleUrls.length} 个整包',
               onTap: _openBundleConfigCenter,
             ),
+            _boolSettingRow(
+              rowKey: const ValueKey('settings_share_pan_cookie_row'),
+              icon: Icons.cookie_outlined,
+              title: '跨订阅共享网盘 Cookie',
+              subtitle:
+                  '免费默认开启：夸克/UC/百度等网盘登录凭据存入系统安全存储，'
+                  '换订阅/线路自动复用、免重复扫码；关闭后每个订阅相互隔离，'
+                  '新订阅不会拿到其他订阅的凭据（已运行整包重启源后生效）',
+              settingKey: StorageService.sharePanCookieSettingKey,
+              defaultValue: true,
+            ),
             if (widget.sourceManager.isMultiRepo &&
                 widget.sourceManager.multiRepoConfig != null)
               SettingsCustomRow(
@@ -1276,10 +1716,14 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.list_alt_rounded,
               title: '已导入站源',
               subtitle: sites.isEmpty
-                  ? '尚未导入站源'
-                  : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开搜索/切换/删除',
+                  ? (widget.sourceManager.deletedSiteCount > 0
+                        ? '站源已全部删除，点开可恢复'
+                        : '尚未导入站源')
+                  : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开启停/改名/拖拽排序/删除',
               value: '${sites.length} 个',
-              onTap: sites.isEmpty
+              onTap:
+                  sites.isEmpty &&
+                      widget.sourceManager.deletedSiteCount == 0
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -1441,85 +1885,116 @@ class _SettingsPageState extends State<SettingsPage> {
           title: '弹幕服务',
           subtitle: '来源 · 样式 · 屏蔽词',
           children: [
-            _choiceSettingRow(
+            _danmakuBoolRow(
+              icon: Icons.play_circle_outline_rounded,
+              title: '自动加载弹幕',
+              subtitle: '播放时自动加载；关闭后点播放器弹幕按钮才手动加载',
+              read: (s) => s.autoLoad,
+              write: (s, v) => s.copyWith(autoLoad: v),
+            ),
+            _danmakuChoiceRow<DanmakuSourceMode>(
               icon: Icons.source_rounded,
               title: '弹幕来源',
-              subtitle: '猫源自带自动加载、自定义 API，或两者都试',
-              settingKey: 'danmaku.source',
-              options: const {
-                'auto': '自动（猫源优先）',
-                'cat': '仅猫源自带',
-                'custom': '仅自定义 API',
+              subtitle: '猫源自带自动加载、外接弹幕源（自定义 API），或两者都试',
+              read: (s) => s.sourceMode,
+              write: (s, v) => s.copyWith(sourceMode: v),
+              options: {
+                for (final mode in DanmakuSourceMode.values) mode: mode.label,
               },
-              defaultValue: 'auto',
             ),
             SettingsRow(
               icon: Icons.tune_rounded,
               title: '弹幕详细设置',
-              subtitle: '开关、自定义 API、透明度、字号、速度、显示区域、同屏上限、屏蔽词',
+              subtitle: '外接源、行数、顶部边距、字号、透明度、速度、颜色、粗体、描边、花样弹幕、屏蔽词',
               value: initialized && storage.danmakuSettings.enabled
                   ? '已开启'
                   : '已关闭',
               onTap: _showDanmakuSettings,
             ),
-            _boolSettingRow(
+            _danmakuBoolRow(
+              icon: Icons.swap_horiz_rounded,
+              title: '滚动弹幕',
+              subtitle: '显示从右向左滚动的弹幕',
+              read: (s) => s.showScroll,
+              write: (s, v) => s.copyWith(showScroll: v),
+            ),
+            _danmakuBoolRow(
               icon: Icons.vertical_align_top_rounded,
               title: '顶部弹幕',
               subtitle: '显示固定在画面顶部的弹幕',
-              settingKey: 'danmaku.show_top',
-              defaultValue: true,
+              read: (s) => s.showTop,
+              write: (s, v) => s.copyWith(showTop: v),
             ),
-            _boolSettingRow(
+            _danmakuBoolRow(
               icon: Icons.vertical_align_bottom_rounded,
               title: '底部弹幕',
               subtitle: '显示固定在画面底部的弹幕',
-              settingKey: 'danmaku.show_bottom',
-              defaultValue: true,
+              read: (s) => s.showBottom,
+              write: (s, v) => s.copyWith(showBottom: v),
             ),
-            _boolSettingRow(
+            _danmakuChoiceRow<DanmakuColorMode>(
               icon: Icons.palette_rounded,
-              title: '彩色弹幕',
-              subtitle: '关闭后所有弹幕统一白色',
-              settingKey: 'danmaku.colorful',
-              defaultValue: true,
+              title: '弹幕颜色',
+              subtitle: '原色 / 白色 / 自定义 / 五彩斑斓',
+              read: (s) => s.colorMode,
+              write: (s, v) => s.copyWith(colorMode: v),
+              options: {
+                for (final mode in DanmakuColorMode.values) mode: mode.label,
+              },
             ),
-            _choiceSettingRow(
+            _danmakuChoiceRow<double>(
               icon: Icons.format_line_spacing_rounded,
               title: '弹幕行间距',
               subtitle: '轨道之间的垂直间距',
-              settingKey: 'danmaku.line_spacing',
-              options: const {'compact': '紧凑', 'normal': '标准', 'loose': '宽松'},
-              defaultValue: 'normal',
+              read: (s) => s.lineSpacing <= 0.95
+                  ? 0.85
+                  : (s.lineSpacing >= 1.15 ? 1.3 : 1.0),
+              write: (s, v) => s.copyWith(lineSpacing: v),
+              options: {0.85: '紧凑', 1.0: '标准', 1.3: '宽松'},
             ),
-            _choiceSettingRow(
+            _danmakuChoiceRow<DanmakuStrokeLevel>(
               icon: Icons.border_color_rounded,
               title: '弹幕描边',
               subtitle: '文字描边强度，亮画面下更易读',
-              settingKey: 'danmaku.stroke',
-              options: const {'none': '无', 'light': '轻', 'strong': '强'},
-              defaultValue: 'light',
+              read: (s) => s.strokeLevel,
+              write: (s, v) => s.copyWith(strokeLevel: v),
+              options: {
+                for (final level in DanmakuStrokeLevel.values)
+                  level: level.label,
+              },
             ),
-            _choiceSettingRow(
+            _danmakuBoolRow(
               icon: Icons.format_bold_rounded,
-              title: '弹幕字体粗细',
-              subtitle: '弹幕文字字重',
-              settingKey: 'danmaku.font_weight',
-              options: const {'normal': '常规', 'bold': '粗体'},
-              defaultValue: 'normal',
+              title: '弹幕粗体',
+              subtitle: '开启粗体字重，关闭为常规字重',
+              read: (s) => s.bold,
+              write: (s, v) => s.copyWith(bold: v),
             ),
-            _choiceSettingRow(
+            _danmakuChoiceRow<double>(
               icon: Icons.timer_rounded,
               title: '弹幕延迟',
               subtitle: '弹幕与画面对不齐时整体提前/延后',
-              settingKey: 'danmaku.delay_seconds',
-              options: const {
-                '-5': '提前 5 秒',
-                '-2': '提前 2 秒',
-                '0': '不延迟',
-                '2': '延后 2 秒',
-                '5': '延后 5 秒',
+              read: (s) => const [-5.0, -2.0, 0.0, 2.0, 5.0].reduce(
+                (a, b) =>
+                    (s.delaySeconds - a).abs() <= (s.delaySeconds - b).abs()
+                    ? a
+                    : b,
+              ),
+              write: (s, v) => s.copyWith(delaySeconds: v),
+              options: {
+                -5.0: '提前 5 秒',
+                -2.0: '提前 2 秒',
+                0.0: '不延迟',
+                2.0: '延后 2 秒',
+                5.0: '延后 5 秒',
               },
-              defaultValue: '0',
+            ),
+            _danmakuBoolRow(
+              icon: Icons.auto_awesome_rounded,
+              title: '花样弹幕',
+              subtitle: '按概率抽取部分弹幕加装饰样式与角色名前缀',
+              read: (s) => s.fancyEnabled,
+              write: (s, v) => s.copyWith(fancyEnabled: v),
             ),
           ],
         ),
@@ -1856,6 +2331,21 @@ class _SettingsPageState extends State<SettingsPage> {
     final blockedController = TextEditingController(
       text: settings.blockedWords.join('，'),
     );
+    final roleController = TextEditingController(text: settings.fancyRoleName);
+    final customColorController = TextEditingController(
+      text:
+          '#${(settings.customColorArgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+    );
+    const colorSwatches = <int>[
+      0xFFFFCC00,
+      0xFFFF6B9D,
+      0xFFFF5252,
+      0xFF69F0AE,
+      0xFF40C4FF,
+      0xFFB388FF,
+      0xFFFFAB40,
+      0xFFFFFFFF,
+    ];
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -1867,6 +2357,28 @@ class _SettingsPageState extends State<SettingsPage> {
             setLocal(() {});
           }
 
+          Widget sectionTitle(String text) => Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 4),
+            child: Text(
+              text,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          );
+
+          Widget switchRow(
+            String title,
+            String subtitle,
+            bool value,
+            ValueChanged<bool> onChanged,
+          ) => SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(title),
+            subtitle: Text(subtitle),
+            value: value,
+            onChanged: onChanged,
+          );
+
           return AlertDialog(
             title: const Text('弹幕设置'),
             content: SizedBox(
@@ -1876,25 +2388,42 @@ class _SettingsPageState extends State<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('启用弹幕'),
-                      subtitle: const Text('自动加载猫源包自带弹幕'),
-                      value: settings.enabled,
-                      onChanged: (v) => save(settings.copyWith(enabled: v)),
+                    switchRow(
+                      '启用弹幕',
+                      '总开关，关闭后不加载也不显示',
+                      settings.enabled,
+                      (v) => save(settings.copyWith(enabled: v)),
                     ),
+                    switchRow(
+                      '自动加载',
+                      '播放时自动加载；关闭后点播放器弹幕按钮才手动加载',
+                      settings.autoLoad,
+                      (v) => save(settings.copyWith(autoLoad: v)),
+                    ),
+                    sectionTitle('弹幕来源'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final mode in DanmakuSourceMode.values)
+                          ChoiceChip(
+                            label: Text(mode.label),
+                            selected: settings.sourceMode == mode,
+                            onSelected: (_) =>
+                                save(settings.copyWith(sourceMode: mode)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: apiController,
                       decoration: const InputDecoration(
-                        labelText: '自定义弹幕 API（可选）',
+                        labelText: '外接弹幕源 API（可选）',
                         hintText: 'https://…?title={title}&episode={episode}',
-                        helperText:
-                            '支持 {title} {episode} {episodeName} {id} 占位；留空只用猫源弹幕',
+                        helperText: '支持 {title} {episode} {episodeName} {id} 占位；留空只用猫源弹幕',
                       ),
                       onSubmitted: (v) =>
                           save(settings.copyWith(customApiUrl: v.trim())),
                     ),
-                    const SizedBox(height: 8),
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
@@ -1903,8 +2432,35 @@ class _SettingsPageState extends State<SettingsPage> {
                             customApiUrl: apiController.text.trim(),
                           ),
                         ),
-                        child: const Text('保存 API 地址'),
+                        child: const Text('保存外接源地址'),
                       ),
+                    ),
+                    sectionTitle('显示'),
+                    _DanmakuSlider(
+                      label: '显示行数',
+                      value: settings.maxLines.toDouble(),
+                      min: 0,
+                      max: 20,
+                      divisions: 20,
+                      display: settings.maxLines == 0
+                          ? '自动'
+                          : '${settings.maxLines} 行',
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(maxLines: v.round()),
+                      ),
+                      onChangeEnd: (v) =>
+                          save(settings.copyWith(maxLines: v.round())),
+                    ),
+                    _DanmakuSlider(
+                      label: '顶部边距',
+                      value: settings.topMargin,
+                      min: 0,
+                      max: 240,
+                      display: '${settings.topMargin.round()}',
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(topMargin: v),
+                      ),
+                      onChangeEnd: (v) => save(settings.copyWith(topMargin: v)),
                     ),
                     _DanmakuSlider(
                       label: '透明度',
@@ -1939,6 +2495,48 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       onChangeEnd: (v) => save(settings.copyWith(speed: v)),
                     ),
+                    _DanmakuSlider(
+                      label: '行间距',
+                      value: settings.lineSpacing,
+                      min: 0.8,
+                      max: 2,
+                      display: settings.lineSpacing.toStringAsFixed(2),
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(lineSpacing: v),
+                      ),
+                      onChangeEnd: (v) =>
+                          save(settings.copyWith(lineSpacing: v)),
+                    ),
+                    _DanmakuSlider(
+                      label: '延迟(秒)',
+                      value: settings.delaySeconds,
+                      min: -10,
+                      max: 10,
+                      divisions: 40,
+                      display: settings.delaySeconds == 0
+                          ? '0'
+                          : settings.delaySeconds.toStringAsFixed(1),
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(delaySeconds: v),
+                      ),
+                      onChangeEnd: (v) =>
+                          save(settings.copyWith(delaySeconds: v)),
+                    ),
+                    _DanmakuSlider(
+                      label: '同屏上限',
+                      value: settings.maxOnScreen.toDouble(),
+                      min: 0,
+                      max: 200,
+                      divisions: 40,
+                      display: '${settings.maxOnScreen}',
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(
+                          maxOnScreen: v.round(),
+                        ),
+                      ),
+                      onChangeEnd: (v) =>
+                          save(settings.copyWith(maxOnScreen: v.round())),
+                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
@@ -1952,7 +2550,170 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    switchRow(
+                      '滚动弹幕',
+                      '显示从右向左滚动的弹幕',
+                      settings.showScroll,
+                      (v) => save(settings.copyWith(showScroll: v)),
+                    ),
+                    switchRow(
+                      '顶部弹幕',
+                      '显示固定在画面顶部的弹幕',
+                      settings.showTop,
+                      (v) => save(settings.copyWith(showTop: v)),
+                    ),
+                    switchRow(
+                      '底部弹幕',
+                      '显示固定在画面底部的弹幕',
+                      settings.showBottom,
+                      (v) => save(settings.copyWith(showBottom: v)),
+                    ),
+                    sectionTitle('颜色与字体'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final mode in DanmakuColorMode.values)
+                          ChoiceChip(
+                            label: Text(mode.label),
+                            selected: settings.colorMode == mode,
+                            onSelected: (_) =>
+                                save(settings.copyWith(colorMode: mode)),
+                          ),
+                      ],
+                    ),
+                    if (settings.colorMode == DanmakuColorMode.custom) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final argb in colorSwatches)
+                            InkWell(
+                              onTap: () {
+                                customColorController.text =
+                                    '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+                                save(settings.copyWith(customColorArgb: argb));
+                              },
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: Color(argb),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: settings.customColorArgb == argb
+                                        ? CupoColors.red
+                                        : Colors.black26,
+                                    width: settings.customColorArgb == argb
+                                        ? 2.5
+                                        : 1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      TextField(
+                        controller: customColorController,
+                        decoration: const InputDecoration(
+                          labelText: '自定义颜色（#RRGGBB）',
+                          hintText: '#FFCC00',
+                        ),
+                        onSubmitted: (v) {
+                          final parsed = DanmakuParser.parseColorValue(v);
+                          if (parsed != null) {
+                            save(settings.copyWith(customColorArgb: parsed));
+                          }
+                        },
+                      ),
+                    ],
+                    switchRow(
+                      '粗体',
+                      '开启粗体字重，关闭为常规字重',
+                      settings.bold,
+                      (v) => save(settings.copyWith(bold: v)),
+                    ),
+                    Row(
+                      children: [
+                        const Text('描边'),
+                        const SizedBox(width: 12),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final level in DanmakuStrokeLevel.values)
+                              ChoiceChip(
+                                label: Text(level.label),
+                                selected: settings.strokeLevel == level,
+                                onSelected: (_) =>
+                                    save(settings.copyWith(strokeLevel: level)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    sectionTitle('花样弹幕'),
+                    switchRow(
+                      '启用花样弹幕',
+                      '按概率抽取部分弹幕加装饰样式与角色名前缀',
+                      settings.fancyEnabled,
+                      (v) => save(settings.copyWith(fancyEnabled: v)),
+                    ),
+                    _DanmakuSlider(
+                      label: '触发概率',
+                      value: settings.fancyProbability,
+                      min: 0,
+                      max: 1,
+                      display: '${(settings.fancyProbability * 100).round()}%',
+                      onChanged: (v) => setLocal(
+                        () => settings = settings.copyWith(fancyProbability: v),
+                      ),
+                      onChangeEnd: (v) =>
+                          save(settings.copyWith(fancyProbability: v)),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final style in DanmakuFancyStyle.values)
+                          ChoiceChip(
+                            label: Text(style.label),
+                            selected: settings.fancyStyle == style,
+                            onSelected: (_) =>
+                                save(settings.copyWith(fancyStyle: style)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: roleController,
+                      decoration: const InputDecoration(
+                        labelText: '角色名（可选）',
+                        hintText: '例如：阿甘，花样弹幕前加【阿甘】',
+                      ),
+                      onSubmitted: (v) =>
+                          save(settings.copyWith(fancyRoleName: v.trim())),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: () {
+                              roleController.text = '';
+                              save(settings.resetFancy());
+                            },
+                            child: const Text('花样恢复默认'),
+                          ),
+                          TextButton(
+                            onPressed: () => save(
+                              settings.copyWith(
+                                fancyRoleName: roleController.text.trim(),
+                              ),
+                            ),
+                            child: const Text('保存角色名'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    sectionTitle('屏蔽词'),
                     TextField(
                       controller: blockedController,
                       decoration: const InputDecoration(
@@ -1984,6 +2745,15 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             actions: [
               TextButton(
+                onPressed: () async {
+                  apiController.text = '';
+                  blockedController.text = '';
+                  roleController.text = '';
+                  await save(DanmakuSettings.defaults);
+                },
+                child: const Text('全部恢复默认'),
+              ),
+              TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('完成'),
               ),
@@ -1994,6 +2764,8 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     apiController.dispose();
     blockedController.dispose();
+    roleController.dispose();
+    customColorController.dispose();
   }
 
   Future<void> _handleCheckUpdate() async {
@@ -3306,9 +4078,8 @@ class _AddSiteDialogState extends State<_AddSiteDialog> {
       setState(() => _errorText = '请输入有效的 http:// 或 https:// 地址');
       return;
     }
-    Navigator.of(
-      context,
-    ).pop((name: _nameCtrl.text.trim(), url: url, type: _selectedType));
+    Navigator.of(context)
+        .pop((name: _nameCtrl.text.trim(), url: url, type: _selectedType));
   }
 
   @override
@@ -3530,6 +4301,7 @@ class _DanmakuSlider extends StatelessWidget {
     required this.display,
     required this.onChanged,
     this.onChangeEnd,
+    this.divisions,
   });
 
   final String label;
@@ -3539,17 +4311,19 @@ class _DanmakuSlider extends StatelessWidget {
   final String display;
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
+  final int? divisions;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        SizedBox(width: 52, child: Text(label)),
+        SizedBox(width: 64, child: Text(label)),
         Expanded(
           child: Slider(
             value: value.clamp(min, max).toDouble(),
             min: min,
             max: max,
+            divisions: divisions,
             onChanged: onChanged,
             onChangeEnd: onChangeEnd,
           ),
@@ -3560,9 +4334,12 @@ class _DanmakuSlider extends StatelessWidget {
   }
 }
 
-/// Independent imported-sites page with search, so 85 sites no longer
-///铺满 the settings page. Current site is pinned first; config-center /
-/// info / live pseudo-sites are labelled and never set as current.
+/// Independent imported-sites page （站源管理）: search, enable/disable,
+/// rename, drag reorder and delete. Every edit goes through
+/// SourceManager's persisted override layer, so it survives restart
+/// and subscription refresh, and drives the aggregate-search site
+/// set/order. Config-center / info / live pseudo-sites are labelled
+/// and never set as current or toggled.
 class _SiteListPage extends StatefulWidget {
   const _SiteListPage({
     required this.sourceManager,
@@ -3579,11 +4356,140 @@ class _SiteListPage extends StatefulWidget {
 class _SiteListPageState extends State<_SiteListPage> {
   final TextEditingController _searchController = TextEditingController();
   String _query = '';
+  bool _restoring = false;
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _renameSite(SiteConfig site) async {
+    final manager = widget.sourceManager;
+    final original = manager.originalSiteName(site);
+    final controller = TextEditingController(text: site.name);
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('改名'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('settings_site_rename_field'),
+              controller: controller,
+              autofocus: true,
+              maxLength: 60,
+              decoration: const InputDecoration(labelText: '站源名称'),
+              onSubmitted: (_) => Navigator.of(context).pop('save'),
+            ),
+            if (original != null)
+              Text(
+                '订阅原名：$original',
+                style: const TextStyle(
+                  color: CupoColors.textMuted,
+                  fontSize: 12,
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          if (original != null)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('restore'),
+              child: const Text('恢复原名'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop('save'),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final name = controller.text;
+    controller.dispose();
+    if (action == 'restore') {
+      if (await manager.restoreSiteName(site.key)) {
+        _toast('已恢复原名「${original ?? ''}」');
+      }
+    } else if (action == 'save') {
+      if (name.trim().isEmpty) {
+        _toast('名称不能为空');
+      } else if (await manager.renameSite(site.key, name)) {
+        _toast('已改名为「${name.trim()}」，刷新订阅后保留');
+      } else if (name.trim() != site.name) {
+        _toast('该名称不可用（不能与配置中心/资讯站等系统站重名）');
+      }
+    }
+  }
+
+  Future<void> _deleteSite(SiteConfig site) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除站源'),
+        content: Text(
+          '确定删除「${site.name}」？\n刷新订阅也不会自动恢复；'
+          '误删可在本页「恢复已删除站源」找回。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.sourceManager.removeSite(site.key);
+      _toast('已删除「${site.name}」');
+    }
+  }
+
+  Future<void> _restoreDeleted() async {
+    if (_restoring) return;
+    setState(() => _restoring = true);
+    try {
+      final cleared = await widget.sourceManager.restoreDeletedSites();
+      if (cleared == 0) return;
+      // Tombstones lifted; a refresh brings the sites back into the
+      // list. Without a subscription URL there is nothing to refresh
+      // from — they return on the next import of that subscription.
+      final result = await widget.sourceManager.refreshSubscription();
+      _toast(
+        result != null && result.usable
+            ? '已恢复 $cleared 个已删除站源'
+            : '已解除 $cleared 个站源的删除标记，下次导入/刷新订阅时恢复',
+      );
+    } catch (e) {
+      _toast('恢复失败：${HttpClient.redactCredentialsInText('$e')}');
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _moveSite(List<SiteConfig> all, int index, int delta) async {
+    final target = index + delta;
+    if (target < 0 || target >= all.length) return;
+    final next = List<SiteConfig>.from(all);
+    final site = next.removeAt(index);
+    next.insert(target, site);
+    await widget.sourceManager.reorderSites(next);
   }
 
   @override
@@ -3597,15 +4503,14 @@ class _SiteListPageState extends State<_SiteListPage> {
       body: ListenableBuilder(
         listenable: widget.sourceManager,
         builder: (context, _) {
-          final activeKey = widget.sourceManager.activeSite?.key ?? '';
-          final all = [...widget.sourceManager.sites]
-            ..sort((a, b) {
-              if (a.key == activeKey) return -1;
-              if (b.key == activeKey) return 1;
-              return a.order.compareTo(b.order);
-            });
+          final manager = widget.sourceManager;
+          final activeKey = manager.activeSite?.key ?? '';
+          // Manager list is already in user order; no pinning, so the
+          // displayed sequence is exactly the drag/search sequence.
+          final all = manager.sites;
           final q = _query.trim().toLowerCase();
-          final sites = q.isEmpty
+          final searching = q.isNotEmpty;
+          final sites = !searching
               ? all
               : all
                     .where(
@@ -3614,7 +4519,14 @@ class _SiteListPageState extends State<_SiteListPage> {
                           s.key.toLowerCase().contains(q),
                     )
                     .toList();
+          final enabledCount = all.where((s) => s.enabled).length;
           final viewPadding = MediaQuery.paddingOf(context);
+          final listPadding = EdgeInsets.fromLTRB(
+            16,
+            8,
+            16 + viewPadding.right,
+            24 + viewPadding.bottom,
+          );
           return Column(
             children: [
               Padding(
@@ -3632,6 +4544,32 @@ class _SiteListPageState extends State<_SiteListPage> {
                   onChanged: (v) => setState(() => _query = v),
                 ),
               ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16 + viewPadding.right, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        searching
+                            ? '搜索中不可拖拽排序，清空搜索后可拖动左侧把手排序'
+                            : '已启用 $enabledCount/${all.length} · '
+                                  '拖动把手排序，顺序影响聚合搜索；停用站源不参与搜索',
+                        style: const TextStyle(
+                          color: CupoColors.textMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    if (manager.deletedSiteCount > 0)
+                      TextButton.icon(
+                        key: const ValueKey('settings_site_restore_deleted'),
+                        onPressed: _restoring ? null : _restoreDeleted,
+                        icon: const Icon(Icons.restore_rounded, size: 16),
+                        label: Text('恢复已删除（${manager.deletedSiteCount}）'),
+                      ),
+                  ],
+                ),
+              ),
               Expanded(
                 child: sites.isEmpty
                     ? const Center(
@@ -3640,17 +4578,40 @@ class _SiteListPageState extends State<_SiteListPage> {
                           style: TextStyle(color: CupoColors.textSecondary),
                         ),
                       )
-                    : ListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          8,
-                          16 + viewPadding.right,
-                          24 + viewPadding.bottom,
-                        ),
+                    : searching
+                    ? ListView.separated(
+                        padding: listPadding,
                         itemCount: sites.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) =>
-                            _buildSiteTile(sites[idx], activeKey),
+                        itemBuilder: (_, idx) => _buildSiteTile(
+                          sites[idx],
+                          activeKey,
+                          all: all,
+                          index: all.indexOf(sites[idx]),
+                          draggable: false,
+                        ),
+                      )
+                    : ReorderableListView.builder(
+                        padding: listPadding,
+                        itemCount: sites.length,
+                        buildDefaultDragHandles: false,
+                        onReorderItem: (oldIndex, newIndex) async {
+                          final next = List<SiteConfig>.from(all);
+                          final site = next.removeAt(oldIndex);
+                          next.insert(newIndex, site);
+                          await manager.reorderSites(next);
+                        },
+                        itemBuilder: (_, idx) => Padding(
+                          key: ValueKey('settings_site_tile_${sites[idx].key}'),
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _buildSiteTile(
+                            sites[idx],
+                            activeKey,
+                            all: all,
+                            index: idx,
+                            draggable: true,
+                          ),
+                        ),
                       ),
               ),
             ],
@@ -3660,7 +4621,14 @@ class _SiteListPageState extends State<_SiteListPage> {
     );
   }
 
-  Widget _buildSiteTile(SiteConfig site, String activeKey) {
+  Widget _buildSiteTile(
+    SiteConfig site,
+    String activeKey, {
+    required List<SiteConfig> all,
+    required int index,
+    required bool draggable,
+  }) {
+    final manager = widget.sourceManager;
     final isCurrent = site.key == activeKey;
     final kindLabel = site.isConfigCenterSite
         ? '配置中心'
@@ -3669,9 +4637,9 @@ class _SiteListPageState extends State<_SiteListPage> {
         : !site.isContentSite
         ? '资讯站'
         : null;
+    final dimmed = !site.enabled;
     return Container(
-      key: ValueKey('settings_site_tile_${site.key}'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       decoration: BoxDecoration(
         color: isCurrent
             ? CupoColors.red.withValues(alpha: 0.12)
@@ -3683,6 +4651,20 @@ class _SiteListPageState extends State<_SiteListPage> {
       ),
       child: Row(
         children: [
+          if (draggable)
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                child: Icon(
+                  Icons.drag_handle_rounded,
+                  size: 20,
+                  color: CupoColors.textMuted,
+                ),
+              ),
+            )
+          else
+            const SizedBox(width: 28),
           Icon(
             site.isConfigCenterSite
                 ? Icons.settings_input_component_rounded
@@ -3692,7 +4674,9 @@ class _SiteListPageState extends State<_SiteListPage> {
                 ? Icons.cloud_done_rounded
                 : Icons.code_rounded,
             size: 18,
-            color: SourceManager.isPanPrioritySite(site)
+            color: dimmed
+                ? CupoColors.textMuted
+                : SourceManager.isPanPrioritySite(site)
                 ? CupoColors.gold
                 : const Color(0xFF38BDF8),
           ),
@@ -3705,14 +4689,17 @@ class _SiteListPageState extends State<_SiteListPage> {
                   site.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: CupoColors.textPrimary,
+                  style: TextStyle(
+                    color: dimmed
+                        ? CupoColors.textMuted
+                        : CupoColors.textPrimary,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
-                  '${kindLabel ?? site.type.name} · ${HttpClient.maskUserInfoForDisplay(site.apiUrl)}',
+                  '${kindLabel ?? (dimmed ? '已停用' : site.type.name)} · '
+                  '${HttpClient.maskUserInfoForDisplay(site.apiUrl)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -3744,27 +4731,51 @@ class _SiteListPageState extends State<_SiteListPage> {
               onPressed: widget.onOpenConfigCenter,
               child: const Text('打开配置中心'),
             )
-          else if (!site.isContentSite)
-            Text(
-              kindLabel ?? '',
-              style: const TextStyle(
-                color: CupoColors.textMuted,
-                fontSize: 11.5,
-              ),
-            )
-          else
+          else if (site.isContentSite && site.enabled)
             TextButton(
-              onPressed: () => widget.sourceManager.setActiveSite(site.key),
+              onPressed: () => manager.setActiveSite(site.key),
               child: const Text('设为当前'),
             ),
-          IconButton(
-            onPressed: () => widget.sourceManager.removeSite(site.key),
+          if (site.isContentSite)
+            Switch(
+              key: ValueKey('settings_site_enabled_${site.key}'),
+              value: site.enabled,
+              onChanged: (v) async {
+                await manager.setSiteEnabled(site.key, v);
+                _toast(
+                  v ? '已启用「${site.name}」，参与聚合搜索' : '已停用「${site.name}」，不参与聚合搜索',
+                );
+              },
+            ),
+          PopupMenuButton<String>(
+            key: ValueKey('settings_site_menu_${site.key}'),
             icon: const Icon(
-              Icons.delete_outline_rounded,
+              Icons.more_vert_rounded,
               size: 18,
               color: CupoColors.textMuted,
             ),
-            tooltip: '删除站源',
+            tooltip: '站源操作',
+            onSelected: (action) async {
+              switch (action) {
+                case 'rename':
+                  await _renameSite(site);
+                case 'up':
+                  await _moveSite(all, index, -1);
+                case 'down':
+                  await _moveSite(all, index, 1);
+                case 'delete':
+                  await _deleteSite(site);
+              }
+            },
+            itemBuilder: (_) => [
+              if (site.isContentSite)
+                const PopupMenuItem(value: 'rename', child: Text('改名')),
+              if (!draggable || index > 0)
+                const PopupMenuItem(value: 'up', child: Text('上移')),
+              if (!draggable || index < all.length - 1)
+                const PopupMenuItem(value: 'down', child: Text('下移')),
+              const PopupMenuItem(value: 'delete', child: Text('删除站源')),
+            ],
           ),
         ],
       ),

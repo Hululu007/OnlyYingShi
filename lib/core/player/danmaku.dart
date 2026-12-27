@@ -99,11 +99,104 @@ enum DanmakuArea {
 // Settings
 // ---------------------------------------------------------------------------
 
+/// Where danmaku is loaded from.
+enum DanmakuSourceMode {
+  /// Cat-source danmaku first, custom API as fallback.
+  auto('自动（猫源优先）'),
+
+  /// Only cat-source bundled danmaku (play extra / danmuPush / search).
+  cat('仅猫源自带'),
+
+  /// Only the user-configured external API ([DanmakuSettings.customApiUrl]).
+  custom('仅外接弹幕源');
+
+  const DanmakuSourceMode(this.label);
+  final String label;
+
+  static DanmakuSourceMode fromValue(Object? value) =>
+      switch (value?.toString().trim().toLowerCase()) {
+        'cat' || 'bundle' || 'builtin' => DanmakuSourceMode.cat,
+        'custom' || 'api' || 'external' => DanmakuSourceMode.custom,
+        _ => DanmakuSourceMode.auto,
+      };
+}
+
+/// How item colors are rendered.
+enum DanmakuColorMode {
+  /// Keep the color each item carries from its source.
+  original('原色'),
+
+  /// Force every item white.
+  white('白色'),
+
+  /// Force every item to [DanmakuSettings.customColorArgb].
+  custom('自定义'),
+
+  /// Deterministic per-item rainbow hue (五彩斑斓).
+  rainbow('五彩斑斓');
+
+  const DanmakuColorMode(this.label);
+  final String label;
+
+  static DanmakuColorMode fromValue(Object? value) =>
+      switch (value?.toString().trim().toLowerCase()) {
+        'white' => DanmakuColorMode.white,
+        'custom' => DanmakuColorMode.custom,
+        'rainbow' || 'colorful' || '五彩斑斓' => DanmakuColorMode.rainbow,
+        _ => DanmakuColorMode.original,
+      };
+}
+
+/// Text outline (shadow) strength.
+enum DanmakuStrokeLevel {
+  none('无'),
+  light('轻'),
+  strong('强');
+
+  const DanmakuStrokeLevel(this.label);
+  final String label;
+
+  static DanmakuStrokeLevel fromValue(Object? value) =>
+      switch (value?.toString().trim().toLowerCase()) {
+        'none' || 'off' || '0' => DanmakuStrokeLevel.none,
+        'strong' || 'heavy' || '2' => DanmakuStrokeLevel.strong,
+        _ => DanmakuStrokeLevel.light,
+      };
+}
+
+/// Decoration applied to fancy （花样） danmaku.
+enum DanmakuFancyStyle {
+  /// Rounded accent pill behind the text.
+  badge('徽章底色'),
+
+  /// Colored glow shadows around the text.
+  glow('彩色光晕'),
+
+  /// Rainbow hue text, bold.
+  rainbow('五彩文字'),
+
+  /// Rounded outline frame around the text.
+  frame('描边边框');
+
+  const DanmakuFancyStyle(this.label);
+  final String label;
+
+  static DanmakuFancyStyle fromValue(Object? value) =>
+      switch (value?.toString().trim().toLowerCase()) {
+        'glow' => DanmakuFancyStyle.glow,
+        'rainbow' => DanmakuFancyStyle.rainbow,
+        'frame' || 'outline' => DanmakuFancyStyle.frame,
+        _ => DanmakuFancyStyle.badge,
+      };
+}
+
 /// User danmaku preferences. Persisted by `StorageService`
 /// (`danmakuSettings` / `setDanmakuSettings`).
 class DanmakuSettings {
   const DanmakuSettings({
     this.enabled = true,
+    this.autoLoad = true,
+    this.sourceMode = DanmakuSourceMode.auto,
     this.customApiUrl = '',
     this.opacity = 0.85,
     this.fontSize = 18.0,
@@ -111,13 +204,36 @@ class DanmakuSettings {
     this.blockedWords = const [],
     this.area = DanmakuArea.half,
     this.maxOnScreen = 60,
+    this.maxLines = 0,
+    this.topMargin = 0,
+    this.lineSpacing = 1.0,
+    this.delaySeconds = 0,
+    this.showScroll = true,
+    this.showTop = true,
+    this.showBottom = true,
+    this.colorMode = DanmakuColorMode.original,
+    this.customColorArgb = 0xFFFFCC00,
+    this.bold = true,
+    this.strokeLevel = DanmakuStrokeLevel.light,
+    this.fancyEnabled = false,
+    this.fancyProbability = 0.1,
+    this.fancyStyle = DanmakuFancyStyle.badge,
+    this.fancyRoleName = '',
   });
 
   /// Master switch. When false the loader returns nothing and the
   /// overlay renders nothing.
   final bool enabled;
 
-  /// Custom danmaku API: URL template with `{title}` / `{episode}` /
+  /// Load danmaku automatically when playback starts. When false,
+  /// danmaku only loads on an explicit manual request (player toggle /
+  /// search page), never by itself.
+  final bool autoLoad;
+
+  /// Which sources are tried (cat bundle vs external custom API).
+  final DanmakuSourceMode sourceMode;
+
+  /// External danmaku source: URL template with `{title}` / `{episode}` /
   /// `{episodeName}` / `{id}` placeholders, or a bare endpoint that
   /// receives `name/title/episode/id` query parameters.
   final String customApiUrl;
@@ -140,7 +256,134 @@ class DanmakuSettings {
   /// Hard cap on simultaneously rendered items (performance guard).
   final int maxOnScreen;
 
+  /// Display line cap for the top lane pool; 0 = derive from [area].
+  final int maxLines;
+
+  /// Extra inset (logical px, 0–240) above the first scrolling/top lane.
+  final double topMargin;
+
+  /// Lane-height multiplier, 0.8–2.0 (1.0 = fontSize × 1.4 per lane).
+  final double lineSpacing;
+
+  /// Whole-track timing shift in seconds, −30–30. Positive delays
+  /// danmaku (appears later), negative advances it.
+  final double delaySeconds;
+
+  /// Per-mode visibility: scrolling (incl. reverse) / top / bottom.
+  final bool showScroll;
+  final bool showTop;
+  final bool showBottom;
+
+  final DanmakuColorMode colorMode;
+
+  /// Color used when [colorMode] is [DanmakuColorMode.custom] (ARGB).
+  final int customColorArgb;
+
+  /// Bold text (w700) vs regular (w400).
+  final bool bold;
+
+  final DanmakuStrokeLevel strokeLevel;
+
+  /// Fancy （花样） danmaku: a deterministic [fancyProbability] share of
+  /// items gets [fancyStyle] decoration and, when [fancyRoleName] is
+  /// non-empty, a `【角色名】` prefix.
+  final bool fancyEnabled;
+
+  /// 0–1 share of items decorated when [fancyEnabled].
+  final double fancyProbability;
+
+  final DanmakuFancyStyle fancyStyle;
+
+  /// Role name prefixed to fancy items; empty = no prefix.
+  final String fancyRoleName;
+
   static const DanmakuSettings defaults = DanmakuSettings();
+
+  /// Lane height in logical px for the current font size / spacing.
+  double get laneHeight =>
+      normalized().fontSize * 1.4 * normalized().lineSpacing;
+
+  bool modeVisible(DanmakuMode mode) => switch (mode) {
+    DanmakuMode.scroll || DanmakuMode.reverse => showScroll,
+    DanmakuMode.top => showTop,
+    DanmakuMode.bottom => showBottom,
+  };
+
+  /// Stable per-item hash (FNV-1a over time+mode+text) so color and
+  /// fancy decisions never flicker between frames or seeks.
+  static int itemHash(DanmakuItem item) {
+    var hash = 0x811c9dc5;
+    final seed = '${item.time.inMilliseconds}|${item.mode.name}|${item.text}';
+    for (final unit in seed.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return hash;
+  }
+
+  /// Render color (ARGB, alpha from [opacity]) for [item] under the
+  /// current [colorMode]. Rainbow hue is hash-derived per item.
+  int colorArgbFor(DanmakuItem item) {
+    final s = normalized();
+    final rgb = switch (s.colorMode) {
+      DanmakuColorMode.original => item.colorArgb & 0xFFFFFF,
+      DanmakuColorMode.white => 0xFFFFFF,
+      DanmakuColorMode.custom => s.customColorArgb & 0xFFFFFF,
+      DanmakuColorMode.rainbow => _hsvToRgb(
+        (itemHash(item) % 360).toDouble(),
+        0.75,
+        1.0,
+      ),
+    };
+    final alpha = (s.opacity.clamp(0.0, 1.0) * 255).round();
+    return (alpha << 24) | rgb;
+  }
+
+  static int _hsvToRgb(double hue, double saturation, double value) {
+    final c = value * saturation;
+    final x = c * (1 - ((hue / 60) % 2 - 1).abs());
+    final m = value - c;
+    final (r, g, b) = switch (hue) {
+      < 60 => (c, x, 0.0),
+      < 120 => (x, c, 0.0),
+      < 180 => (0.0, c, x),
+      < 240 => (0.0, x, c),
+      < 300 => (x, 0.0, c),
+      _ => (c, 0.0, x),
+    };
+    int channel(double v) => ((v + m) * 255).round().clamp(0, 255);
+    return (channel(r) << 16) | (channel(g) << 8) | channel(b);
+  }
+
+  /// Whether [item] is drawn as fancy danmaku: deterministic hash
+  /// draw against [fancyProbability] (same item, same verdict).
+  bool isFancy(DanmakuItem item) {
+    final s = normalized();
+    if (!s.fancyEnabled || s.fancyProbability <= 0) return false;
+    if (s.fancyProbability >= 1) return true;
+    return (itemHash(item) % 10000) / 10000 < s.fancyProbability;
+  }
+
+  /// Display text for [item]: fancy items get the role-name prefix.
+  String displayTextFor(DanmakuItem item) {
+    final s = normalized();
+    if (!s.isFancy(item) || s.fancyRoleName.isEmpty) return item.text;
+    return '【${s.fancyRoleName}】${item.text}';
+  }
+
+  /// Item as it should be measured/painted (fancy prefix applied).
+  DanmakuItem displayItemFor(DanmakuItem item) {
+    final text = displayTextFor(item);
+    return text == item.text ? item : item.copyWith(text: text);
+  }
+
+  /// Fancy fields back to defaults, everything else untouched.
+  DanmakuSettings resetFancy() => copyWith(
+    fancyEnabled: defaults.fancyEnabled,
+    fancyProbability: defaults.fancyProbability,
+    fancyStyle: defaults.fancyStyle,
+    fancyRoleName: defaults.fancyRoleName,
+  );
 
   /// Clamps every field into its supported range and normalizes the
   /// blocked-word list (trim, drop empties, dedupe case-insensitively).
@@ -153,20 +396,43 @@ class DanmakuSettings {
       words.add(word);
       if (words.length >= 200) break;
     }
+    double clampOr(double v, double lo, double hi, double fallback) =>
+        v.isFinite ? v.clamp(lo, hi).toDouble() : fallback;
     return DanmakuSettings(
       enabled: enabled,
+      autoLoad: autoLoad,
+      sourceMode: sourceMode,
       customApiUrl: customApiUrl.trim(),
-      opacity: opacity.isFinite ? opacity.clamp(0.1, 1.0).toDouble() : 0.85,
-      fontSize: fontSize.isFinite ? fontSize.clamp(12.0, 36.0).toDouble() : 18,
-      speed: speed.isFinite ? speed.clamp(0.5, 2.5).toDouble() : 1.0,
+      opacity: clampOr(opacity, 0.1, 1.0, 0.85),
+      fontSize: clampOr(fontSize, 12.0, 36.0, 18),
+      speed: clampOr(speed, 0.5, 2.5, 1.0),
       blockedWords: List.unmodifiable(words),
       area: area,
       maxOnScreen: maxOnScreen.clamp(0, 200),
+      maxLines: maxLines.clamp(0, 40),
+      topMargin: clampOr(topMargin, 0, 240, 0),
+      lineSpacing: clampOr(lineSpacing, 0.8, 2.0, 1.0),
+      delaySeconds: clampOr(delaySeconds, -30, 30, 0),
+      showScroll: showScroll,
+      showTop: showTop,
+      showBottom: showBottom,
+      colorMode: colorMode,
+      customColorArgb: 0xFF000000 | (customColorArgb & 0xFFFFFF),
+      bold: bold,
+      strokeLevel: strokeLevel,
+      fancyEnabled: fancyEnabled,
+      fancyProbability: clampOr(fancyProbability, 0, 1, 0.1),
+      fancyStyle: fancyStyle,
+      fancyRoleName: fancyRoleName.trim().length > 12
+          ? fancyRoleName.trim().substring(0, 12)
+          : fancyRoleName.trim(),
     );
   }
 
   DanmakuSettings copyWith({
     bool? enabled,
+    bool? autoLoad,
+    DanmakuSourceMode? sourceMode,
     String? customApiUrl,
     double? opacity,
     double? fontSize,
@@ -174,9 +440,26 @@ class DanmakuSettings {
     List<String>? blockedWords,
     DanmakuArea? area,
     int? maxOnScreen,
+    int? maxLines,
+    double? topMargin,
+    double? lineSpacing,
+    double? delaySeconds,
+    bool? showScroll,
+    bool? showTop,
+    bool? showBottom,
+    DanmakuColorMode? colorMode,
+    int? customColorArgb,
+    bool? bold,
+    DanmakuStrokeLevel? strokeLevel,
+    bool? fancyEnabled,
+    double? fancyProbability,
+    DanmakuFancyStyle? fancyStyle,
+    String? fancyRoleName,
   }) {
     return DanmakuSettings(
       enabled: enabled ?? this.enabled,
+      autoLoad: autoLoad ?? this.autoLoad,
+      sourceMode: sourceMode ?? this.sourceMode,
       customApiUrl: customApiUrl ?? this.customApiUrl,
       opacity: opacity ?? this.opacity,
       fontSize: fontSize ?? this.fontSize,
@@ -184,6 +467,21 @@ class DanmakuSettings {
       blockedWords: blockedWords ?? this.blockedWords,
       area: area ?? this.area,
       maxOnScreen: maxOnScreen ?? this.maxOnScreen,
+      maxLines: maxLines ?? this.maxLines,
+      topMargin: topMargin ?? this.topMargin,
+      lineSpacing: lineSpacing ?? this.lineSpacing,
+      delaySeconds: delaySeconds ?? this.delaySeconds,
+      showScroll: showScroll ?? this.showScroll,
+      showTop: showTop ?? this.showTop,
+      showBottom: showBottom ?? this.showBottom,
+      colorMode: colorMode ?? this.colorMode,
+      customColorArgb: customColorArgb ?? this.customColorArgb,
+      bold: bold ?? this.bold,
+      strokeLevel: strokeLevel ?? this.strokeLevel,
+      fancyEnabled: fancyEnabled ?? this.fancyEnabled,
+      fancyProbability: fancyProbability ?? this.fancyProbability,
+      fancyStyle: fancyStyle ?? this.fancyStyle,
+      fancyRoleName: fancyRoleName ?? this.fancyRoleName,
     ).normalized();
   }
 
@@ -204,16 +502,19 @@ class DanmakuSettings {
     return false;
   }
 
-  /// Items with blocked words removed (input order preserved).
+  /// Items with blocked words and hidden modes removed (order kept).
   List<DanmakuItem> filterItems(Iterable<DanmakuItem> items) {
-    if (blockedWords.isEmpty) return List.of(items);
-    return items.where((item) => !isBlocked(item.text)).toList();
+    return items
+        .where((item) => modeVisible(item.mode) && !isBlocked(item.text))
+        .toList();
   }
 
   Map<String, dynamic> toJson() {
     final s = normalized();
     return {
       'enabled': s.enabled,
+      'autoLoad': s.autoLoad,
+      'sourceMode': s.sourceMode.name,
       'customApiUrl': s.customApiUrl,
       'opacity': s.opacity,
       'fontSize': s.fontSize,
@@ -221,11 +522,28 @@ class DanmakuSettings {
       'blockedWords': s.blockedWords,
       'area': s.area.name,
       'maxOnScreen': s.maxOnScreen,
+      'maxLines': s.maxLines,
+      'topMargin': s.topMargin,
+      'lineSpacing': s.lineSpacing,
+      'delaySeconds': s.delaySeconds,
+      'showScroll': s.showScroll,
+      'showTop': s.showTop,
+      'showBottom': s.showBottom,
+      'colorMode': s.colorMode.name,
+      'customColorArgb': s.customColorArgb,
+      'bold': s.bold,
+      'strokeLevel': s.strokeLevel.name,
+      'fancyEnabled': s.fancyEnabled,
+      'fancyProbability': s.fancyProbability,
+      'fancyStyle': s.fancyStyle.name,
+      'fancyRoleName': s.fancyRoleName,
     };
   }
 
   /// Tolerant decode: accepts alternate key spellings, percent opacity,
   /// blocked words as a delimited string, area as name/fraction/percent.
+  /// Missing keys (settings saved by older versions) take defaults, so
+  /// pre-existing stored JSON keeps working unchanged.
   factory DanmakuSettings.fromJson(Map<String, dynamic> json) {
     Object? pick(List<String> keys) {
       for (final key in keys) {
@@ -237,6 +555,13 @@ class DanmakuSettings {
     double? asDouble(Object? v) =>
         v is num ? v.toDouble() : double.tryParse('${v ?? ''}'.trim());
 
+    bool asBool(Object? v, bool fallback) => switch (v) {
+      bool b => b,
+      num n => n != 0,
+      String s => !['false', '0', 'off', 'no'].contains(s.trim().toLowerCase()),
+      _ => fallback,
+    };
+
     var opacity = asDouble(pick(['opacity', 'alpha']));
     if (opacity != null && opacity > 1) opacity = opacity / 100;
 
@@ -247,19 +572,18 @@ class DanmakuSettings {
       _ => const <String>[],
     };
 
-    final enabledRaw = pick(['enabled', 'enable', 'on']);
+    // Legacy generic-settings spellings (danmaku.colorful / line_spacing
+    // / font_weight) still decode if they ever land in this JSON.
+    final colorful = pick(['colorful']);
+    final colorModeRaw = pick(['colorMode', 'color']);
+    final lineSpacingRaw = pick(['lineSpacing', 'line_spacing']);
+    final fontWeightRaw = pick(['fontWeight', 'font_weight']);
+    final customColorRaw = pick(['customColorArgb', 'customColor']);
+
     return DanmakuSettings(
-      enabled: switch (enabledRaw) {
-        bool b => b,
-        num n => n != 0,
-        String s => ![
-          'false',
-          '0',
-          'off',
-          'no',
-        ].contains(s.trim().toLowerCase()),
-        _ => true,
-      },
+      enabled: asBool(pick(['enabled', 'enable', 'on']), true),
+      autoLoad: asBool(pick(['autoLoad', 'auto_load', 'autoload']), true),
+      sourceMode: DanmakuSourceMode.fromValue(pick(['sourceMode', 'source'])),
       customApiUrl: (pick(['customApiUrl', 'customApi', 'apiUrl', 'api']) ?? '')
           .toString(),
       opacity: opacity ?? 0.85,
@@ -273,6 +597,47 @@ class DanmakuSettings {
             '${pick(['maxOnScreen', 'maxVisible', 'limit']) ?? ''}',
           ) ??
           60,
+      maxLines:
+          (pick(['maxLines', 'lines', 'lineCount']) as num?)?.toInt() ??
+          int.tryParse('${pick(['maxLines', 'lines', 'lineCount']) ?? ''}') ??
+          0,
+      topMargin: asDouble(pick(['topMargin', 'marginTop', 'top_margin'])) ?? 0,
+      lineSpacing: switch (lineSpacingRaw) {
+        num n => n.toDouble(),
+        'compact' => 0.85,
+        'loose' => 1.3,
+        _ => asDouble(lineSpacingRaw) ?? 1.0,
+      },
+      delaySeconds:
+          asDouble(pick(['delaySeconds', 'delay_seconds', 'delay'])) ?? 0,
+      showScroll: asBool(pick(['showScroll', 'show_scroll', 'scroll']), true),
+      showTop: asBool(pick(['showTop', 'show_top', 'top']), true),
+      showBottom: asBool(pick(['showBottom', 'show_bottom', 'bottom']), true),
+      colorMode: colorModeRaw != null
+          ? DanmakuColorMode.fromValue(colorModeRaw)
+          : (colorful != null && !asBool(colorful, true)
+                ? DanmakuColorMode.white
+                : DanmakuColorMode.original),
+      customColorArgb:
+          DanmakuParser.parseColorValue(customColorRaw) ?? 0xFFFFCC00,
+      bold: pick(['bold']) != null
+          ? asBool(pick(['bold']), true)
+          : switch (fontWeightRaw?.toString().trim().toLowerCase()) {
+              'bold' || '700' || '800' => true,
+              'normal' || 'regular' || '400' => false,
+              _ => true,
+            },
+      strokeLevel: DanmakuStrokeLevel.fromValue(
+        pick(['strokeLevel', 'stroke']),
+      ),
+      fancyEnabled: asBool(pick(['fancyEnabled', 'fancy']), false),
+      fancyProbability: () {
+        var v = asDouble(pick(['fancyProbability', 'fancyRate']));
+        if (v != null && v > 1) v = v / 100;
+        return v ?? 0.1;
+      }(),
+      fancyStyle: DanmakuFancyStyle.fromValue(pick(['fancyStyle'])),
+      fancyRoleName: (pick(['fancyRoleName', 'roleName']) ?? '').toString(),
     ).normalized();
   }
 
@@ -280,30 +645,69 @@ class DanmakuSettings {
   bool operator ==(Object other) =>
       other is DanmakuSettings &&
       other.enabled == enabled &&
+      other.autoLoad == autoLoad &&
+      other.sourceMode == sourceMode &&
       other.customApiUrl == customApiUrl &&
       other.opacity == opacity &&
       other.fontSize == fontSize &&
       other.speed == speed &&
       other.area == area &&
       other.maxOnScreen == maxOnScreen &&
+      other.maxLines == maxLines &&
+      other.topMargin == topMargin &&
+      other.lineSpacing == lineSpacing &&
+      other.delaySeconds == delaySeconds &&
+      other.showScroll == showScroll &&
+      other.showTop == showTop &&
+      other.showBottom == showBottom &&
+      other.colorMode == colorMode &&
+      other.customColorArgb == customColorArgb &&
+      other.bold == bold &&
+      other.strokeLevel == strokeLevel &&
+      other.fancyEnabled == fancyEnabled &&
+      other.fancyProbability == fancyProbability &&
+      other.fancyStyle == fancyStyle &&
+      other.fancyRoleName == fancyRoleName &&
       _listEquals(other.blockedWords, blockedWords);
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     enabled,
+    autoLoad,
+    sourceMode,
     customApiUrl,
     opacity,
     fontSize,
     speed,
     area,
     maxOnScreen,
+    maxLines,
+    topMargin,
+    lineSpacing,
+    delaySeconds,
+    showScroll,
+    showTop,
+    showBottom,
+    colorMode,
+    customColorArgb,
+    bold,
+    strokeLevel,
+    fancyEnabled,
+    fancyProbability,
+    fancyStyle,
+    fancyRoleName,
     Object.hashAll(blockedWords),
-  );
+  ]);
 
   @override
   String toString() =>
-      'DanmakuSettings(enabled: $enabled, opacity: $opacity, '
+      'DanmakuSettings(enabled: $enabled, autoLoad: $autoLoad, '
+      'source: ${sourceMode.name}, opacity: $opacity, '
       'fontSize: $fontSize, speed: $speed, area: ${area.name}, '
+      'lines: $maxLines, topMargin: $topMargin, '
+      'scroll/top/bottom: $showScroll/$showTop/$showBottom, '
+      'color: ${colorMode.name}, bold: $bold, stroke: ${strokeLevel.name}, '
+      'fancy: $fancyEnabled@$fancyProbability/${fancyStyle.name}, '
       'blocked: ${blockedWords.length}, maxOnScreen: $maxOnScreen)';
 }
 
@@ -1698,16 +2102,25 @@ abstract final class DanmakuSources {
     String? customApiUrl,
     String? baseUrl,
     Map<String, String> headers = const {},
+
+    /// Explicit user-triggered load; bypasses [DanmakuSettings.autoLoad].
+    bool manual = false,
   }) {
-    if (!settings.enabled) return const [];
+    final s = settings.normalized();
+    if (!s.enabled) return const [];
+    if (!s.autoLoad && !manual) return const [];
+    final useCat = s.sourceMode != DanmakuSourceMode.custom;
+    final useCustom = s.sourceMode != DanmakuSourceMode.cat;
     final candidates = <DanmakuCandidate>[];
 
-    candidates.addAll(
-      fromPlayPayload(playPayload, baseUrl: baseUrl, headers: headers),
-    );
+    if (useCat) {
+      candidates.addAll(
+        fromPlayPayload(playPayload, baseUrl: baseUrl, headers: headers),
+      );
+    }
 
     final pushed = pendingDanmuUrl.trim();
-    if (pushed.isNotEmpty) {
+    if (useCat && pushed.isNotEmpty) {
       candidates.add(
         DanmakuCandidate(
           url: _looksLikeUrl(pushed)
@@ -1719,8 +2132,8 @@ abstract final class DanmakuSources {
       );
     }
 
-    final custom = (customApiUrl ?? settings.customApiUrl).trim();
-    if (custom.isNotEmpty) {
+    final custom = (customApiUrl ?? s.customApiUrl).trim();
+    if (useCustom && custom.isNotEmpty) {
       candidates.add(
         DanmakuCandidate(
           url: buildCustomApiUrl(custom, context),
@@ -1743,7 +2156,7 @@ abstract final class DanmakuSources {
     final searchUrl = danmuSearchUrl.trim().isNotEmpty
         ? danmuSearchUrl.trim()
         : danmuSearchUrlFromConfig(config);
-    if (searchUrl.isNotEmpty) {
+    if (useCat && searchUrl.isNotEmpty) {
       final resolved = resolveUrl(searchUrl, baseUrl: baseUrl);
       if (looksLikeSearchPage(resolved)) {
         candidates.add(
@@ -2138,6 +2551,7 @@ class DanmakuLoader {
     String? customApiUrl,
     String? baseUrl,
     Map<String, String> headers = const {},
+    bool manual = false,
   }) {
     final candidates = DanmakuSources.resolveCandidates(
       context: context,
@@ -2149,6 +2563,7 @@ class DanmakuLoader {
       customApiUrl: customApiUrl,
       baseUrl: baseUrl,
       headers: headers,
+      manual: manual,
     );
     return loadFromCandidates(candidates, context: context, settings: settings);
   }
@@ -2310,6 +2725,7 @@ class DanmakuPlacement {
     required this.y,
     required this.textWidth,
     required this.progress,
+    this.fancy = false,
   });
 
   /// Stable index into the allocator's item list.
@@ -2324,6 +2740,10 @@ class DanmakuPlacement {
 
   /// 0 at appearance, 1 when it leaves / expires.
   final double progress;
+
+  /// Decorated as fancy （花样） danmaku; [item] text already carries
+  /// any role-name prefix.
+  final bool fancy;
 }
 
 /// Assigns danmaku to horizontal lanes without overlap, with a hard
@@ -2340,10 +2760,26 @@ class DanmakuLaneAllocator {
     this.baseScrollDuration = const Duration(seconds: 9),
     this.fixedDuration = const Duration(milliseconds: 4500),
     this.laneGap = 28.0,
-  }) : timeline = DanmakuTimeline(settings.filterItems(items));
+  }) {
+    final s = settings.normalized();
+    final filtered = s.filterItems(items);
+    _fancyIndices = {
+      for (var i = 0; i < filtered.length; i++)
+        if (s.isFancy(filtered[i])) i,
+    };
+    timeline = DanmakuTimeline([
+      for (final item in filtered) s.displayItemFor(item),
+    ]);
+  }
 
-  final DanmakuTimeline timeline;
+  late final DanmakuTimeline timeline;
   final DanmakuSettings settings;
+
+  /// Timeline indices decorated as fancy danmaku (verdict taken on the
+  /// original item, before any role-name prefix was applied).
+  late final Set<int> _fancyIndices;
+
+  bool isFancyIndex(int index) => _fancyIndices.contains(index);
 
   /// Crossing time at speed 1.0; effective duration divides by
   /// [DanmakuSettings.speed].
@@ -2379,6 +2815,9 @@ class DanmakuLaneAllocator {
     required double Function(DanmakuItem item) textWidthOf,
   }) {
     final s = settings.normalized();
+    // Timing shift: positive delaySeconds shows danmaku later.
+    position =
+        position - Duration(microseconds: (s.delaySeconds * 1000000).round());
     if (!s.enabled ||
         timeline.isEmpty ||
         viewportWidth <= 0 ||
@@ -2398,12 +2837,16 @@ class DanmakuLaneAllocator {
     }
     _lastPosition = position;
 
-    final laneHeight = s.fontSize * 1.4;
-    final areaHeight = viewportHeight * s.area.fraction;
-    final laneCount = math.max(
+    final laneHeight = s.laneHeight;
+    final areaHeight = math.max(
+      0.0,
+      viewportHeight * s.area.fraction - s.topMargin,
+    );
+    var laneCount = math.max(
       1,
       math.min(40, (areaHeight / laneHeight).floor()),
     );
+    if (s.maxLines > 0) laneCount = math.min(laneCount, s.maxLines);
 
     final scroll = scrollDuration;
     final windowStart =
@@ -2544,7 +2987,7 @@ class DanmakuLaneAllocator {
       final width = widthOf(index, item);
       final y = item.mode == DanmakuMode.bottom
           ? viewportHeight - (lane + 1) * laneHeight
-          : lane * laneHeight;
+          : s.topMargin + lane * laneHeight;
       placements.add(
         DanmakuPlacement(
           index: index,
@@ -2554,6 +2997,7 @@ class DanmakuLaneAllocator {
           y: y,
           textWidth: width,
           progress: progressOf(item).clamp(0.0, 1.0).toDouble(),
+          fancy: isFancyIndex(index),
         ),
       );
     }

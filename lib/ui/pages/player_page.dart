@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, FileSystemException, Platform;
+import 'dart:io' show File, FileSystemException, NetworkInterface, Platform;
 
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, visibleForTesting;
@@ -21,11 +21,13 @@ import '../../core/player/danmaku.dart';
 import '../../core/player/dovi_p5_shader.dart';
 import '../../core/player/mpv_error_classifier.dart';
 import '../../core/player/player_device_controls.dart';
+import '../../core/player/player_settings.dart';
 import '../../core/player/subtitle_support.dart';
 import '../../core/player/player_aspect_mode.dart';
 import '../../core/player/stream_throttle_guard.dart';
 import '../../core/player/vod_remote_navigator.dart';
 import '../../core/sources/source_manager.dart';
+import '../../core/storage/storage_service.dart';
 import '../../core/utils/crash_blackbox.dart';
 import '../../host/pan_providers.dart' as host_pan;
 import '../../host/bundle_web_page.dart';
@@ -87,6 +89,7 @@ class PlayerPage extends StatefulWidget {
     Duration? duration,
     Duration? buffered,
     bool? completed,
+    bool? playing,
     Player? player,
   }) {
     final session = state as _PlayerPageState;
@@ -97,6 +100,7 @@ class PlayerPage extends StatefulWidget {
     if (buffered != null) session._onBuffer(buffered);
     if (position != null) session._onPosition(position);
     if (completed != null) session._onCompletionChanged(completed);
+    if (playing != null) session._playing.value = playing;
   }
 
   @visibleForTesting
@@ -112,7 +116,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   static const List<double> _speedOptions = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 
   bool _isDisposing = false;
@@ -221,6 +225,33 @@ class _PlayerPageState extends State<PlayerPage> {
   String _preferredSubtitleLang = '';
   double _subtitleDelaySec = 0.0;
   double _audioDelaySec = 0.0;
+
+  // 播放器设置 snapshot (loaded in initState from StorageService typed
+  // getters; every field below is consumed by a real playback path).
+  int _seekSeconds = 10;
+  double _longPressSpeed = 2.0;
+  bool _preferLandscape = true;
+  bool _backgroundPause = true;
+  bool _resumePrompt = false;
+  bool _rememberProgress = true;
+  bool _autoNextEpisode = true;
+  bool _autoSkipIntroOutro = true;
+  bool _systemVolume = true;
+  bool _preloadNext = true;
+  int _preloadTriggerPercent = 80;
+  bool _preloadWifiOnly = true;
+  bool _showInfo = true;
+  bool _showMediaBadges = true;
+  bool _showTitleLogo = true;
+  double _subtitleOpacity = 1.0;
+  String _subtitleColorKey = 'white';
+  String _subtitleBorderKey = 'thin';
+  String _subtitleBackgroundKey = 'none';
+  int _volumeMax = 130;
+  bool _pausedByBackground = false;
+  bool _resumePromptShown = false;
+  bool _resumePromptOpen = false;
+  PlayerNetworkKind _networkKind = PlayerNetworkKind.unknown;
 
   bool _isModalSheetOpen = false;
   bool _wasErrorVisible = false;
@@ -331,7 +362,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _routeIndex = widget.initialRouteIndex;
     _vodRouteFailover.reset(_routeIndex);
     _episodeIndex = widget.initialEpisodeIndex;
-    _pendingSeekMs = widget.initialPositionMs;
+    _pendingSeekMs = widget.sourceManager.storage.playerRememberProgress
+        ? widget.initialPositionMs
+        : 0;
     final settings = widget.sourceManager.storage.getVodSkipSettings(
       widget.vod.vodKey,
     );
@@ -343,6 +376,7 @@ class _PlayerPageState extends State<PlayerPage> {
   void didUpdateWidget(PlayerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.vod.vodKey == widget.vod.vodKey) return;
+    _loadPlayerSettings();
     _nextEpisodePrefetch.clear();
     _initEpisode();
     _position = _duration = Duration.zero;
@@ -352,20 +386,28 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     CrashBlackBox.instance.recordBreadcrumb('PLAYER', 'enter mode=vod');
     widget.sourceManager.storage.danmakuSettingsRevision.addListener(
       _onDanmakuSettingsChanged,
     );
     final storage = widget.sourceManager.storage;
+    _loadPlayerSettings();
     _initEpisode();
     _speed = storage.defaultSpeed;
-    _aspectMode = storage.aspectRatioMode;
+    // 画面填充 (explicit) wins over 默认画面比例; both rows stay in sync.
+    _aspectMode = storage.playerAspectSpecIdOverride ?? storage.aspectRatioMode;
     if (storage.isInitialized) {
-      _subtitleScale = storage.subtitleScale;
-      _subtitleBottomMargin = storage.subtitleBottomMargin;
+      _subtitleScale =
+          storage.playerSubtitleScaleOverride ?? storage.subtitleScale;
+      _subtitleBottomMargin =
+          storage.playerSubtitleBottomMarginOverride ??
+          storage.subtitleBottomMargin;
       _audioChannelMode = storage.audioChannelMode;
       _preferredAudioLang = storage.preferredAudioLang;
       _preferredSubtitleLang = storage.preferredSubtitleLang;
+      // 默认字幕语言 = 关闭: start every episode with subtitles off.
+      _userDisabledSubtitles = _preferredSubtitleLang == 'off';
     }
     if (CupoDeviceProfile.isConstrainedTvOrLowMem) {
       PaintingBinding.instance.imageCache.clear();
@@ -374,18 +416,16 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!widget.testDisableNativePlayer) {
       final player = Player(
         configuration: PlayerConfiguration(
-          bufferSize: _mpvBuffers.playerBufferBytes,
+          bufferSize: _effectiveBuffers.playerBufferBytes,
         ),
       );
       _player = player;
+      final hwdec = _hwdecValue(storage);
       _videoController = VideoController(
         player,
         configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: storage.hardwareDecode,
-          hwdec: MpvNativeConfig.preferredHwdec(
-            hardwareDecode: storage.hardwareDecode,
-            isAndroid: !kIsWeb && Platform.isAndroid,
-          ),
+          enableHardwareAcceleration: hwdec != 'no',
+          hwdec: hwdec,
         ),
       );
       _mpvTuningFuture = _configureNativeMpv(
@@ -411,8 +451,134 @@ class _PlayerPageState extends State<PlayerPage> {
       (_) => _persistWatchProgress(periodic: true),
     );
 
+    if (_preloadWifiOnly) unawaited(_probeNetworkKind());
     _loadCurrentMedia();
     _scheduleOsdAutoHide();
+  }
+
+  /// 仅 Wi-Fi 预加载 network probe, done once at player entry so the
+  /// prefetch trigger itself stays synchronous. Unknown (probe pending or
+  /// interface list unavailable) is treated as unmetered.
+  Future<void> _probeNetworkKind() async {
+    try {
+      final interfaces = await NetworkInterface.list(includeLoopback: false);
+      _networkKind = PlayerSettings.classifyNetwork(
+        interfaces.map((interface) => interface.name),
+      );
+    } catch (_) {
+      _networkKind = PlayerNetworkKind.unknown;
+    }
+  }
+
+  void _loadPlayerSettings() {
+    final storage = widget.sourceManager.storage;
+    _seekSeconds = storage.playerSeekSeconds;
+    _longPressSpeed = storage.playerLongPressSpeed;
+    _preferLandscape = storage.playerPreferLandscape;
+    _backgroundPause = storage.playerBackgroundPause;
+    _resumePrompt = storage.playerResumePrompt;
+    _rememberProgress = storage.playerRememberProgress;
+    _autoNextEpisode = storage.playerAutoNextEpisode;
+    _autoSkipIntroOutro = storage.playerAutoSkipIntroOutro;
+    _systemVolume = storage.playerSystemVolume;
+    _preloadNext = storage.playerPreloadNext;
+    _preloadTriggerPercent = storage.playerPreloadTriggerPercent;
+    _preloadWifiOnly = storage.playerPreloadWifiOnly;
+    _showInfo = storage.playerShowInfo;
+    _showMediaBadges = storage.playerShowMediaBadges;
+    _showTitleLogo = storage.playerShowTitleLogo;
+    _subtitleOpacity = storage.playerSubtitleOpacity;
+    _subtitleColorKey = storage.playerSubtitleColor;
+    _subtitleBorderKey = storage.playerSubtitleBorder;
+    _subtitleBackgroundKey = storage.playerSubtitleBackground;
+    _volumeMax = storage.playerMpvVolumeMax;
+  }
+
+  /// 缓冲上限 / 向后缓冲 applied over the device profile.
+  ({
+    int cacheSecs,
+    int demuxerMaxBytes,
+    int demuxerBackBytes,
+    int playerBufferBytes,
+  })
+  get _effectiveBuffers {
+    final storage = widget.sourceManager.storage;
+    return PlayerSettings.effectiveBuffers(
+      profile: (
+        cacheSecs: _mpvBuffers.cacheSecs,
+        demuxerMaxBytes: _mpvBuffers.demuxerMaxBytes,
+        demuxerBackBytes: _mpvBuffers.demuxerBackBytes,
+        playerBufferBytes: _mpvBuffers.playerBufferBytes,
+      ),
+      bufferLimitSecs: storage.playerBufferLimitSecs,
+      backBufferSecs: storage.playerBackBufferSecs,
+    );
+  }
+
+  String? _diskCacheDirPath(StorageService storage) {
+    if (!storage.playerMpvDiskCache || storage.supportDirectoryPath == null) {
+      return null;
+    }
+    final dir = storage.mpvCacheDirectory;
+    try {
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+    } catch (_) {
+      return null;
+    }
+    return dir.path;
+  }
+
+  String _hwdecValue(StorageService storage) => PlayerSettings.hwdecValue(
+    storage.playerHwdecMode,
+    hardwareDecode: storage.hardwareDecode,
+    isAndroid: !kIsWeb && Platform.isAndroid,
+    isApple: _isApple,
+    isWindows: !kIsWeb && Platform.isWindows,
+  );
+
+  /// 切后台自动暂停: pause on background/lock, never auto-resume.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_backgroundPause && _isPlaying && _castDevice == null) {
+        _pausedByBackground = true;
+        unawaited(_pausePlayback());
+        unawaited(_persistWatchProgress());
+      }
+    } else if (state == AppLifecycleState.resumed && _pausedByBackground) {
+      _pausedByBackground = false;
+      if (mounted && !_isDisposing) {
+        _showHudHint('切后台已暂停，点播放继续');
+        _wakeOsd();
+      }
+    }
+  }
+
+  Future<void> _pausePlayback() async {
+    _playing.value = false;
+    if (_isNativeEdrActive) {
+      try {
+        await _nativeEdrChannel.invokeMethod<void>('pause');
+      } catch (e) {
+        debugPrint('[PlayerPage] EDR channel failed: ${e.runtimeType}');
+      }
+      return;
+    }
+    await _player?.pause();
+  }
+
+  Future<void> _resumePlayback() async {
+    _playing.value = true;
+    if (_isNativeEdrActive) {
+      try {
+        await _nativeEdrChannel.invokeMethod<void>('play');
+      } catch (e) {
+        debugPrint('[PlayerPage] EDR channel failed: ${e.runtimeType}');
+      }
+      return;
+    }
+    await _player?.play();
   }
 
   Future<void> _configureNativeMpv({required bool hardwareDecode}) async {
@@ -421,10 +587,12 @@ class _PlayerPageState extends State<PlayerPage> {
     if (platform is! NativePlayer) return;
 
     final spec = _aspectSpec;
+    final storage = widget.sourceManager.storage;
+    final buffers = _effectiveBuffers;
     final properties = MpvNativeConfig.buildProperties(
-      cacheSecs: _mpvBuffers.cacheSecs,
-      demuxerMaxBytes: _mpvBuffers.demuxerMaxBytes,
-      demuxerBackBytes: _mpvBuffers.demuxerBackBytes,
+      cacheSecs: buffers.cacheSecs,
+      demuxerMaxBytes: buffers.demuxerMaxBytes,
+      demuxerBackBytes: buffers.demuxerBackBytes,
       streamBufferBytes: _mpvBuffers.streamBufferBytes,
       hardwareDecode: hardwareDecode,
       isAndroid: !kIsWeb && Platform.isAndroid,
@@ -435,6 +603,24 @@ class _PlayerPageState extends State<PlayerPage> {
       subtitleScale: _subtitleScale,
       subtitlePos: SubtitleSupport.subtitleBottomMarginToMpvSubPos(
         _subtitleBottomMargin,
+      ),
+      cacheEnabled: storage.playerMpvCache,
+      diskCacheDir: _diskCacheDirPath(storage),
+      networkTimeoutSecs: storage.playerMpvNetworkTimeoutSecs,
+      framedrop: storage.playerMpvFramedrop,
+      volumeMax: _volumeMax,
+      hwdecOverride: _hwdecValue(storage),
+      audioLanguageList: PlayerSettings.mpvLanguageList(_preferredAudioLang),
+      subtitleLanguageList: PlayerSettings.mpvLanguageList(
+        _preferredSubtitleLang,
+      ),
+      subtitleColor: PlayerSettings.mpvSubtitleColor(
+        _subtitleColorKey,
+        opacity: _subtitleOpacity,
+      ),
+      subtitleBorderSize: PlayerSettings.subtitleBorderSize(_subtitleBorderKey),
+      subtitleBackColor: PlayerSettings.mpvSubtitleBackColor(
+        _subtitleBackgroundKey,
       ),
     );
     await MpvNativeConfig.applyProperties(
@@ -625,10 +811,16 @@ class _PlayerPageState extends State<PlayerPage> {
     return SubtitleViewConfiguration(
       visible: _subtitleRenderMode == SubtitleRenderMode.flutterOverlay,
       style: TextStyle(
-        color: Colors.white,
+        color: PlayerSettings.subtitleColor(
+          _subtitleColorKey,
+          opacity: _subtitleOpacity,
+        ),
         fontSize: 24 * _subtitleScale,
         fontWeight: FontWeight.w600,
-        shadows: const [Shadow(color: Colors.black, blurRadius: 8)],
+        backgroundColor: PlayerSettings.subtitleBackgroundColor(
+          _subtitleBackgroundKey,
+        ),
+        shadows: PlayerSettings.subtitleShadows(_subtitleBorderKey),
       ),
       padding: EdgeInsets.only(bottom: _subtitleBottomMargin),
     );
@@ -952,6 +1144,10 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _publishTelemetry() {
+    if (!_showInfo) {
+      _telemetry.value = (false, '');
+      return;
+    }
     if (_showOsd) _telemetry.value = (_isBuffering, _topTelemetryLabel);
   }
 
@@ -1000,6 +1196,27 @@ class _PlayerPageState extends State<PlayerPage> {
     }
   }
 
+  /// 预加载下一集解析触发, honoring 仅 Wi-Fi 预加载.
+  Future<void> _maybePrefetchNextEpisode({
+    required int routeIndex,
+    required int episodeIndex,
+  }) async {
+    if (!PlayerSettings.preloadAllowedOnNetwork(
+      wifiOnly: _preloadWifiOnly,
+      kind: _networkKind,
+    )) {
+      debugPrint('[PlayerPage] preload skipped: cellular + wifi-only');
+      return;
+    }
+    if (_isDisposing ||
+        !mounted ||
+        routeIndex != _routeIndex ||
+        episodeIndex != _episodeIndex) {
+      return;
+    }
+    await _prefetchNextEpisode();
+  }
+
   void _onCompletionChanged(bool completed) {
     // EDR includes the completion flag in every state notification.
     if (_isResolving || _wasCompleted == completed) return;
@@ -1008,7 +1225,8 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _startNextEpisodeCountdown() {
-    if (_nextEpisodeCountdownSec > 0 ||
+    if (!_autoNextEpisode ||
+        _nextEpisodeCountdownSec > 0 ||
         !_hasNextEpisode ||
         _isResolving ||
         _isDraggingSlider ||
@@ -1039,13 +1257,28 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _applyInitialPosition(int durationMs) {
+    if (_resumePromptOpen) return;
     if (_appliedIntroSkipForEpisode && _pendingSeekMs == 0) return;
     final pending = _pendingSeekMs;
+    // 续播弹窗提示: ask once instead of silently resuming.
+    if (_resumePrompt &&
+        _rememberProgress &&
+        !_resumePromptShown &&
+        pending > 2000 &&
+        pending < durationMs - 3000) {
+      _resumePromptShown = true;
+      _resumePromptOpen = true;
+      _appliedIntroSkipForEpisode = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_showResumePrompt(pending, durationMs));
+      });
+      return;
+    }
     _pendingSeekMs = 0;
     final intro = _appliedIntroSkipForEpisode
         ? null
         : SkipIntroOutroPlanner.resolveAutoIntroSeekMs(
-            introSec: _introSkipSec,
+            introSec: _autoSkipIntroOutro ? _introSkipSec : 0,
             pendingSeekMs: pending,
             durationMs: durationMs,
           );
@@ -1060,6 +1293,55 @@ class _PlayerPageState extends State<PlayerPage> {
       unawaited(_seekToPosition(Duration(milliseconds: pending), exact: true));
       _showHudHint('已续播至 ${formatPlaybackTime(pending)}');
     }
+  }
+
+  Future<void> _showResumePrompt(int pendingMs, int durationMs) async {
+    if (!mounted || _isDisposing) {
+      _resumePromptOpen = false;
+      return;
+    }
+    unawaited(_pausePlayback());
+    final resume = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('续播提示'),
+        content: Text('上次看到 ${formatPlaybackTime(pendingMs)}，是否从上次位置继续？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('从头播放'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('从上次位置继续'),
+          ),
+        ],
+      ),
+    );
+    _resumePromptOpen = false;
+    if (!mounted || _isDisposing) return;
+    _pendingSeekMs = 0;
+    if (resume == true) {
+      unawaited(
+        _seekToPosition(Duration(milliseconds: pendingMs), exact: true),
+      );
+      _showHudHint('已续播至 ${formatPlaybackTime(pendingMs)}');
+    } else {
+      final intro = SkipIntroOutroPlanner.resolveAutoIntroSeekMs(
+        introSec: _autoSkipIntroOutro ? _introSkipSec : 0,
+        pendingSeekMs: 0,
+        durationMs: durationMs,
+      );
+      if (intro != null) {
+        unawaited(_seekToPosition(Duration(milliseconds: intro), exact: true));
+        _showHudHint('已跳过片头 ${formatPlaybackTime(intro)}');
+      } else {
+        _showHudHint('从头播放');
+      }
+    }
+    unawaited(_resumePlayback());
   }
 
   Future<void> _readMediaProperty({required bool chapters}) async {
@@ -1155,22 +1437,31 @@ class _PlayerPageState extends State<PlayerPage> {
     if (!_isResolving && _hasNextEpisode) {
       final ms = pos.inMilliseconds;
       final duration = _duration.inMilliseconds;
-      if (NextEpisodePrefetchState.shouldStartPrefetch(
-        positionMs: ms,
-        durationMs: duration,
-        hasNextEpisode: true,
-        alreadyStartedForCurrent: _prefetchedNextForCurrentEpisode,
-      )) {
+      if (_preloadNext &&
+          NextEpisodePrefetchState.shouldStartPrefetch(
+            positionMs: ms,
+            durationMs: duration,
+            hasNextEpisode: true,
+            alreadyStartedForCurrent: _prefetchedNextForCurrentEpisode,
+            triggerPercent: _preloadTriggerPercent,
+          )) {
         _prefetchedNextForCurrentEpisode = true;
-        unawaited(_prefetchNextEpisode());
+        unawaited(
+          _maybePrefetchNextEpisode(
+            routeIndex: _routeIndex,
+            episodeIndex: _episodeIndex,
+          ),
+        );
       }
-      if (SkipIntroOutroPlanner.shouldTriggerOutroCountdown(
-        outroSec: _outroSkipSec,
-        positionMs: ms,
-        durationMs: duration,
-        hasNextEpisode: true,
-        alreadyTriggeredForEpisode: _triggeredOutroForEpisode,
-      )) {
+      if (_autoNextEpisode &&
+          _autoSkipIntroOutro &&
+          SkipIntroOutroPlanner.shouldTriggerOutroCountdown(
+            outroSec: _outroSkipSec,
+            positionMs: ms,
+            durationMs: duration,
+            hasNextEpisode: true,
+            alreadyTriggeredForEpisode: _triggeredOutroForEpisode,
+          )) {
         _triggeredOutroForEpisode = true;
         _startNextEpisodeCountdown();
       }
@@ -1783,7 +2074,7 @@ class _PlayerPageState extends State<PlayerPage> {
     if (_isDisposing || !mounted) return;
     final clamped = _isNativeEdrActive
         ? v.clamp(0.0, 100.0)
-        : SubtitleSupport.clampPlaybackVolume(v);
+        : v.clamp(0.0, _volumeMax.toDouble());
     setState(() => _volume = clamped);
     if (_isNativeEdrActive) {
       try {
@@ -1831,6 +2122,12 @@ class _PlayerPageState extends State<PlayerPage> {
     final storage = widget.sourceManager.storage;
     if (storage.isInitialized) {
       unawaited(storage.setSubtitleScale(_subtitleScale));
+      unawaited(
+        storage.setStringSetting(
+          PlayerSettingKeys.subtitleSize,
+          PlayerSettings.subtitleScaleToSizeKey(_subtitleScale),
+        ),
+      );
     }
   }
 
@@ -1846,6 +2143,12 @@ class _PlayerPageState extends State<PlayerPage> {
     final storage = widget.sourceManager.storage;
     if (storage.isInitialized) {
       unawaited(storage.setSubtitleBottomMargin(_subtitleBottomMargin));
+      unawaited(
+        storage.setStringSetting(
+          PlayerSettingKeys.subtitleBottom,
+          PlayerSettings.subtitleMarginToBottomKey(_subtitleBottomMargin),
+        ),
+      );
     }
   }
 
@@ -2084,7 +2387,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _enteredFromPortrait = size.height > size.width;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _didEnterImmersive = true;
-    if (_enteredFromPortrait) _setPhoneOrientation(landscape: true);
+    if (_enteredFromPortrait && _preferLandscape) {
+      _setPhoneOrientation(landscape: true);
+    }
   }
 
   void _setPhoneOrientation({required bool landscape}) {
@@ -2165,6 +2470,7 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.sourceManager.storage.danmakuSettingsRevision.removeListener(
       _onDanmakuSettingsChanged,
     );
@@ -2725,7 +3031,7 @@ class _PlayerPageState extends State<PlayerPage> {
     await _releaseActiveProxy();
     await _releaseExternalSubtitleProxies();
     _externalSubtitles = const [];
-    _userDisabledSubtitles = false;
+    _userDisabledSubtitles = _preferredSubtitleLang == 'off';
     _userPreferredSubtitleKey = null;
     _activeSubtitleTrackId = null;
     if (_isDisposing || !mounted || seq != _loadSeq) return;
@@ -2806,7 +3112,10 @@ class _PlayerPageState extends State<PlayerPage> {
     if (mounted && !_isDisposing) setState(() {});
   }
 
-  Future<void> _loadDanmakuForCurrent(PlayableStream stream) async {
+  Future<void> _loadDanmakuForCurrent(
+    PlayableStream stream, {
+    bool manual = false,
+  }) async {
     final seq = ++_danmakuLoadSeq;
     final storage = widget.sourceManager.storage;
     final settings = storage.danmakuSettings;
@@ -2872,6 +3181,8 @@ class _PlayerPageState extends State<PlayerPage> {
         pendingDanmuUrl: PlaybackRegistry.instance.pendingDanmuUrl,
         customApiUrl: settings.customApiUrl,
         headers: stream.danmakuHeaders,
+        // 自动加载关闭时只有手动点弹幕按钮才加载。
+        manual: manual,
       );
       if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return;
       // Consume the pushed danmu URL so the next episode does not
@@ -2909,7 +3220,9 @@ class _PlayerPageState extends State<PlayerPage> {
       );
       if (!mounted) return;
       final stream = _activePlayableStream;
-      if (stream != null) unawaited(_loadDanmakuForCurrent(stream));
+      if (stream != null) {
+        unawaited(_loadDanmakuForCurrent(stream, manual: true));
+      }
       return;
     }
     final next = storage.danmakuSettings.copyWith(
@@ -2921,7 +3234,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _showHudHint(next.enabled ? '弹幕开' : '弹幕关');
     final stream = _activePlayableStream;
     if (next.enabled && stream != null && _danmakuItems.isEmpty) {
-      unawaited(_loadDanmakuForCurrent(stream));
+      unawaited(_loadDanmakuForCurrent(stream, manual: true));
     }
   }
 
@@ -3371,6 +3684,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _persistWatchProgress({bool periodic = false}) async {
+    if (!_rememberProgress) return;
     final vod = widget.vod;
     final ep = _currentEpisode;
     if (ep == null) return;
@@ -3705,7 +4019,10 @@ class _PlayerPageState extends State<PlayerPage> {
       case VodRemoteAction.seekRight:
         // Repeats can arrive faster than the decoder reports the previous seek.
         if (!repeat) _heldSeekMs = _position.inMilliseconds;
-        final step = _seekAccelerator.nextStepSeconds(isRepeat: repeat);
+        final step = _seekAccelerator.nextStepSeconds(
+          isRepeat: repeat,
+          baseSeconds: _seekSeconds,
+        );
         _seekRelative(action == VodRemoteAction.seekLeft ? -step : step);
       case VodRemoteAction.volumeUp:
       case VodRemoteAction.volumeDown:
@@ -4393,14 +4710,15 @@ class _PlayerPageState extends State<PlayerPage> {
     } else {
       parts.add('正在缓冲...');
     }
-    final speed = _formatSpeed(_proxySpeedBps);
-    if (speed.isNotEmpty) {
-      parts.add(speed);
+    if (_showInfo) {
+      final speed = _formatSpeed(_proxySpeedBps);
+      if (speed.isNotEmpty) parts.add(speed);
     }
     return parts.join(' · ');
   }
 
   String get _topTelemetryLabel {
+    if (!_showInfo) return '';
     final aheadSec = (_bufferedPosition - _position).inSeconds;
     return ProxyTelemetryBadge.formatTopLabel(
       isResolving: _isResolving,
@@ -4453,6 +4771,16 @@ class _PlayerPageState extends State<PlayerPage> {
   void _cycleAspectRatio() {
     final next = PlayerAspectSpec.nextOf(_aspectMode);
     setState(() => _aspectMode = next.id);
+    final storage = widget.sourceManager.storage;
+    if (storage.isInitialized) {
+      unawaited(storage.setAspectRatioMode(next.id));
+      unawaited(
+        storage.setStringSetting(
+          PlayerSettingKeys.aspectFill,
+          PlayerSettings.specIdToAspectFill(next.id),
+        ),
+      );
+    }
     // Run after VideoState.didUpdateWidget's own post-frame callback so we
     // explicitly reset aspectRatio back to null (bypassing media_kit_video's
     // VideoViewParameters.copyWith null-coalescing bug).
@@ -4609,9 +4937,17 @@ class _PlayerPageState extends State<PlayerPage> {
                     locked: _isScreenLocked,
                     onTap: _isScreenLocked ? _toggleUnlockButton : _toggleOsd,
                     allowLongPressSpeed: true,
+                    longPressSpeed: _longPressSpeed,
+                    useSystemVolume: _systemVolume,
+                    readAppVolume: () =>
+                        (_volume / 100).clamp(0.0, 1.0).toDouble(),
+                    onAppVolumeChanged: (fraction) {
+                      unawaited(_setPlaybackVolume(fraction * 100));
+                      if (fraction > 0) _lastNonZeroVolume = fraction * 100;
+                    },
                     onLongPressSpeedStart: () {
                       _speedBeforeLongPress = _speed;
-                      unawaited(_applyPlaybackRate(2.0));
+                      unawaited(_applyPlaybackRate(_longPressSpeed));
                     },
                     onLongPressSpeedEnd: () {
                       unawaited(
@@ -4622,9 +4958,9 @@ class _PlayerPageState extends State<PlayerPage> {
                     onDoubleTapDown: (details) {
                       final dx = details.localPosition.dx;
                       if (dx < screenW * 0.32) {
-                        _seekRelative(-10);
+                        _seekRelative(-_seekSeconds);
                       } else if (dx > screenW * 0.68) {
-                        _seekRelative(10);
+                        _seekRelative(_seekSeconds);
                       } else {
                         unawaited(_togglePlayOrPause());
                         _showHudHint(_isPlaying ? '暂停' : '播放');
@@ -5065,16 +5401,26 @@ class _PlayerPageState extends State<PlayerPage> {
       ),
       const SizedBox(width: 6),
       Expanded(
-        child: Text(
-          _displayTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        child: _showTitleLogo
+            ? Row(
+                children: [
+                  const OnlyBrandMark(logoSize: 24, showWordmark: false),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : const SizedBox.shrink(),
       ),
       if (_managesPhoneOrientation && _castDevice == null)
         IconButton(
@@ -5136,7 +5482,7 @@ class _PlayerPageState extends State<PlayerPage> {
             );
           },
         ),
-        if (_hwdecBadge != null && !_isNativeEdrActive)
+        if (_showMediaBadges && _hwdecBadge != null && !_isNativeEdrActive)
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
@@ -5145,7 +5491,7 @@ class _PlayerPageState extends State<PlayerPage> {
               style: const TextStyle(color: Colors.white, fontSize: 11),
             ),
           ),
-        if (_qualityLabel.isNotEmpty)
+        if (_showMediaBadges && _qualityLabel.isNotEmpty)
           InkWell(
             onTap: _canSwitchQualityOrRoute ? _showQualityAndRouteSheet : null,
             borderRadius: BorderRadius.circular(8),
@@ -5348,8 +5694,8 @@ class _PlayerPageState extends State<PlayerPage> {
                       SizedBox(
                         width: 88,
                         child: Slider(
-                          value: _volume.clamp(0.0, 130.0),
-                          max: 130,
+                          value: _volume.clamp(0.0, _volumeMax.toDouble()),
+                          max: _volumeMax.toDouble(),
                           onChanged: (v) {
                             if (v > 0) _lastNonZeroVolume = v;
                             unawaited(_setPlaybackVolume(v));

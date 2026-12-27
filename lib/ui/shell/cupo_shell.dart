@@ -2136,7 +2136,7 @@ class _MobileFloatingBar extends StatefulWidget {
 
   /// Search circle diameter: smaller than the 64-high capsule so it
   /// stops covering poster content (real-device feedback v1.1.5).
-  static const double _searchDiameter = 64;
+  static const double _searchDiameter = 64; // user定版恢复原始大小
 
   /// How far past the bar's bounds the finger may stray before releasing
   /// counts as a cancel instead of a switch.

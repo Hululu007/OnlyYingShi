@@ -5,24 +5,14 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/player/player_device_controls.dart';
+import '../../core/player/player_settings.dart';
 import '../../core/utils/device_profile.dart';
 import '../theme/cupo_theme.dart';
 
 /// Active indicator shown in the centered Netflix-style mobile gesture HUD.
-enum PlayerGestureHudType {
-  brightness,
-  volume,
-  seek,
-}
+enum PlayerGestureHudType { brightness, volume, seek }
 
-enum _TouchDragAxis {
-  none,
-  undecided,
-  ignored,
-  brightness,
-  volume,
-  horizontal,
-}
+enum _TouchDragAxis { none, undecided, ignored, brightness, volume, horizontal }
 
 /// Mobile / tablet touch gesture overlay for [PlayerPage] (both VOD and Live):
 /// - Left-half vertical swipe adjusts screen brightness (~60% height = 0%→100%).
@@ -48,6 +38,10 @@ class PlayerTouchGestureLayer extends StatefulWidget {
     this.currentPosition = Duration.zero,
     this.totalDuration = Duration.zero,
     this.onHorizontalSeekCommit,
+    this.longPressSpeed = 2.0,
+    this.useSystemVolume = true,
+    this.onAppVolumeChanged,
+    this.readAppVolume,
   }) : readProgress = null;
 
   const PlayerTouchGestureLayer.realtime({
@@ -62,9 +56,13 @@ class PlayerTouchGestureLayer extends StatefulWidget {
     required this.allowHorizontalSeek,
     required this.onHorizontalSeekCommit,
     required this.readProgress,
-  })  : deviceControls = const PlayerDeviceControls(),
-        currentPosition = Duration.zero,
-        totalDuration = Duration.zero;
+    this.longPressSpeed = 2.0,
+    this.useSystemVolume = true,
+    this.onAppVolumeChanged,
+    this.readAppVolume,
+  }) : deviceControls = const PlayerDeviceControls(),
+       currentPosition = Duration.zero,
+       totalDuration = Duration.zero;
 
   final (Duration, Duration) Function()? readProgress;
 
@@ -95,6 +93,16 @@ class PlayerTouchGestureLayer extends StatefulWidget {
   final Duration currentPosition;
   final Duration totalDuration;
   final ValueChanged<Duration>? onHorizontalSeekCommit;
+
+  /// 长按倍速 setting: only drives the capsule label here; the player applies
+  /// the actual rate in [onLongPressSpeedStart].
+  final double longPressSpeed;
+
+  /// 系统音量 setting: right-half swipe drives the OS media volume when true,
+  /// otherwise the in-app (mpv) volume via [onAppVolumeChanged] (0..1).
+  final bool useSystemVolume;
+  final ValueChanged<double>? onAppVolumeChanged;
+  final double Function()? readAppVolume;
 
   @override
   State<PlayerTouchGestureLayer> createState() =>
@@ -190,7 +198,9 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
     await widget.deviceControls.beginSession();
     final results = await Future.wait<double?>([
       widget.deviceControls.getBrightness(),
-      widget.deviceControls.getVolume(),
+      widget.useSystemVolume
+          ? widget.deviceControls.getVolume()
+          : Future<double?>.value(widget.readAppVolume?.call()),
     ]);
     if (!mounted) return;
     final brightness = results[0];
@@ -209,7 +219,9 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
   Future<void> _refreshBaselinesBeforeLock() async {
     final results = await Future.wait<double?>([
       widget.deviceControls.getBrightness(),
-      widget.deviceControls.getVolume(),
+      widget.useSystemVolume
+          ? widget.deviceControls.getVolume()
+          : Future<double?>.value(widget.readAppVolume?.call()),
     ]);
     if (!mounted) return;
     // Never overwrite values once the user has already locked into a drag.
@@ -314,12 +326,14 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
       if (absDy > absDx * PlayerTouchGestureLayer._verticalDominanceRatio) {
         final startX = _dragStartPos?.dx ?? details.localPosition.dx;
         final isLeftHalf = startX < (_viewportSize.width * 0.5);
-        _activeAxis =
-            isLeftHalf ? _TouchDragAxis.brightness : _TouchDragAxis.volume;
+        _activeAxis = isLeftHalf
+            ? _TouchDragAxis.brightness
+            : _TouchDragAxis.volume;
         _applyVerticalDelta(_accumDy);
       } else {
         _activeAxis = _TouchDragAxis.horizontal;
-        final (position, duration) = widget.readProgress?.call() ??
+        final (position, duration) =
+            widget.readProgress?.call() ??
             (widget.currentPosition, widget.totalDuration);
         if (widget.allowHorizontalSeek &&
             duration.inMilliseconds > 0 &&
@@ -366,7 +380,11 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
     } else if (_activeAxis == _TouchDragAxis.volume) {
       final next = (_currentVolume + deltaFraction).clamp(0.0, 1.0);
       _currentVolume = next;
-      unawaited(widget.deviceControls.setVolume(next));
+      if (widget.useSystemVolume) {
+        unawaited(widget.deviceControls.setVolume(next));
+      } else {
+        widget.onAppVolumeChanged?.call(next);
+      }
       setState(() {
         _hudType = PlayerGestureHudType.volume;
         _hudValue = next;
@@ -436,7 +454,8 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
 
   @override
   Widget build(BuildContext context) {
-    final enableMobileTouch = !widget.locked && CupoDeviceProfile.isMobileTouch(context);
+    final enableMobileTouch =
+        !widget.locked && CupoDeviceProfile.isMobileTouch(context);
     final allowSpeed = enableMobileTouch && widget.allowLongPressSpeed;
 
     return LayoutBuilder(
@@ -471,13 +490,16 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
                     child: Container(
                       key: const Key('player_long_press_speed_capsule'),
                       margin: const EdgeInsets.only(top: 14),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: const Color(0xCC0A0B0E),
                         borderRadius: BorderRadius.circular(24),
                       ),
-                      child: const Text(
-                        '2.0x 倍速播放中',
+                      child: Text(
+                        '${PlayerSettings.formatSpeed(widget.longPressSpeed)} 倍速播放中',
                         style: TextStyle(color: Colors.white, fontSize: 13),
                       ),
                     ),

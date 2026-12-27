@@ -569,7 +569,8 @@ void main() {
       PlayerPage.debugPlayback(
         state,
         duration: const Duration(minutes: 5),
-        position: const Duration(seconds: 150),
+        // 245s = past the 预加载触发进度 default (80% of 300s).
+        position: const Duration(seconds: 245),
       );
       await tester.pump();
       expect(manager.calls, ['one', 'two']);

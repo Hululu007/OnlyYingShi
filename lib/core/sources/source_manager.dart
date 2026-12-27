@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -229,7 +230,7 @@ class SourceManager extends ChangeNotifier {
   /// are excluded: they are not browsable content.
   List<SiteConfig> get allBrowsableSites => List<SiteConfig>.unmodifiable([
     DoubanDiscoveryEngine.virtualSite,
-    ..._sites.where((s) => s.isContentSite),
+    ..._sites.where((s) => s.isContentSite && s.enabled),
   ]);
 
   MultiRepoConfig? get multiRepoConfig => _multiRepoConfig;
@@ -305,12 +306,15 @@ class SourceManager extends ChangeNotifier {
     if (!storage.isInitialized) {
       await storage.init();
     }
+    _loadSiteOverrides();
     _sites = List.unmodifiable(
       _sortSitesByOrder(
-        storage
-            .getSites()
-            .where((s) => !DoubanDiscoveryEngine.isDoubanSiteKey(s.key))
-            .toList(),
+        _applySiteOverrides(
+          storage
+              .getSites()
+              .where((s) => !DoubanDiscoveryEngine.isDoubanSiteKey(s.key))
+              .toList(),
+        ),
       ),
     );
     _subscriptionUrl = storage.subscriptionUrl;
@@ -318,8 +322,15 @@ class SourceManager extends ChangeNotifier {
     _multiRepoConfig = _freezeManifest(storage.getMultiRepoConfig());
     _activeSiteKey = storage.activeSiteKey;
     await _migratePlaintextCredentials();
-    if (_activeSiteKey.isEmpty) {
-      _activeSiteKey = DoubanDiscoveryEngine.siteKey;
+    if (_activeSiteKey.isEmpty ||
+        (_sites.isNotEmpty &&
+            !_sites.any(
+              (s) => s.key == _activeSiteKey && s.enabled && s.isContentSite,
+            ) &&
+            !DoubanDiscoveryEngine.isDoubanSiteKey(_activeSiteKey))) {
+      _activeSiteKey = _sites.isEmpty
+          ? DoubanDiscoveryEngine.siteKey
+          : _fallbackActiveKey();
     }
 
     _written = _snapshot;
@@ -652,48 +663,277 @@ class SourceManager extends ChangeNotifier {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Site management （站源管理）: enable/disable, rename, drag reorder, delete.
+  //
+  // Every edit is recorded in a persisted override layer keyed by site
+  // identity (hash of key + credential-stripped apiUrl), separate from
+  // the site list itself. A subscription refresh replaces the site list
+  // wholesale; overrides are re-applied on top (see _applyImportResult),
+  // so user edits — including deletions (tombstones) — survive refresh,
+  // re-import of the same subscription, and app restarts. Aggregate
+  // search reads the resulting list: disabled/deleted sites are out,
+  // drag order schedules sites inside each priority group.
+  // ---------------------------------------------------------------------------
+
+  final Map<String, _SiteOverride> _siteOverrides = {};
+
+  /// Stable identity for override keying. The apiUrl is stripped of
+  /// userInfo first so the identity is identical before/after the
+  /// credential vault scrubs it, and only the hash is persisted.
+  static String siteIdentityKey(SiteConfig site) {
+    final raw =
+        '${site.key}\n${HttpClient.stripUserInfoForDisplay(site.apiUrl)}';
+    var fnv = 0xcbf29ce484222325;
+    var djb = 5381;
+    for (final unit in raw.codeUnits) {
+      fnv = ((fnv ^ unit) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+      djb = ((djb * 33) ^ unit) & 0xFFFFFFFFFFFFFFFF;
+    }
+    return '${fnv.toRadixString(16)}-${djb.toRadixString(16)}';
+  }
+
+  void _loadSiteOverrides() {
+    _siteOverrides.clear();
+    final raw = storage.siteOverridesJson;
+    if (raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      for (final entry in decoded.entries) {
+        if (entry.value is Map) {
+          _siteOverrides[entry.key.toString()] = _SiteOverride.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+    } catch (_) {
+      // Corrupt override layer must never block startup; sites fall
+      // back to subscription defaults.
+      _siteOverrides.clear();
+    }
+  }
+
+  Future<void> _saveSiteOverrides() => storage.saveSiteOverridesJson(
+    jsonEncode({
+      for (final e in _siteOverrides.entries)
+        if (!e.value.isEmpty) e.key: e.value.toJson(),
+    }),
+  );
+
+  _SiteOverride _overrideFor(SiteConfig site) =>
+      _siteOverrides.putIfAbsent(siteIdentityKey(site), _SiteOverride.new);
+
+  /// Applies the override layer to a freshly imported/restored list:
+  /// tombstoned sites drop out, enabled/name/order are restored.
+  /// Sites the user never ordered keep subscription order, appended
+  /// after the user-ordered block so a refresh cannot reshuffle a
+  /// hand-arranged list (new sites land at the end).
+  List<SiteConfig> _applySiteOverrides(List<SiteConfig> input) {
+    if (_siteOverrides.isEmpty) return input;
+    var maxOverrideOrder = -1;
+    for (final o in _siteOverrides.values) {
+      if (o.order != null && o.order! > maxOverrideOrder) {
+        maxOverrideOrder = o.order!;
+      }
+    }
+    final out = <SiteConfig>[];
+    for (final site in input) {
+      final o = _siteOverrides[siteIdentityKey(site)];
+      if (o == null) {
+        out.add(
+          maxOverrideOrder >= 0
+              ? site.copyWith(order: maxOverrideOrder + 1 + site.order)
+              : site,
+        );
+        continue;
+      }
+      if (o.deleted) continue;
+      out.add(
+        site.copyWith(
+          enabled: o.enabled,
+          name: o.name,
+          nameOverridden: o.name != null ? true : null,
+          order:
+              o.order ??
+              (maxOverrideOrder >= 0
+                  ? maxOverrideOrder + 1 + site.order
+                  : null),
+        ),
+      );
+    }
+    return _sortSitesByOrder(out);
+  }
+
+  String _fallbackActiveKey() {
+    for (final s in _sites) {
+      if (s.enabled && s.isContentSite) return s.key;
+    }
+    return DoubanDiscoveryEngine.siteKey;
+  }
+
+  /// Renumbers [list] 0..n-1 and records each position as an order
+  /// override, so the arrangement survives refresh.
+  List<SiteConfig> _renormalizeOrders(List<SiteConfig> list) {
+    final out = <SiteConfig>[];
+    for (var i = 0; i < list.length; i++) {
+      final site = list[i].copyWith(order: i);
+      _overrideFor(site).order = i;
+      out.add(site);
+    }
+    return out;
+  }
+
+  Future<void> _commitSiteEdit({bool cleanupBundles = false}) async {
+    _catalogChanged();
+    await _saveSiteOverrides();
+    await _publish(
+      cleanup: cleanupBundles
+          ? _catvodJsEngine.stopUnusedCatPawBundles(
+              keepBundleUrls: _extractCatPawBundleUrls(_sites),
+            )
+          : null,
+    );
+  }
+
+  /// Number of tombstoned (user-deleted) sites awaiting restore.
+  int get deletedSiteCount =>
+      _siteOverrides.values.where((o) => o.deleted).length;
+
+  /// Original subscription name for a renamed site, else null.
+  String? originalSiteName(SiteConfig site) =>
+      _siteOverrides[siteIdentityKey(site)]?.originalName;
+
+  /// Enables/disables a site. Disabled sites leave aggregate search,
+  /// the browse switcher and the active-site slot (falling back to
+  /// the first enabled content site, else Douban discovery).
+  Future<void> setSiteEnabled(String siteKey, bool enabled) async {
+    final index = _sites.indexWhere((s) => s.key == siteKey);
+    if (index < 0 || _sites[index].enabled == enabled) return;
+    _beginSelection();
+    final updated = List<SiteConfig>.from(_sites);
+    updated[index] = updated[index].copyWith(enabled: enabled);
+    _overrideFor(updated[index]).enabled = enabled;
+    _sites = List.unmodifiable(updated);
+    if (!enabled && _activeSiteKey == siteKey) {
+      _activeSiteKey = _fallbackActiveKey();
+      _resetHome();
+    }
+    await _commitSiteEdit();
+  }
+
+  /// Renames a site (display name everywhere, incl. search chunks).
+  /// Renaming back to the subscription name clears the override.
+  /// Returns false for an empty/unchanged name.
+  Future<bool> renameSite(String siteKey, String newName) async {
+    final name = newName.trim();
+    final index = _sites.indexWhere((s) => s.key == siteKey);
+    if (name.isEmpty || index < 0) return false;
+    final site = _sites[index];
+    // Pseudo-site detection keys off the name （配置中心/资讯站）: renaming
+    // one would turn it into a content site, and renaming a content
+    // site to a pseudo name would do the reverse. Both are refused.
+    if (!site.isContentSite) return false;
+    if (site.copyWith(name: name).isContentSite == false) return false;
+    if (site.name == name) return false;
+    _beginSelection();
+    final override = _overrideFor(site);
+    override.originalName ??= site.nameOverridden ? null : site.name;
+    final backToOriginal = name == override.originalName;
+    override.name = backToOriginal ? null : name;
+    if (backToOriginal) override.originalName = null;
+    final updated = List<SiteConfig>.from(_sites);
+    updated[index] = site.copyWith(name: name, nameOverridden: !backToOriginal);
+    _sites = List.unmodifiable(updated);
+    await _commitSiteEdit();
+    return true;
+  }
+
+  /// Restores the subscription-shipped name for a renamed site.
+  Future<bool> restoreSiteName(String siteKey) async {
+    final index = _sites.indexWhere((s) => s.key == siteKey);
+    if (index < 0) return false;
+    final original = originalSiteName(_sites[index]);
+    if (original == null) return false;
+    return renameSite(siteKey, original);
+  }
+
+  /// Persists a drag-reordered site list. [ordered] is the full list
+  /// in its new sequence (as displayed in 站源管理）.
+  Future<void> reorderSites(List<SiteConfig> ordered) async {
+    if (ordered.length != _sites.length) return;
+    // Reorder the current site objects (the caller's copies may be a
+    // stale snapshot); identity sequence is all we take from them.
+    final byIdentity = {for (final s in _sites) siteIdentityKey(s): s};
+    final next = <SiteConfig>[];
+    for (final s in ordered) {
+      final current = byIdentity.remove(siteIdentityKey(s));
+      if (current == null) return;
+      next.add(current);
+    }
+    _beginSelection();
+    _sites = List.unmodifiable(_renormalizeOrders(next));
+    await _commitSiteEdit();
+  }
+
+  /// Clears delete tombstones. The sites themselves return on the
+  /// next subscription refresh/re-import (callers trigger it); this
+  /// only lifts the ban. Returns how many tombstones were cleared.
+  Future<int> restoreDeletedSites() async {
+    var cleared = 0;
+    for (final o in _siteOverrides.values) {
+      if (o.deleted) {
+        o.deleted = false;
+        cleared++;
+      }
+    }
+    if (cleared == 0) return 0;
+    _siteOverrides.removeWhere((_, o) => o.isEmpty);
+    await _saveSiteOverrides();
+    notifyListeners();
+    return cleared;
+  }
+
   /// Adds or replaces a single custom site manually.
   Future<void> addCustomSite(SiteConfig site) async {
     if (_sites.isNotEmpty && mapEquals(_sites.first.toJson(), site.toJson())) {
       return;
+    }
+    // Re-adding a previously deleted site lifts its tombstone.
+    final override = _siteOverrides[siteIdentityKey(site)];
+    if (override != null && override.deleted) {
+      override.deleted = false;
+      if (override.isEmpty) {
+        _siteOverrides.remove(siteIdentityKey(site));
+      }
     }
     final updated = List<SiteConfig>.from(_sites)
       ..removeWhere((s) => s.key == site.key);
     updated.insert(0, site);
     _beginSelection();
     final old = activeSourceId;
-    _sites = List.unmodifiable(updated);
-    _catalogChanged();
+    _sites = List.unmodifiable(_renormalizeOrders(updated));
     if (DoubanDiscoveryEngine.isDoubanSiteKey(_activeSiteKey) ||
         _activeSiteKey.isEmpty) {
       _activeSiteKey = site.key;
     }
     if (old != activeSourceId) _resetHome();
-    await _publish(
-      cleanup: _catvodJsEngine.stopUnusedCatPawBundles(
-        keepBundleUrls: _extractCatPawBundleUrls(_sites),
-      ),
-    );
+    await _commitSiteEdit(cleanupBundles: true);
   }
 
+  /// Deletes a site and tombstones it, so subscription refresh does
+  /// not resurrect it. Restore via [restoreDeletedSites] + refresh.
   Future<void> removeSite(String siteKey) async {
-    final updated = List<SiteConfig>.from(_sites)
-      ..removeWhere((s) => s.key == siteKey);
-    if (updated.length == _sites.length) return;
+    final target = _sites.where((s) => s.key == siteKey).firstOrNull;
+    if (target == null) return;
     _beginSelection();
-    _sites = List.unmodifiable(updated);
-    _catalogChanged();
+    _overrideFor(target).deleted = true;
+    _sites = List.unmodifiable(_sites.where((s) => s.key != siteKey).toList());
     if (_activeSiteKey == siteKey) {
-      _activeSiteKey = _sites.isNotEmpty
-          ? _sites.first.key
-          : DoubanDiscoveryEngine.siteKey;
+      _activeSiteKey = _fallbackActiveKey();
       _resetHome();
     }
-    await _publish(
-      cleanup: _catvodJsEngine.stopUnusedCatPawBundles(
-        keepBundleUrls: _extractCatPawBundleUrls(_sites),
-      ),
-    );
+    await _commitSiteEdit(cleanupBundles: true);
   }
 
   /// Suggests Chinese movie/TV titles for Pinyin-initial queries (e.g. `QYN`),
@@ -737,7 +977,9 @@ class SourceManager extends ChangeNotifier {
     // site (that path aggregate-searched the literal title `配置中心`).
     if (!DoubanDiscoveryEngine.isDoubanSiteKey(siteKey)) {
       final target = _sites.where((s) => s.key == siteKey).firstOrNull;
-      if (target != null && !target.isContentSite) return;
+      if (target != null && (!target.isContentSite || !target.enabled)) {
+        return;
+      }
     }
     if (siteKey == _activeSiteKey && !_homeData.isEmpty && !refreshHome) return;
     _beginSelection();
@@ -1179,6 +1421,7 @@ class SourceManager extends ChangeNotifier {
               siteKey: site.key,
               siteName: site.name,
               isPanSite: isPan,
+              siteOrder: site.order,
               items: posters.add(raw),
             ),
           );
@@ -1189,6 +1432,7 @@ class SourceManager extends ChangeNotifier {
               siteKey: site.key,
               siteName: site.name,
               isPanSite: isPan,
+              siteOrder: site.order,
               error: e.toString(),
             ),
           );
@@ -1383,28 +1627,25 @@ class SourceManager extends ChangeNotifier {
     List<SearchChunk> chunks, {
     bool panFirst = true,
   }) {
-    final copy = List<SearchChunk>.from(chunks);
-    copy.sort((a, b) {
-      final woggA = isWoggPrioritySite(
-        siteName: a.siteName,
-        siteKey: a.siteKey,
-      );
-      final woggB = isWoggPrioritySite(
-        siteName: b.siteName,
-        siteKey: b.siteKey,
-      );
-      if (woggA != woggB) {
-        return woggA ? -1 : 1;
-      }
-      if (a.isPanSite != b.isPanSite) {
-        if (panFirst) {
-          return a.isPanSite ? -1 : 1;
+    final indexed = chunks.asMap().entries.toList()
+      ..sort((a, b) {
+        final woggA = isWoggPrioritySite(
+          siteName: a.value.siteName,
+          siteKey: a.value.siteKey,
+        );
+        final woggB = isWoggPrioritySite(
+          siteName: b.value.siteName,
+          siteKey: b.value.siteKey,
+        );
+        if (woggA != woggB) return woggA ? -1 : 1;
+        if (a.value.isPanSite != b.value.isPanSite) {
+          if (panFirst) return a.value.isPanSite ? -1 : 1;
+          return a.value.isPanSite ? 1 : -1;
         }
-        return a.isPanSite ? 1 : -1;
-      }
-      return 0;
-    });
-    return copy;
+        final byOrder = a.value.siteOrder.compareTo(b.value.siteOrder);
+        return byOrder != 0 ? byOrder : a.key.compareTo(b.key);
+      });
+    return [for (final e in indexed) e.value];
   }
 
   static bool isWoggPrioritySite({
@@ -1437,6 +1678,9 @@ class SourceManager extends ChangeNotifier {
     final enabled = sites.where((s) => s.enabled).toList();
     final pool = enabled.isNotEmpty ? enabled : sites;
     for (final s in pool) {
+      if (s.isContentSite && !_isUtilityOnlySite(s)) return s;
+    }
+    for (final s in pool) {
       if (!_isUtilityOnlySite(s)) return s;
     }
     return pool.first;
@@ -1444,6 +1688,8 @@ class SourceManager extends ChangeNotifier {
 
   Future<void> clearSubscription() async {
     _beginSelection();
+    _siteOverrides.clear();
+    await storage.saveSiteOverridesJson('');
     if (_sites.isNotEmpty) _catalogChanged();
     _sites = const [];
     _multiRepoConfig = null;
@@ -1601,6 +1847,10 @@ class SourceManager extends ChangeNotifier {
         }
       }
     }
+    // User edits （启停/改名/排序/删除） survive refresh/re-import: the
+    // subscription list is replaced wholesale, so overrides keyed by
+    // site identity are re-applied on top of the fresh list.
+    next = _applySiteOverrides(next);
     if (next.isNotEmpty) {
       if (next.length != _sites.length ||
           next.asMap().entries.any(
@@ -1643,29 +1893,41 @@ class SourceManager extends ChangeNotifier {
   }
 
   static List<SiteConfig> _sortSitesByOrder(List<SiteConfig> list) {
-    final copy = List<SiteConfig>.from(list);
-    copy.sort((a, b) => a.order.compareTo(b.order));
-    return copy;
+    final indexed = list.asMap().entries.toList()
+      ..sort((a, b) {
+        final byOrder = a.value.order.compareTo(b.value.order);
+        return byOrder != 0 ? byOrder : a.key.compareTo(b.key);
+      });
+    return [for (final e in indexed) e.value];
   }
 
   static List<SiteConfig> _sortSitesForSearch(
     List<SiteConfig> list, {
     required bool panFirst,
   }) {
-    final copy = List<SiteConfig>.from(list);
-    copy.sort((a, b) {
-      final woggA = isWoggPrioritySite(siteName: a.name, siteKey: a.key);
-      final woggB = isWoggPrioritySite(siteName: b.name, siteKey: b.key);
-      if (woggA != woggB) return woggA ? -1 : 1;
-      final panA = isPanPrioritySite(a);
-      final panB = isPanPrioritySite(b);
-      if (panA != panB) {
-        if (panFirst) return panA ? -1 : 1;
-        return panA ? 1 : -1;
-      }
-      return a.order.compareTo(b.order);
-    });
-    return copy;
+    // Priority groups first (wogg pinned, pan per cloud binding), then
+    // the user's drag order inside each group; stable for equal orders.
+    final indexed = list.asMap().entries.toList()
+      ..sort((a, b) {
+        final woggA = isWoggPrioritySite(
+          siteName: a.value.name,
+          siteKey: a.value.key,
+        );
+        final woggB = isWoggPrioritySite(
+          siteName: b.value.name,
+          siteKey: b.value.key,
+        );
+        if (woggA != woggB) return woggA ? -1 : 1;
+        final panA = isPanPrioritySite(a.value);
+        final panB = isPanPrioritySite(b.value);
+        if (panA != panB) {
+          if (panFirst) return panA ? -1 : 1;
+          return panA ? 1 : -1;
+        }
+        final byOrder = a.value.order.compareTo(b.value.order);
+        return byOrder != 0 ? byOrder : a.key.compareTo(b.key);
+      });
+    return [for (final e in indexed) e.value];
   }
 }
 
@@ -1788,4 +2050,43 @@ class SearchPosterIndex {
     }
     return true;
   }
+}
+
+/// One persisted user edit for a site (see SourceManager site
+/// management). All fields optional; an all-null override is pruned.
+class _SiteOverride {
+  _SiteOverride({
+    this.enabled,
+    this.name,
+    this.originalName,
+    this.order,
+    this.deleted = false,
+  });
+
+  bool? enabled;
+  String? name;
+  String? originalName;
+  int? order;
+  bool deleted;
+
+  bool get isEmpty =>
+      enabled == null && name == null && order == null && !deleted;
+
+  Map<String, dynamic> toJson() => {
+    if (enabled != null) 'e': enabled,
+    if (name != null) 'n': name,
+    if (originalName != null) 'orig': originalName,
+    if (order != null) 'o': order,
+    if (deleted) 'd': true,
+  };
+
+  factory _SiteOverride.fromJson(Map<String, dynamic> json) => _SiteOverride(
+    enabled: json['e'] is bool ? json['e'] as bool : null,
+    name: (json['n'] as String?)?.trim().isNotEmpty == true
+        ? json['n'] as String
+        : null,
+    originalName: json['orig'] as String?,
+    order: json['o'] is num ? (json['o'] as num).toInt() : null,
+    deleted: json['d'] == true,
+  );
 }

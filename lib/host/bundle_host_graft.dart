@@ -229,8 +229,10 @@ class BundleHostGraft {
       environmentResolver: useAndroid ? null : desktopEnvironment,
       bundleUrlResolver: vault.resolveByCacheKey,
       bundleUrlRememberer: vault.rememberByCacheKey,
-      onBundleStarted: (cacheKey, bundleUrl, port) =>
-          graft.injectPanCredentials(port),
+      onBundleStarted: (cacheKey, bundleUrl, port) {
+        graft._bundleKeyByPort[port] = cacheKey;
+        return graft.injectPanCredentials(port, bundleKey: cacheKey);
+      },
     );
 
     graft = BundleHostGraft._(
@@ -344,6 +346,7 @@ class BundleHostGraft {
   /// none of them serves HTML.
   Future<String> ensureConfigCenterUrl(String bundleUrl) async {
     final port = await host.ensureBundlePort(bundleUrl);
+    _bundleKeyByPort[port] = CatPawBundleHost.bundleCacheKey(bundleUrl);
     for (final path in const ['/', '/website/', '/website/index.html']) {
       try {
         final res = await _loopback(
@@ -400,7 +403,7 @@ class BundleHostGraft {
     final v = value.trim();
     if (v.isEmpty) return false;
     final ok = await _setPanCredential(port, provider, v);
-    if (ok) await credentials.save(provider.storageKey, v);
+    if (ok) await _persistPanCredential(provider, v, port: port);
     return ok;
   }
 
@@ -426,7 +429,7 @@ class BundleHostGraft {
       }
       final value = extractPanCredential(decoded, provider.field);
       if (value == null) return false;
-      await credentials.save(provider.storageKey, value);
+      await _persistPanCredential(provider, value, port: port);
       return true;
     } catch (_) {
       return false;
@@ -437,13 +440,92 @@ class BundleHostGraft {
   // Pan credential bridge: secure storage / shell cookies -> bundle,
   // and bundle -> secure storage after config-center login.
   // Values are never logged or displayed.
+  //
+  // 跨订阅共享网盘 Cookie (free, default ON, settings 订阅管理）:
+  // * ON — one shared pool in secure storage (`pan_credential_<id>`)
+  //   is injected into every bundle, and a login in any subscription
+  //   syncs back to the pool for the next subscription to reuse.
+  //   Credentials saved per-bundle while sharing was OFF are promoted
+  //   into the pool the next time that bundle starts.
+  // * OFF — strict per-subscription isolation: only credentials saved
+  //   under that bundle's own namespace
+  //   (`pan_credential_<id>@<bundleCacheKey>`, secure storage) are
+  //   injected; the shared pool and the shell's 网盘 Cookie are NOT
+  //   handed to a different subscription, and logins sync back only
+  //   to that bundle's namespace. Turning sharing back ON reuses the
+  //   pool again (OFF never deletes it). Already-running bundles keep
+  //   what they were injected with until they restart.
   // ---------------------------------------------------------------------------
 
-  Future<String?> _savedPanCredential(PanProvider provider) async {
+  /// port -> bundle cache key, learned at bundle start / config-center
+  /// open, so port-only callbacks (config center close, native QR
+  /// page) can still namespace credentials per subscription.
+  final Map<int, String> _bundleKeyByPort = {};
+
+  bool get sharePanCookieAcrossSubscriptions =>
+      storage?.sharePanCookieAcrossSubscriptions ?? true;
+
+  static String _perBundleKey(PanProvider provider, String bundleKey) =>
+      '${provider.storageKey}@$bundleKey';
+
+  String? _bundleKeyForPort(int? port) =>
+      port == null ? null : _bundleKeyByPort[port];
+
+  /// Persists a credential under the sharing rules. With sharing OFF
+  /// and an unknown bundle identity nothing is written to the shared
+  /// pool (the bundle keeps it in its own data dir) — isolation wins
+  /// over convenience. Secure storage only; never plaintext prefs.
+  Future<void> _persistPanCredential(
+    PanProvider provider,
+    String value, {
+    int? port,
+    String? bundleKey,
+  }) async {
+    final key = bundleKey ?? _bundleKeyForPort(port);
     try {
-      final value = await credentials.read(provider.storageKey);
+      if (key != null && key.isNotEmpty) {
+        await credentials.save(_perBundleKey(provider, key), value);
+      }
+      if (sharePanCookieAcrossSubscriptions) {
+        await credentials.save(provider.storageKey, value);
+      }
+    } catch (_) {
+      // Secure storage unavailable: credential stays in the bundle's
+      // own data dir; never fall back to plaintext persistence.
+    }
+  }
+
+  Future<String?> _readSecure(String key) async {
+    try {
+      final value = await credentials.read(key);
       if (value != null && value.trim().isNotEmpty) return value.trim();
     } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _savedPanCredential(
+    PanProvider provider, {
+    String? bundleKey,
+  }) async {
+    if (!sharePanCookieAcrossSubscriptions) {
+      // Isolation: this bundle's own namespace only. No shared pool,
+      // no shell 网盘 Cookie handed to another subscription.
+      if (bundleKey == null || bundleKey.isEmpty) return null;
+      return _readSecure(_perBundleKey(provider, bundleKey));
+    }
+    final shared = await _readSecure(provider.storageKey);
+    if (shared != null) return shared;
+    if (bundleKey != null && bundleKey.isNotEmpty) {
+      final own = await _readSecure(_perBundleKey(provider, bundleKey));
+      if (own != null) {
+        // Logged in while sharing was OFF; promote into the shared
+        // pool so other subscriptions reuse it from now on.
+        try {
+          await credentials.save(provider.storageKey, own);
+        } catch (_) {}
+        return own;
+      }
+    }
     final shell = storage;
     if (shell != null && shell.isInitialized) {
       final cookie = switch (provider.id) {
@@ -452,7 +534,14 @@ class BundleHostGraft {
         'baidu' => shell.baiduCookie,
         _ => '',
       };
-      if (cookie.trim().isNotEmpty) return cookie.trim();
+      if (cookie.trim().isNotEmpty) {
+        // Seed the secure shared pool from the shell binding so the
+        // credential's reusable copy lives in secure storage.
+        try {
+          await credentials.save(provider.storageKey, cookie.trim());
+        } catch (_) {}
+        return cookie.trim();
+      }
     }
     return null;
   }
@@ -460,9 +549,11 @@ class BundleHostGraft {
   /// Pushes every saved drive credential into the running bundle.
   /// Tolerant per provider: a bundle without an endpoint (404) or a
   /// provider the user never configured must not block startup.
-  Future<void> injectPanCredentials(int port) async {
+  Future<void> injectPanCredentials(int port, {String? bundleKey}) async {
+    final key = bundleKey ?? _bundleKeyForPort(port);
+    if (key != null && key.isNotEmpty) _bundleKeyByPort[port] = key;
     for (final provider in kPanProviders) {
-      final value = await _savedPanCredential(provider);
+      final value = await _savedPanCredential(provider, bundleKey: key);
       if (value == null) continue;
       await _setPanCredential(port, provider, value);
     }
@@ -491,9 +582,9 @@ class BundleHostGraft {
   }
 
   /// Reads credentials back out of the bundle (after the user logged
-  /// in through the config center) into secure storage, so the next
-  /// bundle / reinstall of the same source can be injected without
-  /// another QR scan. Best-effort and silent.
+  /// in through the config center) into secure storage — the shared
+  /// pool when sharing is ON (next subscription reuses them), only
+  /// this bundle's namespace when OFF. Best-effort and silent.
   Future<void> syncPanCredentialsFromBundle(int port) async {
     for (final provider in kPanProviders) {
       try {
@@ -512,7 +603,7 @@ class BundleHostGraft {
         }
         final value = extractPanCredential(decoded, provider.field);
         if (value != null) {
-          await credentials.save(provider.storageKey, value);
+          await _persistPanCredential(provider, value, port: port);
         }
       } catch (_) {}
     }

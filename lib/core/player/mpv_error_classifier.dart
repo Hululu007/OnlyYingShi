@@ -1,7 +1,11 @@
 import 'dart:convert';
 
 class MediaChapter {
-  const MediaChapter({required this.index, required this.title, required this.startMs});
+  const MediaChapter({
+    required this.index,
+    required this.title,
+    required this.startMs,
+  });
 
   final int index;
   final String title;
@@ -20,12 +24,15 @@ class MediaChapter {
     for (final (i, entry) in data.indexed) {
       if (entry is! Map) continue;
       final seconds = entry['time'];
-      if (seconds is! num || seconds < 0 || !(seconds * 1000).isFinite) continue;
+      if (seconds is! num || seconds < 0 || !(seconds * 1000).isFinite)
+        continue;
       final title = entry['title'];
       chapters.add(
         MediaChapter(
           index: i,
-          title: title is String && title.trim().isNotEmpty ? title.trim() : '章节 ${i + 1}',
+          title: title is String && title.trim().isNotEmpty
+              ? title.trim()
+              : '章节 ${i + 1}',
           startMs: (seconds * 1000).round(),
         ),
       );
@@ -66,16 +73,24 @@ abstract final class SkipIntroOutroPlanner {
 }
 
 class NextEpisodePrefetchState<T> {
+  /// Without [triggerPercent] keeps the legacy 85% / last-150s rule. With an
+  /// explicit 预加载触发进度 (70/80/90) prefetch starts at that percent, or
+  /// in the final 30s so short episodes still preload.
   static bool shouldStartPrefetch({
     required int positionMs,
     required int durationMs,
     required bool hasNextEpisode,
     required bool alreadyStartedForCurrent,
+    int? triggerPercent,
   }) =>
       !alreadyStartedForCurrent &&
       hasNextEpisode &&
       durationMs >= 30000 &&
-      (durationMs - positionMs <= 150000 || positionMs * 100 >= durationMs * 85);
+      (triggerPercent == null
+          ? (durationMs - positionMs <= 150000 ||
+                positionMs * 100 >= durationMs * 85)
+          : (positionMs * 100 >= durationMs * triggerPercent ||
+                durationMs - positionMs <= 30000));
 
   int _generation = 0;
   (int, int, String)? _inFlightKey;
@@ -135,13 +150,15 @@ class NextEpisodePrefetchState<T> {
 class SeekRepeatAccelerator {
   int _repeats = 0;
 
-  int nextStepSeconds({required bool isRepeat}) {
+  /// First press steps [baseSeconds] (the 快进/快退秒数 setting); holding the
+  /// key accelerates to 2x then 3x, capped at 30s. Default base 10 keeps the
+  /// legacy 10/20/30 ladder.
+  int nextStepSeconds({required bool isRepeat, int baseSeconds = 10}) {
     _repeats = isRepeat ? _repeats + 1 : 0;
-    return _repeats >= 10
-        ? 30
-        : _repeats >= 5
-        ? 20
-        : 10;
+    final base = baseSeconds.clamp(1, 30);
+    if (_repeats >= 10) return (base * 3).clamp(base, 30);
+    if (_repeats >= 5) return (base * 2).clamp(base, 30);
+    return base;
   }
 
   void reset() => _repeats = 0;
@@ -149,11 +166,15 @@ class SeekRepeatAccelerator {
 
 /// Shared native playback options for both VOD and live streams.
 abstract final class MpvNativeConfig {
-  static List<String> buildSeekCommand(Duration target, {required bool exact}) => [
+  static List<String> buildSeekCommand(
+    Duration target, {
+    required bool exact,
+  }) => [
     'seek',
     target.isNegative
         ? '0.000'
-        : (target.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(3),
+        : (target.inMicroseconds / Duration.microsecondsPerSecond)
+              .toStringAsFixed(3),
     exact ? 'absolute+exact' : 'absolute+keyframes',
   ];
 
@@ -182,7 +203,10 @@ abstract final class MpvNativeConfig {
       'http_persistent=0,max_reload=5,'
       'protocol_whitelist=[file,http,https,tcp,tls,crypto,data,udp,rtp]';
 
-  static String preferredHwdec({required bool hardwareDecode, required bool isAndroid}) {
+  static String preferredHwdec({
+    required bool hardwareDecode,
+    required bool isAndroid,
+  }) {
     if (!hardwareDecode) return 'no';
     return isAndroid ? 'mediacodec,mediacodec-copy' : 'auto-safe';
   }
@@ -200,34 +224,64 @@ abstract final class MpvNativeConfig {
     String audioChannels = 'auto-safe',
     double subtitleScale = 1.0,
     int subtitlePos = 93,
+    // Kernel-advanced / subtitle-style overrides. Null keeps the legacy
+    // property set byte-for-byte; the player passes real values from
+    // settings so every advanced option reaches libmpv.
+    bool cacheEnabled = true,
+    String? diskCacheDir,
+    int networkTimeoutSecs = 20,
+    String? framedrop,
+    int volumeMax = 130,
+    String? hwdecOverride,
+    String? audioLanguageList,
+    String? subtitleLanguageList,
+    String? subtitleColor,
+    double? subtitleBorderSize,
+    String? subtitleBackColor,
   }) => {
-    'cache': 'yes',
+    'cache': cacheEnabled ? 'yes' : 'no',
+    if (diskCacheDir != null && diskCacheDir.isNotEmpty) ...{
+      'cache-on-disk': 'yes',
+      'cache-dir': diskCacheDir,
+    },
     'cache-secs': cacheSecs.toString(),
     'demuxer-max-bytes': demuxerMaxBytes.toString(),
     'demuxer-max-back-bytes': demuxerBackBytes.toString(),
     'demuxer-readahead-secs': cacheSecs.toString(),
     'stream-buffer-size': streamBufferBytes.toString(),
-    'network-timeout': '20',
+    'network-timeout': networkTimeoutSecs.clamp(5, 120).toString(),
     'load-unsafe-playlists': 'yes',
     'stream-lavf-o': defaultStreamLavfOptions,
     'demuxer-lavf-o': defaultDemuxerLavfOptions,
-    'hwdec': preferredHwdec(hardwareDecode: hardwareDecode, isAndroid: isAndroid),
+    'hwdec':
+        hwdecOverride ??
+        preferredHwdec(hardwareDecode: hardwareDecode, isAndroid: isAndroid),
     'hr-seek': 'no',
     'video-aspect-override': aspectOverride,
     'keepaspect': keepAspect,
     'panscan': panscan,
     'sub-codepage': 'auto',
-    'slang': 'zh,chi,zho,chs,zh-CN,zh-Hans,cht,zh-TW,zh-Hant,en,eng',
-    'volume-max': '130',
+    'slang':
+        subtitleLanguageList ??
+        'zh,chi,zho,chs,zh-CN,zh-Hans,cht,zh-TW,zh-Hant,en,eng',
+    'alang': ?audioLanguageList,
+    'volume-max': volumeMax.clamp(100, 200).toString(),
     'audio-channels': audioChannels == 'stereo' ? 'stereo' : 'auto-safe',
     'sub-scale': subtitleScale.clamp(0.75, 1.5).toStringAsFixed(2),
     'sub-pos': subtitlePos.clamp(70, 100).toString(),
+    'sub-color': ?subtitleColor,
+    if (subtitleBorderSize != null) ...{
+      'sub-border-size': subtitleBorderSize.clamp(0, 8).toStringAsFixed(1),
+      'sub-border-color': '#FF000000',
+    },
+    'sub-back-color': ?subtitleBackColor,
+    'framedrop': ?framedrop,
     if (isAndroid) ...{
       'scale': 'bilinear',
       'dscale': 'bilinear',
       'cscale': 'bilinear',
       'dither-depth': 'no',
-      'framedrop': 'vo',
+      if (framedrop == null) 'framedrop': 'vo',
     },
   };
 
@@ -702,25 +756,32 @@ abstract final class ProxyTelemetryBadge {
     if (isResolving) return '解析中';
     final speed = speedBps >= 1024
         ? (speedBps >= 1024 * 1024
-            ? '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'
-            : '${(speedBps / 1024).toStringAsFixed(0)} KB/s')
+              ? '${(speedBps / (1024 * 1024)).toStringAsFixed(1)} MB/s'
+              : '${(speedBps / 1024).toStringAsFixed(0)} KB/s')
         : '';
-    final saturated = !isBuffering && isProxyAccelerated &&
-        effectiveWorkers >= 4 && activeWorkers <= 1 &&
-        (bufferedAheadSeconds >= 8 || (proxyMaxMemoryBytes > 0 &&
-            proxyBufferedBytes * 100 >= proxyMaxMemoryBytes * 70));
+    final saturated =
+        !isBuffering &&
+        isProxyAccelerated &&
+        effectiveWorkers >= 4 &&
+        activeWorkers <= 1 &&
+        (bufferedAheadSeconds >= 8 ||
+            (proxyMaxMemoryBytes > 0 &&
+                proxyBufferedBytes * 100 >= proxyMaxMemoryBytes * 70));
     if (saturated) {
       return bufferedAheadSeconds >= 3
           ? '已缓冲 +${bufferedAheadSeconds}s'
           : '缓冲已满';
     }
-    final active = maxWorkers > 0 ? activeWorkers.clamp(0, maxWorkers) : activeWorkers;
+    final active = maxWorkers > 0
+        ? activeWorkers.clamp(0, maxWorkers)
+        : activeWorkers;
     final effective = effectiveWorkers > 0 ? effectiveWorkers : maxWorkers;
     final worker = maxWorkers > 0
         ? '${active > 0 ? active : effective}/$maxWorkers路加速'
         : '并发加速';
     if (isBuffering) {
-      if (speed.isNotEmpty) return isProxyAccelerated ? '缓冲中 · $worker · $speed' : '缓冲中 · $speed';
+      if (speed.isNotEmpty)
+        return isProxyAccelerated ? '缓冲中 · $worker · $speed' : '缓冲中 · $speed';
       return bufferingPercent > 0 && bufferingPercent < 99.5
           ? '缓冲中 ${bufferingPercent.round()}%'
           : '缓冲中...';
@@ -728,7 +789,8 @@ abstract final class ProxyTelemetryBadge {
     if (isProxyAccelerated && (activeWorkers > 0 || speed.isNotEmpty)) {
       return speed.isNotEmpty ? '$worker · $speed' : worker;
     }
-    if (!isLiveMode && bufferedAheadSeconds >= 3) return '已缓冲 +${bufferedAheadSeconds}s';
+    if (!isLiveMode && bufferedAheadSeconds >= 3)
+      return '已缓冲 +${bufferedAheadSeconds}s';
     return '';
   }
 }
