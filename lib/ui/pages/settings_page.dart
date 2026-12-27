@@ -72,6 +72,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _persistedSubscriptionUrl = '';
   int _selectedSettingsGroup = 0;
+
   /// Phone second-level menu: null = group list, else open group.
   int? _phoneGroupIndex;
   bool _isImporting = false;
@@ -1205,7 +1206,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: CupoTvTextField(
                       controller: _subUrlController,
                       decoration: const InputDecoration(
-                        hintText: '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
+                        hintText:
+                            '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
                         prefixIcon: Icon(
                           Icons.link_rounded,
                           color: CupoColors.textSecondary,
@@ -1587,7 +1589,7 @@ class _SettingsPageState extends State<SettingsPage> {
           isWide ? 36 : 16,
           22 + viewPadding.top,
           (isWide ? 36 : 16) + viewPadding.right,
-          42 + viewPadding.bottom,
+          (isWide ? 42 : 124) + viewPadding.bottom,
         ),
         child: Center(
           child: ConstrainedBox(
@@ -1886,7 +1888,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       decoration: const InputDecoration(
                         labelText: '自定义弹幕 API（可选）',
                         hintText: 'https://…?title={title}&episode={episode}',
-                        helperText: '支持 {title} {episode} {episodeName} {id} 占位；留空只用猫源弹幕',
+                        helperText:
+                            '支持 {title} {episode} {episodeName} {id} 占位；留空只用猫源弹幕',
                       ),
                       onSubmitted: (v) =>
                           save(settings.copyWith(customApiUrl: v.trim())),
@@ -3303,8 +3306,9 @@ class _AddSiteDialogState extends State<_AddSiteDialog> {
       setState(() => _errorText = '请输入有效的 http:// 或 https:// 地址');
       return;
     }
-    Navigator.of(context)
-        .pop((name: _nameCtrl.text.trim(), url: url, type: _selectedType));
+    Navigator.of(
+      context,
+    ).pop((name: _nameCtrl.text.trim(), url: url, type: _selectedType));
   }
 
   @override

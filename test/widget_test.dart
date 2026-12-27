@@ -3118,6 +3118,19 @@ void main() {
       '[夸克] 2026.10.29_第3期（下）加长完整版_4K',
     );
 
+    // Size-prefixed cloud episodes purify to a short grid label.
+    expect(
+      DetailPage.formatEpisodeChipLabel(
+        const PlayEpisode(
+          name: '[1.3GB]E21.mp4',
+          url: 'https://pan.quark.cn/s/ep21',
+          panProvider: 'quark',
+        ),
+        maxLen: 160,
+      ),
+      '第21集',
+    );
+
     // Movie extended / complete editions purify normally and preserve 加长版 spec.
     expect(
       DetailPage.formatEpisodeChipLabel(

@@ -106,6 +106,7 @@ class DetailPage extends StatefulWidget {
       index: index,
       maxLen: bodyMaxLen,
     );
+    if (RegExp(r'^第\d+集').hasMatch(purified)) return purified;
     return '$prefix $purified';
   }
 
@@ -183,11 +184,15 @@ class DetailPage extends StatefulWidget {
         epToken = '第$numStr集';
       } else {
         final eMatch = RegExp(
-          r'(?:^|[\s._\-\[\(])(EP?\d{1,4}|SP\d{1,2}|OVA\d{1,2})(?:$|[\s._\-\]\)])',
+          r'(?:^|[\s._\-\[\(【\]】])(EP?\d{1,4}|SP\d{1,2}|OVA\d{1,2})(?:$|[\s._\-\]\)】])',
           caseSensitive: false,
         ).firstMatch(s);
         if (eMatch != null) {
-          epToken = eMatch.group(1)!.toUpperCase();
+          final token = eMatch.group(1)!.toUpperCase();
+          final num = RegExp(r'\d+').firstMatch(token)?.group(0);
+          epToken = (token.startsWith('E') && num != null)
+              ? '第${int.parse(num)}集'
+              : token;
         }
       }
     }
@@ -621,8 +626,9 @@ class _DetailPageState extends State<DetailPage> {
     );
     if (!mounted) return;
     setState(() => _isFavorite = added);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(added ? '已加入追剧' : '已从追剧移除')));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(added ? '已加入追剧' : '已从追剧移除')));
   }
 
   Future<void> _openPlayer({
@@ -634,8 +640,9 @@ class _DetailPageState extends State<DetailPage> {
     _isOpeningPlayer = true;
     try {
       if (_vod.playSources.isEmpty) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('当前影片暂无可播放线路')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('当前影片暂无可播放线路')));
         return;
       }
       await Navigator.of(context).push(
@@ -834,13 +841,13 @@ class _DetailPageState extends State<DetailPage> {
                       title: cleanTitle,
                       posterUrl: _vod.posterUrl,
                       meta: _meta,
-                      height: isWide ? 420 : 350,
+                      height: isWide ? 440 : 430,
                       overlay: SafeArea(
                         bottom: false,
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(
                             isWide ? 36 : 18,
-                            68,
+                            84,
                             isWide ? 36 : 18,
                             16,
                           ),
@@ -1066,15 +1073,37 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  String get _currentEpisodeLabel {
+    final source = _vod.playSources.isEmpty
+        ? null
+        : _vod.playSources[_selectedRouteIndex.clamp(
+            0,
+            _vod.playSources.length - 1,
+          )];
+    if (source == null || source.episodes.isEmpty) {
+      return '当前第${_currentEpisodeIndex + 1}集';
+    }
+    final ep = source
+        .episodes[_currentEpisodeIndex.clamp(0, source.episodes.length - 1)];
+    final label = DetailPage.formatEpisodeChipLabel(
+      ep,
+      source: source,
+      index: _currentEpisodeIndex,
+    );
+    final m = RegExp(r'第(\d+)集').firstMatch(label);
+    return m != null ? '当前第${m.group(1)}集' : '当前$label';
+  }
+
   Widget _buildActionBar() {
     final hasResume = _history != null && _history!.positionMs > 3000;
     final onHistoryRoute =
         _history != null && _selectedRouteIndex == _history!.routeIndex;
+    final resumeLabel = _currentEpisodeLabel.replaceFirst('当前', '');
     final primaryLabel = hasResume && onHistoryRoute
-        ? '继续播放 ${_history!.episodeName} ${formatPlaybackTime(_history!.positionMs)}'
+        ? '继续播放 $resumeLabel ${formatPlaybackTime(_history!.positionMs)}'
         : (_vod.playSources.isNotEmpty &&
                   _vod.playSources[_selectedRouteIndex].episodes.length > 1
-              ? '播放第${_currentEpisodeIndex + 1}集'
+              ? '播放$resumeLabel'
               : '立即播放');
 
     return Wrap(
@@ -1496,7 +1525,7 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               ),
               child: Text(
-                '当前第${_currentEpisodeIndex + 1}集',
+                _currentEpisodeLabel,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 11,

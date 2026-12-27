@@ -833,7 +833,7 @@ class BrowsePageState extends State<BrowsePage> {
                     Expanded(
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.fromLTRB(leftPad, 9, 10, 9),
+                        padding: EdgeInsets.fromLTRB(leftPad, 9, 16, 9),
                         itemCount: categories.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 10),
                         itemBuilder: (_, idx) {
@@ -888,43 +888,57 @@ class BrowsePageState extends State<BrowsePage> {
                           onSelect: _showMultiRepoSwitcher,
                         ),
                       ),
+                    const SizedBox(width: 4),
                     Padding(
                       padding: EdgeInsets.only(right: rightPad),
-                      child: CupoFocusPill(
-                        key: const ValueKey('browse_filter_toggle'),
-                        focusNode: _filterToggleNode,
-                        label: _filters.isEmpty
-                            ? '筛选'
-                            : '筛选 · ${_filters.activeCount}',
-                        selected: _filterOpen || !_filters.isEmpty,
-                        autoSelectOnFocus: false,
-                        onFocusChange: (focused) {
-                          if (focused) {
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: CupoColors.canvas,
+                          borderRadius: BorderRadius.circular(999),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: CupoColors.canvas,
+                              blurRadius: 8,
+                              spreadRadius: 4,
+                            ),
+                          ],
+                        ),
+                        child: CupoFocusPill(
+                          key: const ValueKey('browse_filter_toggle'),
+                          focusNode: _filterToggleNode,
+                          label: _filters.isEmpty
+                              ? '筛选'
+                              : '筛选 · ${_filters.activeCount}',
+                          selected: _filterOpen || !_filters.isEmpty,
+                          autoSelectOnFocus: false,
+                          onFocusChange: (focused) {
+                            if (focused) {
+                              _guardSettledCategoryBeforeFilter();
+                            }
+                          },
+                          onKeyEvent: _handleTopBarKeyEvent,
+                          leading: Icon(
+                            _filterOpen
+                                ? Icons.filter_alt_rounded
+                                : Icons.tune_rounded,
+                            size: 15,
+                            color: (_filterOpen || !_filters.isEmpty)
+                                ? Colors.white
+                                : CupoColors.textSecondary,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 8,
+                          ),
+                          onSelect: () {
                             _guardSettledCategoryBeforeFilter();
-                          }
-                        },
-                        onKeyEvent: _handleTopBarKeyEvent,
-                        leading: Icon(
-                          _filterOpen
-                              ? Icons.filter_alt_rounded
-                              : Icons.tune_rounded,
-                          size: 15,
-                          color: (_filterOpen || !_filters.isEmpty)
-                              ? Colors.white
-                              : CupoColors.textSecondary,
+                            if (_filterOpen) {
+                              setState(() => _filterOpen = false);
+                            } else {
+                              _openFilterDrawer(focusFirst: true);
+                            }
+                          },
                         ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 8,
-                        ),
-                        onSelect: () {
-                          _guardSettledCategoryBeforeFilter();
-                          if (_filterOpen) {
-                            setState(() => _filterOpen = false);
-                          } else {
-                            _openFilterDrawer(focusFirst: true);
-                          }
-                        },
                       ),
                     ),
                   ],

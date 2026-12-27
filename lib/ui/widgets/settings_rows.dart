@@ -80,7 +80,7 @@ class SettingsGroupCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     subtitle!,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
                     style: const TextStyle(
@@ -191,7 +191,7 @@ class _SettingsRowShell extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      maxLines: 2,
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: CupoColors.textSecondary,
@@ -250,10 +250,10 @@ class SettingsRow extends StatelessWidget {
         children: [
           if (value != null && value!.isNotEmpty)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 168),
+              constraints: const BoxConstraints(maxWidth: 104),
               child: Text(
                 value!,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.end,
                 style: TextStyle(
