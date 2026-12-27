@@ -300,8 +300,8 @@ class NodeHostController(private val context: Context) {
     }
 
     private fun extractHostRunner(): String {
-        val out = File(filesDir, "host_runner.js")
-        assets.open("flutter_assets/assets/host/host_runner.js").use { input ->
+        val out = File(context.filesDir, "host_runner.js")
+        context.assets.open("flutter_assets/assets/host/host_runner.js").use { input ->
             out.outputStream().use { input.copyTo(it) }
         }
         return out.absolutePath
