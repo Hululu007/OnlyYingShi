@@ -1346,7 +1346,7 @@ class _CupoShellState extends State<CupoShell>
         title: const Text('切换当前片源'),
         content: SizedBox(
           width: 380,
-          height: (sites.length * 58.0).clamp(120.0, 420.0),
+          height: (sites.length * 48.0).clamp(96.0, 340.0),
           child: ListView.separated(
             // +1: pinned 源配置中心 entry (not a content site; opens the
             // config-center web page for pan QR login instead of browsing).
@@ -1363,7 +1363,7 @@ class _CupoShellState extends State<CupoShell>
                   builder: (_, focused, hovered) => Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 10,
+                      vertical: 6,
                     ),
                     decoration: BoxDecoration(
                       color: focused || hovered
@@ -1430,7 +1430,7 @@ class _CupoShellState extends State<CupoShell>
                 builder: (_, focused, hovered) => Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 10,
+                    vertical: 6,
                   ),
                   decoration: BoxDecoration(
                     color: isCurrent
@@ -1482,7 +1482,7 @@ class _CupoShellState extends State<CupoShell>
                               ),
                             ),
                             Text(
-                              isDouban ? '内置影院发现 · 点击聚搜播放' : s.type.name,
+                              isDouban ? '内置影院发现 · 点击聚搜播放' : '片源站',
                               style: const TextStyle(
                                 color: CupoColors.textMuted,
                                 fontSize: 11,

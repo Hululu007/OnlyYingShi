@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -100,6 +100,28 @@ class SubscriptionLoader {
     }
 
     final uri = Uri.tryParse(url);
+    // Local package （本地包）: file:// entry installed by
+    // LocalPackageService. Bundle index.js enumerates /config sites
+    // through the same host path as an online bundle; a local JSON
+    // config parses like a fetched subscription body.
+    if (uri != null && uri.scheme == 'file') {
+      final path = uri.toFilePath();
+      final file = File(path);
+      if (!await file.exists()) {
+        throw const FormatException('本地包文件不存在，可能已被删除，请重新导入本地包');
+      }
+      if (_isJsPath(url)) {
+        final bundle = await _tryLoadJsAggregateBundle(url);
+        if (bundle != null) return bundle;
+        throw const FormatException('本地包 index.js 不是可启动的猫源整包');
+      }
+      return _loadBody(
+        await file.readAsString(),
+        url: url,
+        depth: depth,
+        seen: seen,
+      );
+    }
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
       throw FormatException(
         '无效的订阅或站源地址: ${HttpClient.maskUserInfoForDisplay(url)}',
@@ -830,11 +852,13 @@ class SubscriptionLoader {
     await _guardMobileLargeBundleBeforeDownload(jsUrl, fromMd5Manifest: false);
     String jsSource;
     try {
-      jsSource = await _http.getText(
-        jsUrl,
-        headers: const {'User-Agent': 'okhttp/3.15'},
-        receiveTimeout: const Duration(seconds: 45),
-      );
+      jsSource = jsUrl.startsWith('file://')
+          ? await File(Uri.parse(jsUrl).toFilePath()).readAsString()
+          : await _http.getText(
+              jsUrl,
+              headers: const {'User-Agent': 'okhttp/3.15'},
+              receiveTimeout: const Duration(seconds: 45),
+            );
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         throw const FormatException('订阅认证失败（HTTP 401），请检查链接中的用户名与密码');

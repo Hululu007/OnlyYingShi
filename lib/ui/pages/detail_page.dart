@@ -626,9 +626,8 @@ class _DetailPageState extends State<DetailPage> {
     );
     if (!mounted) return;
     setState(() => _isFavorite = added);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(added ? '已加入追剧' : '已从追剧移除')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(added ? '已加入追剧' : '已从追剧移除')));
   }
 
   Future<void> _openPlayer({
@@ -640,9 +639,8 @@ class _DetailPageState extends State<DetailPage> {
     _isOpeningPlayer = true;
     try {
       if (_vod.playSources.isEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('当前影片暂无可播放线路')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('当前影片暂无可播放线路')));
         return;
       }
       await Navigator.of(context).push(
@@ -841,13 +839,13 @@ class _DetailPageState extends State<DetailPage> {
                       title: cleanTitle,
                       posterUrl: _vod.posterUrl,
                       meta: _meta,
-                      height: isWide ? 440 : 430,
+                      height: isWide ? 440 : 336,
                       overlay: SafeArea(
                         bottom: false,
                         child: Padding(
                           padding: EdgeInsets.fromLTRB(
                             isWide ? 36 : 18,
-                            84,
+                            isWide ? 84 : 64,
                             isWide ? 36 : 18,
                             16,
                           ),

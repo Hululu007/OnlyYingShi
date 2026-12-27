@@ -191,7 +191,7 @@ class _SettingsRowShell extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      maxLines: 3,
+                      maxLines: 6,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: CupoColors.textSecondary,
@@ -311,7 +311,10 @@ class SettingsSwitchRow extends StatelessWidget {
       onTap: onChanged == null ? null : () => onChanged!(!value),
       trailing: ExcludeFocus(
         child: IgnorePointer(
-          child: Switch(value: value, onChanged: (_) {}),
+          child: Transform.scale(
+            scale: 0.8,
+            child: Switch(value: value, onChanged: (_) {}),
+          ),
         ),
       ),
     );

@@ -1663,27 +1663,92 @@ class SourceManager extends ChangeNotifier {
     return TitleCleaner.isPanPreferredSite(site.name, site.key);
   }
 
-  static bool _isUtilityOnlySite(SiteConfig site) {
-    final low = '${site.key} ${site.name}'.toLowerCase();
-    return low.contains('baseset') ||
-        low.contains('配置') ||
-        low.contains('update_date') ||
-        low.contains('gengxin') ||
-        low.contains('日期') ||
-        low.contains('qrcode') ||
-        low.contains('webdav');
+  // --- Multi-subscription: several imported subscriptions coexist,
+  // each with a site snapshot; switching restores the snapshot
+  // instantly (no re-download), importing a new URL adds a record
+  // instead of replacing the previous subscription. ---
+  static const String _kSavedSubscriptions = 'subscriptions.saved_json';
+
+  List<Map<String, dynamic>> _savedSubscriptionRecords() {
+    final raw = storage.stringSetting(_kSavedSubscriptions);
+    if (raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return [
+        for (final e in decoded)
+          if (e is Map) Map<String, dynamic>.from(e),
+      ];
+    } catch (_) {
+      return [];
+    }
   }
 
-  static SiteConfig _pickInitialActiveSite(List<SiteConfig> sites) {
-    final enabled = sites.where((s) => s.enabled).toList();
-    final pool = enabled.isNotEmpty ? enabled : sites;
-    for (final s in pool) {
-      if (s.isContentSite && !_isUtilityOnlySite(s)) return s;
+  /// Saved subscriptions for the settings list (url masked by UI).
+  List<({String url, String name, int siteCount, bool isCurrent})>
+  get savedSubscriptions => [
+    for (final r in _savedSubscriptionRecords())
+      (
+        url: '${r['url'] ?? ''}',
+        name: '${r['name'] ?? ''}',
+        siteCount: (r['sites'] as List?)?.length ?? 0,
+        isCurrent: '${r['url'] ?? ''}' == _subscriptionUrl,
+      ),
+  ];
+
+  Future<void> _recordSavedSubscription() async {
+    final url = _subscriptionUrl;
+    if (url.isEmpty || _sites.isEmpty) return;
+    final records = _savedSubscriptionRecords()
+      ..removeWhere((r) => '${r['url'] ?? ''}' == url);
+    final host = Uri.tryParse(url)?.host ?? '';
+    records.insert(0, {
+      'url': url,
+      'name': host.isNotEmpty ? host : '订阅',
+      'sites': [for (final s in _sites) s.toJson()],
+      'multiRepo': _multiRepoConfig?.toJson(),
+    });
+    await storage.setStringSetting(
+      _kSavedSubscriptions,
+      jsonEncode(records.take(12).toList()),
+    );
+  }
+
+  Future<bool> switchSavedSubscription(String url) async {
+    final record = _savedSubscriptionRecords()
+        .where((r) => '${r['url'] ?? ''}' == url)
+        .firstOrNull;
+    if (record == null) return false;
+    final sites = [
+      for (final e in (record['sites'] as List? ?? const []))
+        if (e is Map) SiteConfig.fromJson(Map<String, dynamic>.from(e)),
+    ];
+    if (sites.isEmpty) {
+      final res = await importSubscription(url);
+      return res.usable;
     }
-    for (final s in pool) {
-      if (!_isUtilityOnlySite(s)) return s;
-    }
-    return pool.first;
+    await applySubscriptionResult(
+      SubscriptionImportResult(
+        sites: sites,
+        multiRepo: record['multiRepo'] is Map
+            ? MultiRepoConfig.fromJson(
+                Map<String, dynamic>.from(record['multiRepo'] as Map),
+              )
+            : null,
+      ),
+      subscriptionUrl: url,
+      activateFirstSite: true,
+      updateMultiRepo: true,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> deleteSavedSubscription(String url) async {
+    final records = _savedSubscriptionRecords()
+      ..removeWhere((r) => '${r['url'] ?? ''}' == url);
+    await storage.setStringSetting(_kSavedSubscriptions, jsonEncode(records));
+    notifyListeners();
   }
 
   Future<void> clearSubscription() async {
@@ -1862,7 +1927,8 @@ class SourceManager extends ChangeNotifier {
       final keep = _extractCatPawBundleUrls(_sites);
       cleanup = _catvodJsEngine.clearCache(keepBundleUrls: keep);
       if (activateFirstSite) {
-        _activeSiteKey = _pickInitialActiveSite(_sites).key;
+        // 猫源自带豆瓣推荐为默认首页。
+        _activeSiteKey = DoubanDiscoveryEngine.siteKey;
       } else if (!_sites.any((s) => s.key == _activeSiteKey)) {
         _activeSiteKey = DoubanDiscoveryEngine.siteKey;
       }
@@ -1872,6 +1938,9 @@ class SourceManager extends ChangeNotifier {
       cleanup: cleanup,
       scheduleHome: scheduleHome && next.isNotEmpty,
     );
+    if (next.isNotEmpty && _subscriptionUrl.isNotEmpty) {
+      await _recordSavedSubscription();
+    }
     if (next.isNotEmpty) {
       CrashBlackBox.instance.recordBreadcrumb('REPO', 'sites=${_sites.length}');
     }

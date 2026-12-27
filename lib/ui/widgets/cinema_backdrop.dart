@@ -88,8 +88,9 @@ class CinemaBackdrop extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isWide = screenWidth >= CupoBreakpoints.wide;
     final backdropUrl = meta?.backdropUrl.trim() ?? '';
-    final effectivePoster =
-        posterUrl.trim().isNotEmpty ? posterUrl.trim() : (meta?.posterUrl ?? '');
+    final effectivePoster = posterUrl.trim().isNotEmpty
+        ? posterUrl.trim()
+        : (meta?.posterUrl ?? '');
     final hasLandscapeStill = backdropUrl.isNotEmpty;
 
     final stageKey = ValueKey(
@@ -118,10 +119,7 @@ class CinemaBackdrop extends StatelessWidget {
               backdropUrl: backdropUrl,
               posterUrl: effectivePoster,
             ),
-          if (overlay != null)
-            Positioned.fill(
-              child: overlay!,
-            ),
+          if (overlay != null) Positioned.fill(child: overlay!),
         ],
       ),
     );
@@ -134,7 +132,10 @@ class CinemaBackdrop extends StatelessWidget {
     required String posterUrl,
     required double screenWidth,
   }) {
-    final stageWidth = (screenWidth * (compact ? 0.56 : 0.64)).clamp(460.0, 920.0);
+    final stageWidth = (screenWidth * (compact ? 0.56 : 0.64)).clamp(
+      460.0,
+      920.0,
+    );
 
     return Align(
       alignment: Alignment.topRight,
@@ -155,16 +156,10 @@ class CinemaBackdrop extends StatelessWidget {
               ),
               layoutBuilder: (currentChild, previousChildren) => Stack(
                 fit: StackFit.expand,
-                children: [
-                  ...previousChildren,
-                  ?currentChild,
-                ],
+                children: [...previousChildren, ?currentChild],
               ),
               child: hasLandscapeStill
-                  ? _ModeALandscapeStill(
-                      key: stageKey,
-                      url: backdropUrl,
-                    )
+                  ? _ModeALandscapeStill(key: stageKey, url: backdropUrl)
                   : _ModeBVerticalPosterStage(
                       key: stageKey,
                       posterUrl: posterUrl,
@@ -237,16 +232,10 @@ class CinemaBackdrop extends StatelessWidget {
           ),
           layoutBuilder: (currentChild, previousChildren) => Stack(
             fit: StackFit.expand,
-            children: [
-              ...previousChildren,
-              ?currentChild,
-            ],
+            children: [...previousChildren, ?currentChild],
           ),
           child: hasLandscapeStill
-              ? _ModeALandscapeStill(
-                  key: stageKey,
-                  url: backdropUrl,
-                )
+              ? _ModeALandscapeStill(key: stageKey, url: backdropUrl)
               : _ModeBVerticalPosterStage(
                   key: stageKey,
                   posterUrl: posterUrl,
@@ -331,7 +320,7 @@ class _ModeBVerticalPosterStage extends StatelessWidget {
         CupoDeviceProfile.isTvMode(context) ||
         CupoDeviceProfile.isLowMemoryAndroid;
     final headers = MediaMetaService.imageHeadersFor(posterUrl);
-    final posterHeight = compact ? 156.0 : (isWide ? 228.0 : 186.0);
+    final posterHeight = compact ? 156.0 : (isWide ? 228.0 : 208.0);
     final posterWidth = posterHeight * 2 / 3;
 
     return Stack(

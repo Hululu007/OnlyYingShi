@@ -199,11 +199,11 @@ class DanmakuSettings {
     this.sourceMode = DanmakuSourceMode.auto,
     this.customApiUrl = '',
     this.opacity = 0.85,
-    this.fontSize = 18.0,
+    this.fontSize = 15.0,
     this.speed = 1.0,
     this.blockedWords = const [],
     this.area = DanmakuArea.half,
-    this.maxOnScreen = 60,
+    this.maxOnScreen = 30,
     this.maxLines = 0,
     this.topMargin = 0,
     this.lineSpacing = 1.0,
@@ -301,7 +301,7 @@ class DanmakuSettings {
 
   /// Lane height in logical px for the current font size / spacing.
   double get laneHeight =>
-      normalized().fontSize * 1.4 * normalized().lineSpacing;
+      normalized().fontSize * 1.55 * normalized().lineSpacing;
 
   bool modeVisible(DanmakuMode mode) => switch (mode) {
     DanmakuMode.scroll || DanmakuMode.reverse => showScroll,
@@ -404,11 +404,11 @@ class DanmakuSettings {
       sourceMode: sourceMode,
       customApiUrl: customApiUrl.trim(),
       opacity: clampOr(opacity, 0.1, 1.0, 0.85),
-      fontSize: clampOr(fontSize, 12.0, 36.0, 18),
+      fontSize: clampOr(fontSize, 12.0, 24.0, 15),
       speed: clampOr(speed, 0.5, 2.5, 1.0),
       blockedWords: List.unmodifiable(words),
       area: area,
-      maxOnScreen: maxOnScreen.clamp(0, 200),
+      maxOnScreen: maxOnScreen.clamp(0, 40),
       maxLines: maxLines.clamp(0, 40),
       topMargin: clampOr(topMargin, 0, 240, 0),
       lineSpacing: clampOr(lineSpacing, 0.8, 2.0, 1.0),
@@ -587,7 +587,7 @@ class DanmakuSettings {
       customApiUrl: (pick(['customApiUrl', 'customApi', 'apiUrl', 'api']) ?? '')
           .toString(),
       opacity: opacity ?? 0.85,
-      fontSize: asDouble(pick(['fontSize', 'size', 'font'])) ?? 18,
+      fontSize: asDouble(pick(['fontSize', 'size', 'font'])) ?? 15,
       speed: asDouble(pick(['speed', 'speedRate', 'rate'])) ?? 1.0,
       blockedWords: words,
       area: DanmakuArea.fromValue(pick(['area', 'displayArea', 'region'])),
@@ -596,7 +596,7 @@ class DanmakuSettings {
           int.tryParse(
             '${pick(['maxOnScreen', 'maxVisible', 'limit']) ?? ''}',
           ) ??
-          60,
+          30,
       maxLines:
           (pick(['maxLines', 'lines', 'lineCount']) as num?)?.toInt() ??
           int.tryParse('${pick(['maxLines', 'lines', 'lineCount']) ?? ''}') ??
@@ -1367,7 +1367,7 @@ abstract final class DanmakuParser {
       text: clean,
       mode: mode,
       colorArgb: colorArgb ?? 0xFFFFFFFF,
-      fontScale: fontScale.clamp(0.6, 1.6).toDouble(),
+      fontScale: fontScale.clamp(0.85, 1.15).toDouble(),
       id: id,
     );
   }
@@ -1514,8 +1514,8 @@ abstract final class DanmakuParser {
   /// px sizes (12–36) are normalized against 25.
   static double fontScaleFromSize(double? size) {
     if (size == null || !size.isFinite || size <= 0) return 1.0;
-    if (size <= 3) return size.clamp(0.6, 1.6).toDouble();
-    return (size / 25).clamp(0.6, 1.6).toDouble();
+    if (size <= 3) return size.clamp(0.85, 1.15).toDouble();
+    return (size / 25).clamp(0.85, 1.15).toDouble();
   }
 
   static double? _asDouble(Object? raw) =>

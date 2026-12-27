@@ -4,6 +4,7 @@ import 'dart:io' show IOException, Platform;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/cloud/baidu_drive.dart';
@@ -12,7 +13,6 @@ import '../../core/models/site_config.dart';
 import '../../core/player/danmaku.dart';
 import '../../core/player/player_aspect_mode.dart';
 import '../../core/player/player_settings.dart';
-import '../../core/sources/catpaw_bundle_host.dart';
 import '../../core/sources/lan_push_server.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/sources/subscription_loader.dart';
@@ -22,11 +22,11 @@ import '../../core/utils/crash_blackbox.dart';
 import '../../core/utils/device_profile.dart';
 import '../../core/utils/http_client.dart';
 import '../../host/bundle_host_graft.dart';
+import '../../host/local_package.dart';
 import '../../host/bundle_web_page.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/settings_rows.dart';
-import '../widgets/multi_repo_switcher_dialog.dart';
 import '../widgets/tv_focusable.dart';
 
 /// Complete Cinema Settings Page:
@@ -78,7 +78,6 @@ class _SettingsPageState extends State<SettingsPage> {
   /// Phone second-level menu: null = group list, else open group.
   int? _phoneGroupIndex;
   bool _isImporting = false;
-  bool _isRefreshingRepo = false;
   CloudAccountInfo? _quarkAccount;
   CloudAccountInfo? _ucAccount;
   CloudAccountInfo? _baiduAccount;
@@ -168,9 +167,9 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       final count = await widget.sourceManager.mediaMetaService
           .getDiskCacheCount();
-      final cacheBytes = await storage
-          .playbackCacheUsageBytes()
-          .catchError((_) => 0);
+      final cacheBytes = await storage.playbackCacheUsageBytes().catchError(
+        (_) => 0,
+      );
       if (!mounted) return;
       setState(() {
         _metaCacheCount = count;
@@ -298,52 +297,50 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _showAddSiteDialog() async {
-    final result = await showDialog<({String name, String url, SiteType type})>(
-      context: context,
-      builder: (_) => const _AddSiteDialog(),
+  Future<void> _importLocalPackage({String? replaceEntryUrl}) async {
+    if (_isImporting) return;
+    final picked = await FilePicker.pickFile(
+      dialogTitle: replaceEntryUrl == null ? '选择本地包' : '选择新版本地包更新',
+      type: FileType.custom,
+      allowedExtensions: const ['zip', 'js', 'mjs', 'json'],
     );
-    if (!mounted || result == null) return;
-
-    final rawUrl = result.url.trim();
-    final isBundleCandidate =
-        CatPawBundleHost.isJsMd5Url(rawUrl) ||
-        ((result.type == SiteType.catvodJs ||
-                SubscriptionLoader.isJsPath(rawUrl)) &&
-            CatPawBundleHost.isLikelyBundleEntryFilename(rawUrl));
-
-    if (isBundleCandidate) {
-      setState(() => _isImporting = true);
-      try {
-        final imported = await widget.sourceManager.importSubscription(rawUrl);
-        if (!mounted) return;
-        _syncSubscriptionUrlField(widget.sourceManager.storage.subscriptionUrl);
-        _toast('已自动解析聚合猫源，导入 ${imported.sites.length} 个站源');
-      } catch (e) {
-        if (mounted) {
-          _toast('添加猫源失败：${HttpClient.redactCredentialsInText('$e')}');
-        }
-      } finally {
-        if (mounted) setState(() => _isImporting = false);
+    final path = picked?.path;
+    if (path == null || path.isEmpty || !mounted) return;
+    setState(() => _isImporting = true);
+    try {
+      final install = await LocalPackageService.install(
+        path,
+        replaceId: replaceEntryUrl == null
+            ? null
+            : LocalPackageService.idFromEntryUrl(replaceEntryUrl),
+      );
+      final res = await widget.sourceManager.importSubscription(
+        install.entryUrl,
+      );
+      if (!mounted) return;
+      _syncSubscriptionUrlField(install.entryUrl);
+      _toast(
+        res.usable
+            ? '本地包「${install.name}」已${replaceEntryUrl == null ? '导入' : '更新'}，'
+                  '${res.sites.length} 个站源，豆瓣推荐为默认首页'
+            : '本地包已安装但未解析出站源：${res.warnings.firstOrNull ?? ''}',
+      );
+      setState(() {});
+    } catch (e) {
+      if (mounted) {
+        _toast('本地包导入失败：${HttpClient.redactCredentialsInText('$e')}');
       }
-      return;
+    } finally {
+      if (mounted) setState(() => _isImporting = false);
     }
+  }
 
-    final effectiveType = SubscriptionLoader.isJsPath(rawUrl)
-        ? SiteType.catvodJs
-        : result.type;
-    final site = widget.sourceManager.subscriptionLoader.buildCustomSite(
-      name: result.name.isNotEmpty
-          ? result.name
-          : HttpClient.stripUserInfoForDisplay(rawUrl),
-      apiUrl: rawUrl,
-      type: effectiveType,
-    );
-    await widget.sourceManager.addCustomSite(site);
-    await widget.sourceManager.setActiveSite(site.key);
-    if (mounted) {
-      _toast('已添加站源「${site.name}」');
-    }
+  Future<void> _deleteLocalPackage(String entryUrl) async {
+    await widget.sourceManager.deleteSavedSubscription(entryUrl);
+    await LocalPackageService.deleteByEntryUrl(entryUrl);
+    if (!mounted) return;
+    _toast('本地包已删除（文件与订阅记录）');
+    setState(() {});
   }
 
   Future<void> _showLanPushQrDialog() async {
@@ -365,87 +362,6 @@ class _SettingsPageState extends State<SettingsPage> {
         _toast('扫码推送成功：${HttpClient.redactCredentialsInText(result.message)}');
       },
     );
-  }
-
-  Future<void> _openMultiRepoSwitcher() async {
-    final msg = await showMultiRepoSwitcherDialog(
-      context,
-      sourceManager: widget.sourceManager,
-    );
-    if (!mounted) return;
-    if (msg != null && msg.isNotEmpty) {
-      _toast(msg);
-    }
-  }
-
-  Future<void> _refreshMultiRepoSubscription() async {
-    if (_isRefreshingRepo || _isImporting) return;
-    setState(() => _isRefreshingRepo = true);
-    try {
-      final res = await widget.sourceManager.refreshSubscription();
-      if (!mounted) return;
-      if (res == null) {
-        _toast('当前未保存外层多仓地址，无法远程刷新');
-      } else if (res.isAndroidJarOnly) {
-        _toast(SubscriptionLoader.kAndroidJarOnlyMessage);
-      } else if (!res.usable) {
-        _toast('刷新失败，保留原站源。${res.warnings.firstOrNull ?? ''}');
-      } else {
-        final label = res.multiRepo?.displayLabel ?? '';
-        final prefix = label.isNotEmpty ? '多仓「$label」已刷新，' : '订阅已刷新，';
-        _toast('$prefix${res.loadSummary}');
-      }
-    } catch (e) {
-      if (mounted) {
-        _toast('刷新多仓失败：${HttpClient.redactCredentialsInText('$e')}');
-      }
-    } finally {
-      if (mounted) setState(() => _isRefreshingRepo = false);
-    }
-  }
-
-  Future<void> _showPasteJsonImportDialog() async {
-    final rawJson = await showDialog<String>(
-      context: context,
-      builder: (_) => const _PasteJsonImportDialog(),
-    );
-    if (!mounted || rawJson == null || rawJson.trim().isEmpty) return;
-
-    setState(() => _isImporting = true);
-    try {
-      final res = await widget.sourceManager.importSubscriptionText(
-        rawJson.trim(),
-      );
-      if (!mounted) return;
-      _syncSubscriptionUrlField(widget.sourceManager.storage.subscriptionUrl);
-      final multi = res.multiRepo;
-      if (res.sites.isEmpty) {
-        if (multi != null && multi.isMultiRepo) {
-          final hint = res.isAndroidJarOnly
-              ? SubscriptionLoader.kAndroidJarOnlyMessage
-              : '默认线路暂不可用，请点击「切换线路 / 仓库」选择其他线路';
-          _toast('已保存多仓列表，未启用新站（共 ${multi.totalOptionCount} 条线路），$hint');
-        } else if (res.isAndroidJarOnly) {
-          _toast(SubscriptionLoader.kAndroidJarOnlyMessage);
-        } else {
-          _toast('导入失败：JSON 中未识别到有效猫源站');
-        }
-        return;
-      }
-      if (multi != null && multi.isMultiRepo) {
-        _toast(
-          '已导入多仓「${multi.displayLabel}」（共 ${multi.totalOptionCount} 条线路），${res.loadSummary}',
-        );
-      } else {
-        _toast(res.loadSummary);
-      }
-    } catch (e) {
-      if (mounted) {
-        _toast('JSON 导入失败：${HttpClient.redactCredentialsInText('$e')}');
-      }
-    } finally {
-      if (mounted) setState(() => _isImporting = false);
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1324,7 +1240,11 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '字幕底框',
               subtitle: '字幕文字背景框',
               settingKey: 'player.subtitle_background',
-              options: const {'none': '无底框', 'translucent': '半透明黑', 'solid': '不透明黑'},
+              options: const {
+                'none': '无底框',
+                'translucent': '半透明黑',
+                'solid': '不透明黑',
+              },
               defaultValue: 'none',
             ),
             _choiceSettingRow(
@@ -1350,7 +1270,12 @@ class _SettingsPageState extends State<SettingsPage> {
               title: '快进 / 快退秒数',
               subtitle: '双击或方向键单次跳转时长',
               settingKey: 'player.seek_seconds',
-              options: const {'5': '5 秒', '10': '10 秒', '15': '15 秒', '30': '30 秒'},
+              options: const {
+                '5': '5 秒',
+                '10': '10 秒',
+                '15': '15 秒',
+                '30': '30 秒',
+              },
               defaultValue: '10',
             ),
             _choiceSettingRow(
@@ -1597,38 +1522,28 @@ class _SettingsPageState extends State<SettingsPage> {
         icon: Icons.rss_feed_rounded,
         child: SettingsGroupCard(
           title: '订阅管理',
-          subtitle: '仅猫源 · 单站 JS / Node 整包 / 多仓',
+          subtitle: '多订阅并存 · 点按切换',
           children: [
-            SettingsRow(
-              icon: Icons.verified_rounded,
-              title: '订阅激活状态',
-              subtitle: sites.isEmpty
-                  ? '尚未导入订阅，0 内置源'
-                  : '已激活 ${sites.length} 个站源，当前 ${widget.sourceManager.activeSite?.name ?? '豆瓣发现'}',
-              value: sites.isEmpty ? '未激活' : '已激活',
-              onTap: _openMultiRepoSwitcher,
-            ),
-            SettingsRow(
-              icon: Icons.update_rounded,
-              title: '订阅更新时间',
-              subtitle: '上次成功导入/刷新订阅的时间',
-              value: storage.stringSetting('subscription.updated_at').isEmpty
-                  ? '未记录'
-                  : storage.stringSetting('subscription.updated_at'),
-              onTap: _refreshMultiRepoSubscription,
-            ),
-            _choiceSettingRow(
-              icon: Icons.schedule_rounded,
-              title: '启动更新检测时机',
-              subtitle: '订阅与弹幕源在启动时后台检测，下次启动生效，不阻塞启动',
-              settingKey: 'subscription.update_timing',
-              options: const {
-                'background': '后台检测（推荐）',
-                'priority': '优先检测',
-                'manual': '仅手动',
-              },
-              defaultValue: 'background',
-            ),
+            for (final sub in widget.sourceManager.savedSubscriptions)
+              SettingsRow(
+                icon: sub.isCurrent
+                    ? Icons.check_circle_rounded
+                    : Icons.rss_feed_rounded,
+                title: sub.name,
+                subtitle:
+                    '${sub.siteCount} 个站源 · ${HttpClient.maskUserInfoForDisplay(sub.url)}',
+                value: sub.isCurrent ? '当前' : '切换',
+                onTap: sub.isCurrent
+                    ? null
+                    : () async {
+                        final ok = await widget.sourceManager
+                            .switchSavedSubscription(sub.url);
+                        if (!mounted) return;
+                        _syncSubscriptionUrlField(sub.url);
+                        _toast(ok ? '已切换订阅，豆瓣推荐为默认首页' : '切换失败');
+                        setState(() {});
+                      },
+              ),
             SettingsCustomRow(
               child: Row(
                 children: [
@@ -1636,7 +1551,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: CupoTvTextField(
                       controller: _subUrlController,
                       decoration: const InputDecoration(
-                        hintText: '输入订阅 URL（支持 index.js.md5 / .js / JSON / user:pass@）',
+                        hintText: '在线订阅 URL（index.js.md5 / .js / JSON）',
                         prefixIcon: Icon(
                           Icons.link_rounded,
                           color: CupoColors.textSecondary,
@@ -1658,30 +1573,42 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           )
                         : const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('一键导入'),
+                    label: const Text('在线导入'),
                   ),
                 ],
               ),
             ),
             SettingsRow(
-              icon: Icons.qr_code_2_rounded,
-              title: '手机扫码推送订阅',
-              subtitle: '手机浏览器扫码推送订阅、Cookie 或 TMDB',
+              key: const ValueKey('settings_local_package_btn'),
+              icon: Icons.folder_zip_rounded,
+              title: '导入本地包',
+              subtitle: 'zip（含 index.js）/ index.js / json，校验后安装启动',
               accent: CupoColors.gold,
-              onTap: _showLanPushQrDialog,
+              value: '本地',
+              onTap: _isImporting ? null : () => _importLocalPackage(),
             ),
-            SettingsRow(
-              icon: Icons.data_object_rounded,
-              title: '粘贴 JSON 导入',
-              subtitle: '粘贴多仓 / 订阅 JSON 文本直接导入',
-              onTap: _showPasteJsonImportDialog,
-            ),
-            SettingsRow(
-              icon: Icons.add_rounded,
-              title: '手动添加站源',
-              subtitle: '按名称与地址添加单个猫源站',
-              onTap: _showAddSiteDialog,
-            ),
+            for (final sub in widget.sourceManager.savedSubscriptions.where(
+              (s) => s.url.startsWith('file://'),
+            ))
+              SettingsRow(
+                icon: Icons.inventory_2_rounded,
+                title: '本地包 · ${sub.name}',
+                subtitle: '${sub.siteCount} 个站源 · 点按选择新包更新',
+                value: sub.isCurrent ? '当前' : '更新',
+                onTap: _isImporting
+                    ? null
+                    : () => _importLocalPackage(replaceEntryUrl: sub.url),
+              ),
+            for (final sub in widget.sourceManager.savedSubscriptions.where(
+              (s) => s.url.startsWith('file://'),
+            ))
+              SettingsRow(
+                icon: Icons.delete_outline_rounded,
+                title: '删除本地包 · ${sub.name}',
+                subtitle: '删除安装文件与订阅记录，不影响其他订阅',
+                accent: CupoColors.red,
+                onTap: () => _deleteLocalPackage(sub.url),
+              ),
             SettingsRow(
               key: const ValueKey('settings_bundle_config_center_btn'),
               icon: Icons.settings_input_component_rounded,
@@ -1704,13 +1631,6 @@ class _SettingsPageState extends State<SettingsPage> {
               settingKey: StorageService.sharePanCookieSettingKey,
               defaultValue: true,
             ),
-            if (widget.sourceManager.isMultiRepo &&
-                widget.sourceManager.multiRepoConfig != null)
-              SettingsCustomRow(
-                child: _buildMultiRepoBanner(
-                  widget.sourceManager.multiRepoConfig!,
-                ),
-              ),
             SettingsRow(
               key: const ValueKey('settings_site_list_btn'),
               icon: Icons.list_alt_rounded,
@@ -1721,9 +1641,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         : '尚未导入站源')
                   : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开启停/改名/拖拽排序/删除',
               value: '${sites.length} 个',
-              onTap:
-                  sites.isEmpty &&
-                      widget.sourceManager.deletedSiteCount == 0
+              onTap: sites.isEmpty && widget.sourceManager.deletedSiteCount == 0
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -2064,7 +1982,7 @@ class _SettingsPageState extends State<SettingsPage> {
           isWide ? 36 : 16,
           22 + viewPadding.top,
           (isWide ? 36 : 16) + viewPadding.right,
-          (isWide ? 42 : 124) + viewPadding.bottom,
+          (isWide ? 42 : 156) + viewPadding.bottom,
         ),
         child: Center(
           child: ConstrainedBox(
@@ -2850,127 +2768,6 @@ class _SettingsPageState extends State<SettingsPage> {
       return '已授权，立即安装';
     }
     return isAndroid ? '立即更新' : '前往下载新版';
-  }
-
-  Widget _buildMultiRepoBanner(MultiRepoConfig multiRepo) {
-    final countSummary = multiRepo.hasStoreHouses
-        ? (multiRepo.routes.isNotEmpty
-              ? '${multiRepo.storeHouses.length} 个仓库 · ${multiRepo.routes.length} 条线路'
-              : '共 ${multiRepo.storeHouses.length} 个仓库')
-        : '共 ${multiRepo.routes.length} 条线路';
-    final maskedRoot = multiRepo.rootUrl.trim().isNotEmpty
-        ? HttpClient.maskUserInfoForDisplay(multiRepo.rootUrl)
-        : '';
-
-    return Container(
-      key: const ValueKey('settings_multi_repo_card'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            CupoColors.gold.withValues(alpha: 0.14),
-            CupoColors.surfaceElevated,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: CupoColors.gold.withValues(alpha: 0.45)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.layers_rounded,
-                size: 19,
-                color: CupoColors.gold,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '当前多仓线路：${multiRepo.displayLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: CupoColors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2.5,
-                ),
-                decoration: BoxDecoration(
-                  color: CupoColors.gold.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  countSummary,
-                  style: const TextStyle(
-                    color: CupoColors.gold,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (maskedRoot.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              '多仓主地址：$maskedRoot',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: CupoColors.textMuted,
-                fontSize: 11.5,
-              ),
-            ),
-          ],
-          const SizedBox(height: 11),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              CupoTvActionButton(
-                key: const ValueKey('settings_switch_repo_btn'),
-                variant: CupoTvActionButtonVariant.primary,
-                icon: Icons.swap_horiz_rounded,
-                label: '切换线路 / 仓库',
-                ensureVisibleOnFocus: true,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 9,
-                ),
-                onPressed: _openMultiRepoSwitcher,
-              ),
-              if (multiRepo.rootUrl.trim().isNotEmpty)
-                CupoTvActionButton(
-                  key: const ValueKey('settings_refresh_repo_btn'),
-                  variant: CupoTvActionButtonVariant.secondary,
-                  icon: Icons.refresh_rounded,
-                  label: _isRefreshingRepo ? '正在刷新...' : '刷新订阅',
-                  ensureVisibleOnFocus: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
-                  ),
-                  onPressed: _isRefreshingRepo
-                      ? null
-                      : _refreshMultiRepoSubscription,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildTopUpdateBanner() {
@@ -4045,124 +3842,6 @@ class _BaiduQrLoginDialogState extends State<_BaiduQrLoginDialog> {
   }
 }
 
-bool _isValidHttpUrl(String raw) {
-  final uri = Uri.tryParse(raw.trim());
-  return uri != null &&
-      (uri.scheme == 'http' || uri.scheme == 'https') &&
-      uri.host.isNotEmpty;
-}
-
-class _AddSiteDialog extends StatefulWidget {
-  const _AddSiteDialog();
-
-  @override
-  State<_AddSiteDialog> createState() => _AddSiteDialogState();
-}
-
-class _AddSiteDialogState extends State<_AddSiteDialog> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _urlCtrl = TextEditingController();
-  SiteType _selectedType = SiteType.catvodJs;
-  String _errorText = '';
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _urlCtrl.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final url = _urlCtrl.text.trim();
-    if (!_isValidHttpUrl(url)) {
-      setState(() => _errorText = '请输入有效的 http:// 或 https:// 地址');
-      return;
-    }
-    Navigator.of(context)
-        .pop((name: _nameCtrl.text.trim(), url: url, type: _selectedType));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('手动添加站源'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: '站源名称',
-                hintText: '例如：我的猫源站',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _urlCtrl,
-              decoration: InputDecoration(
-                labelText: '站源地址 / API URL',
-                hintText: 'https://...（猫源 .js / index.js.md5）',
-                errorText: _errorText.isNotEmpty ? _errorText : null,
-              ),
-              onChanged: (value) {
-                final trimmed = value.trim();
-                final looksJs =
-                    CatPawBundleHost.isJsMd5Url(trimmed) ||
-                    SubscriptionLoader.isJsPath(trimmed);
-                if (_errorText.isNotEmpty ||
-                    (looksJs && _selectedType != SiteType.catvodJs)) {
-                  setState(() {
-                    _errorText = '';
-                    if (looksJs) _selectedType = SiteType.catvodJs;
-                  });
-                }
-              },
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              '解析类型',
-              style: TextStyle(color: CupoColors.textSecondary, fontSize: 12.5),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final entry in const [
-                  (SiteType.catvodJs, '猫源 JS (CatVodOpen)'),
-                ])
-                  ChoiceChip(
-                    label: Text(entry.$2),
-                    selected: _selectedType == entry.$1,
-                    selectedColor: CupoColors.red,
-                    backgroundColor: CupoColors.surfaceElevated,
-                    labelStyle: TextStyle(
-                      color: _selectedType == entry.$1
-                          ? Colors.white
-                          : CupoColors.textPrimary,
-                      fontSize: 12,
-                    ),
-                    onSelected: (_) => setState(() => _selectedType = entry.$1),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('添加')),
-      ],
-    );
-  }
-}
-
 class _PasteCookieDialog extends StatefulWidget {
   const _PasteCookieDialog({required this.title, required this.initialCookie});
 
@@ -4216,82 +3895,6 @@ class _PasteCookieDialogState extends State<_PasteCookieDialog> {
 
 /// Standalone StatefulWidget modal for pasting full subscription JSON text
 /// (e.g. `cupo_x_sources.json` or Base64 TVBox config) with self-managed controller.
-class _PasteJsonImportDialog extends StatefulWidget {
-  const _PasteJsonImportDialog();
-
-  @override
-  State<_PasteJsonImportDialog> createState() => _PasteJsonImportDialogState();
-}
-
-class _PasteJsonImportDialogState extends State<_PasteJsonImportDialog> {
-  final TextEditingController _ctrl = TextEditingController();
-  String _errorText = '';
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final text = _ctrl.text.trim();
-    if (text.isEmpty) {
-      setState(() => _errorText = '请先粘贴 JSON 配置内容');
-      return;
-    }
-    Navigator.of(context).pop(text);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: CupoColors.surface,
-      title: const Text('粘贴 JSON 导入配置'),
-      content: SizedBox(
-        width: 520,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '支持直接粘贴整份站源 JSON（仅保留猫源 JS 站）、带注释的 JSON 或 Base64 文本。',
-              style: TextStyle(
-                color: CupoColors.textSecondary,
-                fontSize: 12.5,
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _ctrl,
-              maxLines: 10,
-              style: const TextStyle(fontSize: 12.5, height: 1.4),
-              decoration: InputDecoration(
-                hintText: '{\n  "sites": [ ... ]\n}',
-                errorText: _errorText.isNotEmpty ? _errorText : null,
-              ),
-              onChanged: (_) {
-                if (_errorText.isNotEmpty) setState(() => _errorText = '');
-              },
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton.icon(
-          onPressed: _submit,
-          icon: const Icon(Icons.file_download_done_rounded, size: 18),
-          label: const Text('一键解析导入'),
-        ),
-      ],
-    );
-  }
-}
-
 class _DanmakuSlider extends StatelessWidget {
   const _DanmakuSlider({
     required this.label,
@@ -4639,7 +4242,7 @@ class _SiteListPageState extends State<_SiteListPage> {
         : null;
     final dimmed = !site.enabled;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
         color: isCurrent
             ? CupoColors.red.withValues(alpha: 0.12)
@@ -4687,7 +4290,7 @@ class _SiteListPageState extends State<_SiteListPage> {
               children: [
                 Text(
                   site.name,
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: dimmed
@@ -4698,8 +4301,7 @@ class _SiteListPageState extends State<_SiteListPage> {
                   ),
                 ),
                 Text(
-                  '${kindLabel ?? (dimmed ? '已停用' : site.type.name)} · '
-                  '${HttpClient.maskUserInfoForDisplay(site.apiUrl)}',
+                  kindLabel ?? (dimmed ? '已停用' : '片源站'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -4732,20 +4334,27 @@ class _SiteListPageState extends State<_SiteListPage> {
               child: const Text('打开配置中心'),
             )
           else if (site.isContentSite && site.enabled)
-            TextButton(
+            IconButton(
+              tooltip: '设为当前',
+              visualDensity: VisualDensity.compact,
               onPressed: () => manager.setActiveSite(site.key),
-              child: const Text('设为当前'),
+              icon: const Icon(Icons.radio_button_unchecked_rounded, size: 20),
             ),
           if (site.isContentSite)
-            Switch(
-              key: ValueKey('settings_site_enabled_${site.key}'),
-              value: site.enabled,
-              onChanged: (v) async {
-                await manager.setSiteEnabled(site.key, v);
-                _toast(
-                  v ? '已启用「${site.name}」，参与聚合搜索' : '已停用「${site.name}」，不参与聚合搜索',
-                );
-              },
+            Transform.scale(
+              scale: 0.75,
+              child: Switch(
+                key: ValueKey('settings_site_enabled_${site.key}'),
+                value: site.enabled,
+                onChanged: (v) async {
+                  await manager.setSiteEnabled(site.key, v);
+                  _toast(
+                    v
+                        ? '已启用「${site.name}」，参与聚合搜索'
+                        : '已停用「${site.name}」，不参与聚合搜索',
+                  );
+                },
+              ),
             ),
           PopupMenuButton<String>(
             key: ValueKey('settings_site_menu_${site.key}'),

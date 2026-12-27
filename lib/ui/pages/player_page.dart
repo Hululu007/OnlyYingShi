@@ -167,6 +167,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Timer? _nextEpisodeCountdownTimer;
   final _chapters = ValueNotifier<List<MediaChapter>>(const []);
   String? _hwdecBadge;
+  List<String> _mediaBadges = const [];
   var _chapterQuery = (token: -1, retry: false);
   var _hwdecQuery = (token: -1, retry: false);
   final _nextEpisodePrefetch = NextEpisodePrefetchState<PlayableStream>();
@@ -1617,6 +1618,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _mpvPixelFormat = vp.pixelformat;
         _mpvHwPixelFormat = vp.hwPixelformat;
         _scheduleDoviSync();
+        _updateMediaBadges(vp.w ?? 0, vp.h ?? 0);
       }),
     );
     _subs.add(
@@ -1637,6 +1639,58 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         });
       }),
     );
+  }
+
+  /// Real media badges from decoder/track facts only: resolution,
+  /// HDR/Dolby Vision, fps, bitrate, audio codec/channels （全景声）.
+  void _updateMediaBadges(int w, int h) {
+    final badges = <String>[];
+    final longSide = w > h ? w : h;
+    if (h >= 2000 || longSide >= 3800) {
+      badges.add('4K');
+    } else if (h >= 1300 || longSide >= 2500) {
+      badges.add('2K');
+    } else if (h >= 1000) {
+      badges.add('1080P');
+    } else if (h >= 700) {
+      badges.add('720P');
+    }
+    final gamma = (_mpvGamma ?? '').toLowerCase();
+    final primaries = (_mpvPrimaries ?? '').toLowerCase();
+    final label = _qualityLabel.toLowerCase();
+    if (_activeDoviEngine != ActiveDoviEngine.none ||
+        label.contains('杜比视界') ||
+        label.contains('dolby vision') ||
+        label.contains('dovi')) {
+      badges.add('杜比视界');
+    } else if (gamma.contains('pq') ||
+        gamma.contains('hlg') ||
+        primaries.contains('2020') ||
+        label.contains('hdr')) {
+      badges.add('HDR');
+    }
+    final video = _player?.state.track.video;
+    final fps = video?.fps ?? 0;
+    if (fps >= 20) badges.add('${fps.round()}fps');
+    final bitrate = video?.bitrate ?? 0;
+    if (bitrate > 0) {
+      badges.add('${(bitrate / 1000000).toStringAsFixed(1)}Mbps');
+    }
+    final audio = _player?.state.track.audio;
+    final codec = (audio?.codec ?? '').toLowerCase();
+    final channels = audio?.channelscount ?? 0;
+    if (codec.contains('atmos') || label.contains('全景声')) {
+      badges.add('全景声');
+    } else if (codec.contains('eac3') || codec.contains('ac3')) {
+      badges.add(channels >= 6 ? '杜比5.1' : '杜比音效');
+    } else if (codec.contains('dts')) {
+      badges.add('DTS');
+    } else if (channels >= 6) {
+      badges.add('5.1声道');
+    }
+    if (badges.join('|') != _mediaBadges.join('|')) {
+      setState(() => _mediaBadges = badges);
+    }
   }
 
   void _scheduleDoviSync() {
@@ -3235,6 +3289,218 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final stream = _activePlayableStream;
     if (next.enabled && stream != null && _danmakuItems.isEmpty) {
       unawaited(_loadDanmakuForCurrent(stream, manual: true));
+    }
+  }
+
+  Future<void> _showDanmakuSettingsSheet() async {
+    if (_isModalSheetOpen) return;
+    _isModalSheetOpen = true;
+    final storage = widget.sourceManager.storage;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: CupoColors.surface,
+        isScrollControlled: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final s = storage.danmakuSettings;
+            Future<void> apply(DanmakuSettings next) async {
+              await storage.setDanmakuSettings(next);
+              if (!mounted) return;
+              setSheetState(() {});
+              setState(() {});
+              if (next.enabled && _danmakuItems.isEmpty) {
+                final stream = _activePlayableStream;
+                if (stream != null) {
+                  unawaited(_loadDanmakuForCurrent(stream, manual: true));
+                }
+              }
+            }
+
+            Widget sliderRow(
+              String label,
+              String value,
+              double v,
+              double min,
+              double max,
+              int divisions,
+              ValueChanged<double> onChanged,
+            ) => Row(
+              children: [
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: CupoColors.textPrimary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Slider(
+                    value: v.clamp(min, max),
+                    min: min,
+                    max: max,
+                    divisions: divisions,
+                    activeColor: CupoColors.red,
+                    onChanged: onChanged,
+                  ),
+                ),
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            );
+            return SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '弹幕设置',
+                            style: TextStyle(
+                              color: CupoColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _danmakuItems.isEmpty
+                              ? '未加载'
+                              : '已加载 ${_danmakuItems.length} 条',
+                          style: const TextStyle(
+                            color: CupoColors.textMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '关闭',
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: CupoColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        '显示弹幕',
+                        style: TextStyle(
+                          color: CupoColors.textPrimary,
+                          fontSize: 14,
+                        ),
+                      ),
+                      value: s.enabled,
+                      activeThumbColor: CupoColors.red,
+                      onChanged: (v) =>
+                          unawaited(apply(s.copyWith(enabled: v))),
+                    ),
+                    sliderRow(
+                      '字号',
+                      s.fontSize.toStringAsFixed(0),
+                      s.fontSize,
+                      12,
+                      24,
+                      12,
+                      (v) => unawaited(apply(s.copyWith(fontSize: v))),
+                    ),
+                    sliderRow(
+                      '透明度',
+                      '${(s.opacity * 100).round()}%',
+                      s.opacity,
+                      0.2,
+                      1,
+                      16,
+                      (v) => unawaited(apply(s.copyWith(opacity: v))),
+                    ),
+                    sliderRow(
+                      '速度',
+                      '${s.speed.toStringAsFixed(1)}x',
+                      s.speed,
+                      0.5,
+                      2,
+                      15,
+                      (v) => unawaited(apply(s.copyWith(speed: v))),
+                    ),
+                    sliderRow(
+                      '行数',
+                      s.maxLines == 0 ? '自动' : '${s.maxLines}',
+                      s.maxLines.toDouble(),
+                      0,
+                      12,
+                      12,
+                      (v) => unawaited(apply(s.copyWith(maxLines: v.round()))),
+                    ),
+                    sliderRow(
+                      '同屏上限',
+                      '${s.maxOnScreen}',
+                      s.maxOnScreen.toDouble(),
+                      10,
+                      40,
+                      6,
+                      (v) =>
+                          unawaited(apply(s.copyWith(maxOnScreen: v.round()))),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '显示区域',
+                      style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final area in DanmakuArea.values)
+                          ChoiceChip(
+                            label: Text(area.label),
+                            selected: s.area == area,
+                            onSelected: (_) =>
+                                unawaited(apply(s.copyWith(area: area))),
+                          ),
+                      ],
+                    ),
+                    if (_danmakuItems.isEmpty &&
+                        _danmakuSearchPageUrl.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            unawaited(_toggleDanmaku());
+                          },
+                          icon: const Icon(Icons.search_rounded, size: 16),
+                          label: const Text('打开弹幕搜索页'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _isModalSheetOpen = false;
     }
   }
 
@@ -5482,6 +5748,27 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             );
           },
         ),
+        if (_showMediaBadges)
+          for (final badge in _mediaBadges)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: CupoColors.hairline),
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
         if (_showMediaBadges && _hwdecBadge != null && !_isNativeEdrActive)
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -5731,24 +6018,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 const SizedBox(width: 8),
                                 _OsdPillButton(
                                   key: const ValueKey('player_osd_danmaku_btn'),
-                                  label:
-                                      widget
-                                          .sourceManager
-                                          .storage
-                                          .danmakuSettings
-                                          .enabled
-                                      ? (_danmakuItems.isEmpty
-                                            ? '弹幕'
-                                            : '弹幕 ${_danmakuItems.length}')
-                                      : '弹幕关',
-                                  highlighted:
-                                      widget
-                                          .sourceManager
-                                          .storage
-                                          .danmakuSettings
-                                          .enabled &&
-                                      _danmakuItems.isNotEmpty,
-                                  onTap: () => unawaited(_toggleDanmaku()),
+                                  label: '弹幕设置',
+                                  onTap: () =>
+                                      unawaited(_showDanmakuSettingsSheet()),
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(

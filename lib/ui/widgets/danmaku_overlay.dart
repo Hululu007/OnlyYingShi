@@ -235,14 +235,30 @@ class _DanmakuOverlayState extends State<DanmakuOverlay>
       child: RepaintBoundary(
         child: Padding(
           padding: widget.padding,
-          child: CustomPaint(
-            painter: _DanmakuPainter(
-              allocator: _allocator,
-              settings: settings,
-              position: _effectivePosition,
-              textScaler: MediaQuery.textScalerOf(context),
-            ),
-            size: Size.infinite,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Phone landscape is short: scale glyphs to the viewport so
+              // the configured size never fills the screen.
+              final factor = (constraints.maxHeight / 480).clamp(0.8, 1.1);
+              final scaled = settings.copyWith(
+                fontSize: settings.fontSize * factor,
+              );
+              if (_allocator.settings != scaled) {
+                _allocator = DanmakuLaneAllocator(
+                  items: widget.items,
+                  settings: scaled,
+                );
+              }
+              return CustomPaint(
+                painter: _DanmakuPainter(
+                  allocator: _allocator,
+                  settings: scaled,
+                  position: _effectivePosition,
+                  textScaler: TextScaler.noScaling,
+                ),
+                size: Size.infinite,
+              );
+            },
           ),
         ),
       ),

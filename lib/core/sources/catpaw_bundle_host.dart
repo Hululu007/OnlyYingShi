@@ -837,6 +837,7 @@ class CatPawBundleHost {
     }
 
     var canReuseCache =
+        !bundleUrl.startsWith('file://') &&
         !forceRefresh &&
         prefetchedJsSource == null &&
         jsFile.existsSync() &&
@@ -854,10 +855,13 @@ class CatPawBundleHost {
     if (!canReuseCache) {
       final jsText =
           prefetchedJsSource ??
-          await _downloadLargeText(
-            effectiveBundleUrl,
-            timeout: const Duration(seconds: 60),
-          );
+          (effectiveBundleUrl.startsWith('file://')
+              ? await File(Uri.parse(effectiveBundleUrl).toFilePath())
+                    .readAsString()
+              : await _downloadLargeText(
+                  effectiveBundleUrl,
+                  timeout: const Duration(seconds: 60),
+                ));
       if (jsText.trim().isEmpty) {
         throw StateError('下载的聚合包 index.js 内容为空');
       }
@@ -884,10 +888,12 @@ class CatPawBundleHost {
       final cfgUrl = siblingConfigJsUrl(effectiveBundleUrl);
       if (cfgUrl.isNotEmpty) {
         try {
-          final cfgText = await _http.getText(
-            cfgUrl,
-            receiveTimeout: const Duration(seconds: 10),
-          );
+          final cfgText = cfgUrl.startsWith('file://')
+              ? await File(Uri.parse(cfgUrl).toFilePath()).readAsString()
+              : await _http.getText(
+                  cfgUrl,
+                  receiveTimeout: const Duration(seconds: 10),
+                );
           if (cfgText.trim().isNotEmpty &&
               !cfgText.trimLeft().toLowerCase().startsWith('<!doctype html') &&
               !cfgText.trimLeft().toLowerCase().startsWith('<html')) {

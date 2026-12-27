@@ -29,7 +29,7 @@ void main() {
       expect(result.items[0].text, '顶部 & 红色');
       expect(result.items[0].mode, DanmakuMode.top);
       expect(result.items[0].colorArgb, 0xFFFF0000);
-      expect(result.items[0].fontScale, closeTo(18 / 25, 0.001));
+      expect(result.items[0].fontScale, closeTo(0.85, 0.001));
       expect(result.items[1].mode, DanmakuMode.bottom);
       expect(result.items[1].colorArgb, 0xFF0000FF);
       expect(result.items[2].mode, DanmakuMode.reverse);
@@ -202,10 +202,10 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       );
       final normalized = settings.normalized();
       expect(normalized.opacity, 1.0);
-      expect(normalized.fontSize, 36);
+      expect(normalized.fontSize, 24);
       expect(normalized.speed, 0.5);
       expect(normalized.blockedWords, ['广告', '剧透']);
-      expect(normalized.maxOnScreen, 200);
+      expect(normalized.maxOnScreen, 40);
     });
 
     test('json round trip and tolerant decode', () {
@@ -656,8 +656,8 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
         viewportHeight: 400,
         textWidthOf: widthOf,
       );
-      // 400 * 0.25 / (18*1.4) = 3 lanes.
-      expect(placements, hasLength(3));
+      // 400 * 0.25 / (15*1.55) = 4 lanes.
+      expect(placements, hasLength(4));
       expect(placements.every((p) => p.y < 100), isTrue);
     });
 
@@ -1064,7 +1064,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
         many(DanmakuMode.scroll),
       );
       final ys = spaced.map((p) => p.y).toSet().toList()..sort();
-      expect(ys[1] - ys[0], closeTo(18 * 1.4 * 2, 0.01));
+      expect(ys[1] - ys[0], closeTo(15 * 1.55 * 2, 0.01));
       // Delay: +5s means a 1s item is not yet visible at 2s, visible at 7s.
       const delayed = DanmakuSettings(delaySeconds: 5);
       expect(layout(delayed, many(DanmakuMode.scroll)), isEmpty);
