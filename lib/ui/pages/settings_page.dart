@@ -322,7 +322,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast(
         res.usable
             ? '本地包「${install.name}」已${replaceEntryUrl == null ? '导入' : '更新'}，'
-                  '${res.sites.length} 个站源，豆瓣推荐为默认首页'
+                  '${res.sites.length} 个站源，首页为猫源自带推荐'
             : '本地包已安装但未解析出站源：${res.warnings.firstOrNull ?? ''}',
       );
       setState(() {});
@@ -1540,7 +1540,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             .switchSavedSubscription(sub.url);
                         if (!mounted) return;
                         _syncSubscriptionUrlField(sub.url);
-                        _toast(ok ? '已切换订阅，豆瓣推荐为默认首页' : '切换失败');
+                        _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
                         setState(() {});
                       },
               ),

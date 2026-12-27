@@ -276,7 +276,11 @@ class SourceManager extends ChangeNotifier {
       return DoubanDiscoveryEngine.virtualSite;
     }
     for (final s in _sites) {
-      if (s.key == _activeSiteKey && s.enabled && s.isContentSite) return s;
+      if (s.key == _activeSiteKey &&
+          s.enabled &&
+          (s.isContentSite || s.isInfoSite)) {
+        return s;
+      }
     }
     return DoubanDiscoveryEngine.virtualSite;
   }
@@ -322,15 +326,17 @@ class SourceManager extends ChangeNotifier {
     _multiRepoConfig = _freezeManifest(storage.getMultiRepoConfig());
     _activeSiteKey = storage.activeSiteKey;
     await _migratePlaintextCredentials();
-    if (_activeSiteKey.isEmpty ||
-        (_sites.isNotEmpty &&
-            !_sites.any(
-              (s) => s.key == _activeSiteKey && s.enabled && s.isContentSite,
-            ) &&
-            !DoubanDiscoveryEngine.isDoubanSiteKey(_activeSiteKey))) {
-      _activeSiteKey = _sites.isEmpty
-          ? DoubanDiscoveryEngine.siteKey
-          : _fallbackActiveKey();
+    if (_sites.isEmpty) {
+      _activeSiteKey = DoubanDiscoveryEngine.siteKey;
+    } else if (_activeSiteKey.isEmpty ||
+        DoubanDiscoveryEngine.isDoubanSiteKey(_activeSiteKey) ||
+        !_sites.any(
+          (s) =>
+              s.key == _activeSiteKey &&
+              s.enabled &&
+              (s.isContentSite || s.isInfoSite),
+        )) {
+      _activeSiteKey = _defaultHomeKey();
     }
 
     _written = _snapshot;
@@ -765,6 +771,24 @@ class SourceManager extends ChangeNotifier {
     return _sortSitesByOrder(out);
   }
 
+  /// 定版首页：未添加猫源显示自带豆瓣推荐；添加猫源后默认猫源
+  /// 自带推荐页（indexs 资讯站，优先豆瓣/推荐命名），无推荐页时
+  /// 用第一个内容站。
+  String _defaultHomeKey() {
+    if (_sites.isEmpty) return DoubanDiscoveryEngine.siteKey;
+    for (final s in _sites) {
+      if (s.enabled &&
+          s.isInfoSite &&
+          (s.name.contains('豆瓣') || s.name.contains('推荐'))) {
+        return s.key;
+      }
+    }
+    for (final s in _sites) {
+      if (s.enabled && s.isInfoSite) return s.key;
+    }
+    return _fallbackActiveKey();
+  }
+
   String _fallbackActiveKey() {
     for (final s in _sites) {
       if (s.enabled && s.isContentSite) return s.key;
@@ -977,7 +1001,8 @@ class SourceManager extends ChangeNotifier {
     // site (that path aggregate-searched the literal title `配置中心`).
     if (!DoubanDiscoveryEngine.isDoubanSiteKey(siteKey)) {
       final target = _sites.where((s) => s.key == siteKey).firstOrNull;
-      if (target != null && (!target.isContentSite || !target.enabled)) {
+      if (target != null &&
+          ((!target.isContentSite && !target.isInfoSite) || !target.enabled)) {
         return;
       }
     }
@@ -1927,8 +1952,7 @@ class SourceManager extends ChangeNotifier {
       final keep = _extractCatPawBundleUrls(_sites);
       cleanup = _catvodJsEngine.clearCache(keepBundleUrls: keep);
       if (activateFirstSite) {
-        // 猫源自带豆瓣推荐为默认首页。
-        _activeSiteKey = DoubanDiscoveryEngine.siteKey;
+        _activeSiteKey = _defaultHomeKey();
       } else if (!_sites.any((s) => s.key == _activeSiteKey)) {
         _activeSiteKey = DoubanDiscoveryEngine.siteKey;
       }
