@@ -24,6 +24,7 @@ class PosterCard extends StatefulWidget {
     this.remarks = '',
     this.score = '',
     this.siteBadge = '',
+    this.orangeRemarksBadge = false,
     this.subtitle = '',
     this.progress,
     this.playSources = const [],
@@ -43,6 +44,10 @@ class PosterCard extends StatefulWidget {
   final String remarks;
   final String score;
   final String siteBadge;
+
+  /// Aggregate-search (MiraPlay-style) grids render remarks as a solid
+  /// orange badge instead of plain shadowed text.
+  final bool orangeRemarksBadge;
   final String subtitle;
   final double? progress;
   final List<PlaySource> playSources;
@@ -162,8 +167,14 @@ class _PosterCardState extends State<PosterCard> {
   @override
   Widget build(BuildContext context) {
     final displayTitle = TitleCleaner.cleanTitle(widget.title);
+    // cleanRemarks strips any labelled rating segment, so a remark like
+    // `豆瓣评分：8.5 更新至12集` shows only `更新至12集` at the bottom while
+    // the real 8.5 surfaces in the top score badge (never a truncated
+    // `评分…`). No rating anywhere -> no badge, no remark.
     final cleanRemark = TitleCleaner.cleanRemarks(widget.remarks);
-    final parsedScore = TitleCleaner.extractScore(widget.score);
+    final parsedScore =
+        TitleCleaner.extractScore(widget.score) ??
+        TitleCleaner.extractScore(widget.remarks);
     final hasProgress = widget.progress != null && widget.progress! > 0;
     final sourceBadge = PosterCard.resolveSourceBadge(
       playSources: widget.playSources,
@@ -333,22 +344,48 @@ class _PosterCardState extends State<PosterCard> {
                                     if (cleanRemark.isNotEmpty)
                                       Flexible(
                                         flex: 2,
-                                        child: Text(
-                                          cleanRemark,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: CupoColors.textPrimary,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            shadows: [
-                                              Shadow(
-                                                color: Colors.black,
-                                                blurRadius: 4,
+                                        child: widget.orangeRemarksBadge
+                                            ? Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 5,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(
+                                                    0xE6F97316,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: Text(
+                                                  cleanRemark,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              )
+                                            : Text(
+                                                cleanRemark,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: CupoColors.textPrimary,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w600,
+                                                  shadows: [
+                                                    Shadow(
+                                                      color: Colors.black,
+                                                      blurRadius: 4,
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
-                                            ],
-                                          ),
-                                        ),
                                       )
                                     else
                                       const SizedBox.shrink(),

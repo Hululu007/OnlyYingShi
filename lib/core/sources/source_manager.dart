@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../cloud/local_stream_proxy.dart';
+import '../live/live_models.dart';
 import '../cloud/pan_resolver.dart';
 import '../metadata/media_meta_service.dart';
 import '../models/playback_models.dart';
@@ -90,6 +91,7 @@ class SourceManager extends ChangeNotifier {
   late final UpdateService _updateService;
 
   List<SiteConfig> _sites = const [];
+  List<LiveSourceConfig> _storedLiveSources = const [];
   MultiRepoConfig? _multiRepoConfig;
   bool _isSwitchingRepo = false;
   int _operation = 0;
@@ -159,10 +161,67 @@ class SourceManager extends ChangeNotifier {
 
   List<SiteConfig> get sites => _sites;
 
-  /// Built-in Douban Discovery virtual site pinned #1 followed by all playable sites.
+  /// All live playlists: persisted manual/subscription sources plus any
+  /// 直播站 entries among imported sites, deduped by URL.
+  List<LiveSourceConfig> get liveSources {
+    final byUrl = <String, LiveSourceConfig>{};
+    for (final s in _storedLiveSources) {
+      byUrl[s.url] = s;
+    }
+    for (final site in _sites) {
+      if (site.isLiveSite) {
+        byUrl.putIfAbsent(
+          site.apiUrl,
+          () => LiveSourceConfig(
+            name: site.name,
+            url: site.apiUrl,
+            origin: LiveSourceOrigin.site,
+          ),
+        );
+      }
+    }
+    return List.unmodifiable(byUrl.values);
+  }
+
+  Future<void> addLiveSource(String name, String url) async {
+    final trimmedUrl = HttpClient.normalizeUrl(url.trim());
+    if (trimmedUrl.isEmpty) return;
+    final next = [
+      for (final s in _storedLiveSources)
+        if (s.url != trimmedUrl) s,
+      LiveSourceConfig(
+        name: name.trim().isEmpty ? '直播源' : name.trim(),
+        url: trimmedUrl,
+      ),
+    ];
+    _storedLiveSources = List.unmodifiable(next);
+    await storage.saveLiveSources(next);
+    notifyListeners();
+  }
+
+  Future<void> removeLiveSource(String url) async {
+    final next = [
+      for (final s in _storedLiveSources)
+        if (s.url != url) s,
+    ];
+    if (next.length == _storedLiveSources.length) return;
+    _storedLiveSources = List.unmodifiable(next);
+    await storage.saveLiveSources(next);
+    notifyListeners();
+  }
+
+  /// Fetches and parses a live playlist (M3U/TXT) into channels.
+  Future<List<LiveChannel>> fetchLiveChannels(LiveSourceConfig source) async {
+    final text = await _http.getTextSmartEncoding(source.url);
+    return LivePlaylistParser.parse(text);
+  }
+
+  /// Built-in Douban Discovery virtual site pinned #1 followed by all
+  /// playable content sites. Config-center / info (`indexs`) pseudo-sites
+  /// are excluded: they are not browsable content.
   List<SiteConfig> get allBrowsableSites => List<SiteConfig>.unmodifiable([
     DoubanDiscoveryEngine.virtualSite,
-    ..._sites,
+    ..._sites.where((s) => s.isContentSite),
   ]);
 
   MultiRepoConfig? get multiRepoConfig => _multiRepoConfig;
@@ -208,7 +267,7 @@ class SourceManager extends ChangeNotifier {
       return DoubanDiscoveryEngine.virtualSite;
     }
     for (final s in _sites) {
-      if (s.key == _activeSiteKey && s.enabled) return s;
+      if (s.key == _activeSiteKey && s.enabled && s.isContentSite) return s;
     }
     return DoubanDiscoveryEngine.virtualSite;
   }
@@ -247,6 +306,7 @@ class SourceManager extends ChangeNotifier {
       ),
     );
     _subscriptionUrl = storage.subscriptionUrl;
+    _storedLiveSources = storage.getLiveSources();
     _multiRepoConfig = _freezeManifest(storage.getMultiRepoConfig());
     _activeSiteKey = storage.activeSiteKey;
     await _migratePlaintextCredentials();
@@ -665,6 +725,12 @@ class SourceManager extends ChangeNotifier {
   );
 
   Future<void> setActiveSite(String siteKey, {bool refreshHome = true}) async {
+    // Config-center / info pseudo-sites can never become the active content
+    // site (that path aggregate-searched the literal title `配置中心`).
+    if (!DoubanDiscoveryEngine.isDoubanSiteKey(siteKey)) {
+      final target = _sites.where((s) => s.key == siteKey).firstOrNull;
+      if (target != null && !target.isContentSite) return;
+    }
     if (siteKey == _activeSiteKey && !_homeData.isEmpty && !refreshHome) return;
     _beginSelection();
     _activeSiteKey = siteKey;
@@ -1041,6 +1107,7 @@ class SourceManager extends ChangeNotifier {
             (s) =>
                 s.enabled &&
                 s.searchable &&
+                s.isContentSite &&
                 !DoubanDiscoveryEngine.isDoubanSiteKey(s.key),
           )
           .toList(),
@@ -1459,6 +1526,20 @@ class SourceManager extends ChangeNotifier {
   }) async {
     final oldSource = activeSourceId;
     final selection = result.multiRepo;
+    // Cat-config `lives` replace previous subscription live sources;
+    // manual imports survive.
+    final nextLive = [
+      for (final s in _storedLiveSources)
+        if (s.origin == LiveSourceOrigin.manual) s,
+      ...result.liveSources,
+    ];
+    if (nextLive.length != _storedLiveSources.length ||
+        nextLive.asMap().entries.any(
+          (e) => e.value.url != _storedLiveSources[e.key].url,
+        )) {
+      _storedLiveSources = List.unmodifiable(nextLive);
+      unawaited(storage.saveLiveSources(nextLive));
+    }
     if (subscriptionUrl != null) {
       _subscriptionUrl = HttpClient.normalizeUrl(subscriptionUrl);
     }

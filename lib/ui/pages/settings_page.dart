@@ -17,6 +17,7 @@ import '../../core/sources/source_manager.dart';
 import '../../core/sources/subscription_loader.dart';
 import '../../core/update/update_service.dart';
 import '../../core/utils/crash_blackbox.dart';
+import '../../core/utils/device_profile.dart';
 import '../../core/utils/http_client.dart';
 import '../../host/bundle_host_graft.dart';
 import '../../host/bundle_web_page.dart';
@@ -667,7 +668,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final initialized = storage.isInitialized;
     final sync = widget.sourceManager.lanHistorySync;
     final sites = widget.sourceManager.sites;
-    final activeKey = widget.sourceManager.activeSite?.key ?? '';
 
     final quarkBound = initialized && storage.quarkCookie.trim().isNotEmpty;
     final viewPadding = MediaQuery.paddingOf(context);
@@ -699,7 +699,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '站源、网盘、刮削与播放偏好',
+                  '站源与订阅 · 网盘 · 播放器与弹幕 · 关于',
                   style: TextStyle(
                     color: CupoColors.textSecondary,
                     fontSize: 13,
@@ -716,12 +716,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 16),
                 ],
 
-                // 0. Top TV / Quick Actions card (first D-Pad focus landing target!)
-                _buildTvQuickActionsCard(
-                  quarkBound: quarkBound,
-                  quarkAccount: _quarkAccount,
-                ),
-                const SizedBox(height: 18),
+                // TV-only quick actions (first D-Pad focus landing target);
+                // phones/desktops never see TV/遥控-specific entries. The
+                // same functions remain reachable below in their groups.
+                if (CupoDeviceProfile.isTvMode(context)) ...[
+                  _buildTvQuickActionsCard(
+                    quarkBound: quarkBound,
+                    quarkAccount: _quarkAccount,
+                  ),
+                  const SizedBox(height: 18),
+                ],
 
                 // 1. Subscription & Sites
                 SettingsGroupCard(
@@ -801,119 +805,25 @@ class _SettingsPageState extends State<SettingsPage> {
                           widget.sourceManager.multiRepoConfig!,
                         ),
                       ),
-                    if (sites.isNotEmpty)
-                      SettingsCustomRow(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '已导入站源 (${sites.length})',
-                              style: const TextStyle(
-                                color: CupoColors.textSecondary,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                    SettingsRow(
+                      key: const ValueKey('settings_site_list_btn'),
+                      icon: Icons.list_alt_rounded,
+                      title: '已导入站源',
+                      subtitle: sites.isEmpty
+                          ? '尚未导入站源'
+                          : '当前：${widget.sourceManager.activeSite?.name ?? '豆瓣发现'} · 点开搜索/切换/删除',
+                      value: '${sites.length} 个',
+                      onTap: sites.isEmpty
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => _SiteListPage(
+                                  sourceManager: widget.sourceManager,
+                                  onOpenConfigCenter: _openBundleConfigCenter,
+                                ),
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            for (final site in sites)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: site.key == activeKey
-                                      ? CupoColors.red.withValues(alpha: 0.12)
-                                      : CupoColors.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: site.key == activeKey
-                                        ? CupoColors.red
-                                        : CupoColors.hairline,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      SourceManager.isPanPrioritySite(site)
-                                          ? Icons.cloud_done_rounded
-                                          : Icons.code_rounded,
-                                      size: 18,
-                                      color:
-                                          SourceManager.isPanPrioritySite(site)
-                                          ? CupoColors.gold
-                                          : const Color(0xFF38BDF8),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            site.name,
-                                            style: const TextStyle(
-                                              color: CupoColors.textPrimary,
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          Text(
-                                            '${site.type.name} · ${HttpClient.maskUserInfoForDisplay(site.apiUrl)}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: CupoColors.textMuted,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (site.key == activeKey)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: CupoColors.red,
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          '当前',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      TextButton(
-                                        onPressed: () => widget.sourceManager
-                                            .setActiveSite(site.key),
-                                        child: const Text('设为当前'),
-                                      ),
-                                    IconButton(
-                                      onPressed: () => widget.sourceManager
-                                          .removeSite(site.key),
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: CupoColors.textMuted,
-                                      ),
-                                      tooltip: '删除站源',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                    ),
                   ],
                 ),
 
@@ -921,7 +831,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
                 // 2. Quark, UC & Baidu Cloud Binding
                 SettingsGroupCard(
-                  title: '网盘绑定 (夸克 / UC / 百度)',
+                  title: '网盘',
                   subtitle: '夸克 / UC / 百度 · 原画转存',
                   children: [
                     SettingsCustomRow(
@@ -1022,10 +932,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
                 const SizedBox(height: 18),
 
-                // 3. Metadata Scraper
+                // 3. Player, danmaku & metadata scraping (one group)
                 SettingsGroupCard(
-                  title: '剧照刮削与缓存',
-                  subtitle: '豆瓣免 Key · 可选 TMDB 增强',
+                  title: '播放器与弹幕',
+                  subtitle: '刮削 · 内核解码 · 弹幕',
                   children: [
                     SettingsSwitchRow(
                       icon: Icons.image_search_rounded,
@@ -1076,16 +986,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         }
                       },
                     ),
-                  ],
-                ),
 
-                const SizedBox(height: 18),
-
-                // 4. Playback & About
-                SettingsGroupCard(
-                  title: '播放器',
-                  subtitle: '内核、解码与播放偏好',
-                  children: [
                     SettingsRow(
                       key: const ValueKey('settings_playback_kernel_row'),
                       icon: Icons.memory_rounded,
@@ -1274,7 +1175,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 18),
 
-                // 5. About & update
+                // 4. About & update
                 SettingsGroupCard(
                   title: '关于与更新',
                   subtitle: '版本、更新与诊断',
@@ -1814,7 +1715,7 @@ class _SettingsPageState extends State<SettingsPage> {
       children: [
         Row(
           children: [
-            const OnlyBrandMark(logoSize: 28, fontSize: 16),
+            const OnlyBrandMark(logoSize: 36, fontSize: 19),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -3035,6 +2936,218 @@ class _DanmakuSlider extends StatelessWidget {
         ),
         SizedBox(width: 44, child: Text(display, textAlign: TextAlign.end)),
       ],
+    );
+  }
+}
+
+/// Independent imported-sites page with search, so 85 sites no longer
+///铺满 the settings page. Current site is pinned first; config-center /
+/// info / live pseudo-sites are labelled and never set as current.
+class _SiteListPage extends StatefulWidget {
+  const _SiteListPage({
+    required this.sourceManager,
+    required this.onOpenConfigCenter,
+  });
+
+  final SourceManager sourceManager;
+  final VoidCallback onOpenConfigCenter;
+
+  @override
+  State<_SiteListPage> createState() => _SiteListPageState();
+}
+
+class _SiteListPageState extends State<_SiteListPage> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: CupoColors.canvas,
+      appBar: AppBar(
+        backgroundColor: CupoColors.canvas,
+        title: const Text('已导入站源'),
+      ),
+      body: ListenableBuilder(
+        listenable: widget.sourceManager,
+        builder: (context, _) {
+          final activeKey = widget.sourceManager.activeSite?.key ?? '';
+          final all = [...widget.sourceManager.sites]
+            ..sort((a, b) {
+              if (a.key == activeKey) return -1;
+              if (b.key == activeKey) return 1;
+              return a.order.compareTo(b.order);
+            });
+          final q = _query.trim().toLowerCase();
+          final sites = q.isEmpty
+              ? all
+              : all
+                    .where(
+                      (s) =>
+                          s.name.toLowerCase().contains(q) ||
+                          s.key.toLowerCase().contains(q),
+                    )
+                    .toList();
+          final viewPadding = MediaQuery.paddingOf(context);
+          return Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16 + viewPadding.right, 8),
+                child: CupoTvTextField(
+                  key: const ValueKey('settings_site_search_field'),
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: '搜索站源（共 ${all.length} 个）',
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: CupoColors.textSecondary,
+                    ),
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+              Expanded(
+                child: sites.isEmpty
+                    ? const Center(
+                        child: Text(
+                          '没有匹配的站源',
+                          style: TextStyle(color: CupoColors.textSecondary),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          8,
+                          16 + viewPadding.right,
+                          24 + viewPadding.bottom,
+                        ),
+                        itemCount: sites.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) =>
+                            _buildSiteTile(sites[idx], activeKey),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSiteTile(SiteConfig site, String activeKey) {
+    final isCurrent = site.key == activeKey;
+    final kindLabel = site.isConfigCenterSite
+        ? '配置中心'
+        : site.isLiveSite
+        ? '直播源'
+        : !site.isContentSite
+        ? '资讯站'
+        : null;
+    return Container(
+      key: ValueKey('settings_site_tile_${site.key}'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: isCurrent
+            ? CupoColors.red.withValues(alpha: 0.12)
+            : CupoColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isCurrent ? CupoColors.red : CupoColors.hairline,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            site.isConfigCenterSite
+                ? Icons.settings_input_component_rounded
+                : site.isLiveSite
+                ? Icons.live_tv_rounded
+                : SourceManager.isPanPrioritySite(site)
+                ? Icons.cloud_done_rounded
+                : Icons.code_rounded,
+            size: 18,
+            color: SourceManager.isPanPrioritySite(site)
+                ? CupoColors.gold
+                : const Color(0xFF38BDF8),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  site.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '${kindLabel ?? site.type.name} · ${HttpClient.maskUserInfoForDisplay(site.apiUrl)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: CupoColors.textMuted,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (isCurrent)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: CupoColors.red,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text(
+                '当前',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            )
+          else if (site.isConfigCenterSite)
+            TextButton(
+              onPressed: widget.onOpenConfigCenter,
+              child: const Text('打开配置中心'),
+            )
+          else if (!site.isContentSite)
+            Text(
+              kindLabel ?? '',
+              style: const TextStyle(
+                color: CupoColors.textMuted,
+                fontSize: 11.5,
+              ),
+            )
+          else
+            TextButton(
+              onPressed: () => widget.sourceManager.setActiveSite(site.key),
+              child: const Text('设为当前'),
+            ),
+          IconButton(
+            onPressed: () => widget.sourceManager.removeSite(site.key),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: CupoColors.textMuted,
+            ),
+            tooltip: '删除站源',
+          ),
+        ],
+      ),
     );
   }
 }

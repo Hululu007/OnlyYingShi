@@ -4914,7 +4914,8 @@ class _PlayerPageState extends State<PlayerPage> {
                         ],
                       ),
                     ),
-                    if (hasMenuDrawer) ...[
+                    if (hasMenuDrawer &&
+                        CupoDeviceProfile.isTvMode(context)) ...[
                       const SizedBox(height: 14),
                       Text(
                         '遥控器方向键切换操作 · 菜单键快速打开换源/选集',

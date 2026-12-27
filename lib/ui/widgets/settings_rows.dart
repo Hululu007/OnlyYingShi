@@ -65,7 +65,7 @@ class SettingsGroupCard extends StatelessWidget {
               Flexible(
                 child: Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: CupoColors.textPrimary,
@@ -179,11 +179,11 @@ class _SettingsRowShell extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: focused ? Colors.white : CupoColors.textPrimary,
-                      fontSize: 14.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

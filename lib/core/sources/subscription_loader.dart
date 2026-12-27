@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../live/live_models.dart';
 import '../models/site_config.dart';
 import '../utils/http_client.dart';
 import '../utils/json_comment_stripper.dart';
@@ -33,8 +34,9 @@ class StoreHouseInspectionResult {
 /// Parses user-supplied CatVod （猫源） imports only: CatVodNode / CatPawOpen
 /// `*.js.md5` & `index.js` aggregate server bundles, single `.js` spiders, and
 /// site-list JSON (incl. 1-level `urls` / 2-level `storeHouse` multi-repo
-/// manifests) from which only JS spider sites are kept. Apple CMS, pan-site
-/// HTML and live (M3U/TXT) sources are not supported by Only影视.
+/// manifests) from which only JS spider sites are kept as VOD content.
+/// Apple CMS and pan-site HTML are dropped; config `lives` / 直播站 entries
+/// are captured as live playlists for the Live tab.
 /// Automatically filters and counts unsupported Android `.jar` (`type: 3` +
 /// `csp_*`) spiders without crashing.
 class SubscriptionLoader {
@@ -891,6 +893,37 @@ class SubscriptionLoader {
             .toString()
             .trim();
     final sites = <SiteConfig>[];
+    final liveSources = <LiveSourceConfig>[];
+    final liveUrls = <String>{};
+    void addLiveSource(String name, String rawUrl) {
+      final resolved = _resolveRelativeUrl(baseUrl ?? '', rawUrl.trim());
+      if (!(resolved.startsWith('http://') ||
+          resolved.startsWith('https://'))) {
+        return;
+      }
+      if (liveUrls.add(resolved)) {
+        liveSources.add(
+          LiveSourceConfig(
+            name: name.trim().isEmpty ? '直播源' : name.trim(),
+            url: resolved,
+            origin: LiveSourceOrigin.subscription,
+          ),
+        );
+      }
+    }
+
+    // Cat config `lives` array: auto-detected live playlists.
+    for (final rawLive in [
+      if (root['lives'] is List) ...(root['lives'] as List),
+      if (videoNode?['lives'] is List) ...(videoNode!['lives'] as List),
+    ]) {
+      if (rawLive is Map) {
+        addLiveSource(
+          (rawLive['name'] ?? '直播源').toString(),
+          (rawLive['url'] ?? '').toString(),
+        );
+      }
+    }
     final warnings = <String>[];
     var skippedJarCount = 0;
     var skippedPythonCount = 0;
@@ -932,6 +965,17 @@ class SubscriptionLoader {
 
         final isJsSite = isCatPawRoute || _isCatvodJsSite(rawType, api, ext);
         if (!isJsSite) {
+          // 直播站 entry (playlist URL / 直播-named): live tab, not VOD.
+          final probe = SiteConfig(
+            key: rawKey,
+            name: cleanName.isNotEmpty ? cleanName : rawName,
+            type: SiteType.catvodJs,
+            apiUrl: api,
+          );
+          if (probe.isLiveSite) {
+            addLiveSource(probe.name, api);
+            continue;
+          }
           // Only影视 keeps CatVod JS sites only; CMS / pan / jar sites drop out.
           if (_isUnsupportedAndroidJarSite(rawType, api, jarField)) {
             skippedJarCount++;
@@ -986,6 +1030,7 @@ class SubscriptionLoader {
             danmuSearchUrl: (item['danmuSearchUrl'] ?? danmuSearchUrl)
                 .toString()
                 .trim(),
+            indexs: _toBool(item['indexs'], defaultValue: false),
           ),
         );
       }
@@ -1006,6 +1051,7 @@ class SubscriptionLoader {
 
     return SubscriptionImportResult(
       sites: sites,
+      liveSources: liveSources,
       skippedJarCount: skippedJarCount,
       skippedPythonCount: skippedPythonCount,
       warnings: warnings,

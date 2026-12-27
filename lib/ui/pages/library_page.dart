@@ -149,7 +149,7 @@ class _LibraryPageState extends State<LibraryPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '我的',
+                  '追剧',
                   style: TextStyle(
                     color: CupoColors.textPrimary,
                     fontSize: 24,
@@ -177,7 +177,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         title: '待看 / 收藏',
                         count: favorites.length,
                         subtitle: favorites.isEmpty
-                            ? '在详情页点「收藏」加入片单'
+                            ? '在详情页点「收藏」加入追剧'
                             : '最近收藏：${TitleCleaner.cleanTitle(favorites.first.title)}',
                         selected: _segment == 1,
                         onTap: () => setState(() => _segment = 1),
@@ -413,7 +413,7 @@ class _LibraryPageState extends State<LibraryPage> {
       return const SliverToBoxAdapter(
         child: _LibraryEmptyState(
           icon: Icons.bookmark_border_rounded,
-          text: '我的片单为空，在影片详情页点击「收藏」即可加入',
+          text: '追剧列表为空，在影片详情页点击「收藏」即可加入',
         ),
       );
     }

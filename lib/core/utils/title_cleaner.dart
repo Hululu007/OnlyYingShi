@@ -45,9 +45,16 @@ abstract final class TitleCleaner {
     r'^(?:(?:豆瓣|评分|IMDb|TMDB)?\s*[:：]?\s*★?\s*(?:\d(?:\.\d{1,2})?|10(?:\.0{1,2})?)\s*分?)$',
     caseSensitive: false,
   );
-  static final RegExp _scorePattern = RegExp(
-    r'(?:(?:豆瓣评分|豆瓣|评分|IMDb|TMDB)?\s*[:：]?\s*★?\s*)(10(?:\.0{1,2})?|\d(?:\.\d{1,2})?)\s*分?',
+
+  /// A rating segment explicitly labelled by 豆瓣/评分/IMDb/TMDB or a star,
+  /// e.g. `豆瓣评分：8.5`, `评分 8.5分`, `★8.5`. Bare numbers never match, so
+  /// episode counts (`更新至12集`) can never be mistaken for a score.
+  static final RegExp _labelledScorePattern = RegExp(
+    r'(?:豆瓣评分|豆瓣|评分|IMDb|TMDB)\s*[:：]?\s*★?\s*(10(?:\.0{1,2})?|\d(?:\.\d{1,2})?)\s*分?|★\s*(10(?:\.0{1,2})?|\d(?:\.\d{1,2})?)\s*分?',
     caseSensitive: false,
+  );
+  static final RegExp _remarkEdgeSep = RegExp(
+    r'^[\s/|·,，、:：\-—_]+|[\s/|·,，、:：\-—_]+$',
   );
   static final RegExp _siteSep = RegExp(r'\s*[|｜]\s*');
   static final RegExp _keyStrip = RegExp(
@@ -121,10 +128,20 @@ abstract final class TitleCleaner {
     return best;
   }
 
-  /// Strips HTML/angle tags and suppresses garbage zero badges (`0`, `0.0`, `评分: 0`, `豆瓣: 0`).
+  /// Strips HTML/angle tags, suppresses garbage zero badges (`0`, `0.0`,
+  /// `评分: 0`, `豆瓣: 0`) and removes any labelled rating segment
+  /// (`豆瓣评分：8.5 更新至12集` -> `更新至12集`, `评分：8.5` -> ``).
+  ///
+  /// The rating itself is shown separately as a score badge via
+  /// [extractScore]; leaving it in the remark made poster cards render a
+  /// truncated `评分…` instead of the real number.
   static String cleanRemarks(String raw) {
     if (raw.trim().isEmpty) return '';
-    final s = raw.trim().replaceAll(_angleTag, '').trim();
+    var s = raw.trim().replaceAll(_angleTag, '').trim();
+    if (!isValidRemark(s)) return '';
+    if (_pureRatingRemark.hasMatch(s)) return '';
+    s = s.replaceAll(_labelledScorePattern, ' ');
+    s = s.replaceAll(_multiSpace, ' ').replaceAll(_remarkEdgeSep, '').trim();
     if (!isValidRemark(s)) return '';
     return s;
   }
@@ -137,7 +154,7 @@ abstract final class TitleCleaner {
 
   static bool isPureRatingRemark(String raw) {
     if (raw.trim().isEmpty) return false;
-    final s = cleanRemarks(raw);
+    final s = raw.trim().replaceAll(_angleTag, '').trim();
     return s.isNotEmpty && _pureRatingRemark.hasMatch(s);
   }
 
@@ -164,30 +181,36 @@ abstract final class TitleCleaner {
     return tokens.every(genreSet.contains);
   }
 
-  /// Extracts a valid score in `(0.05, 10.0]`, returning `null` for `0` / `0.0` / invalid text.
+  /// Extracts a valid score in `(0.05, 10.0]`, returning `null` for `0` /
+  /// `0.0` / invalid text. Only a whole-string number, a whole-string pure
+  /// rating, or an explicitly labelled rating segment (`豆瓣评分：8.5`,
+  /// `★8.5`) counts — a bare number inside an episode remark
+  /// (`更新至12集 评分8.5` must yield 8.5, never 1 from `12`) is ignored.
   static double? extractScore(String raw) {
-    final cleaned = cleanRemarks(raw);
-    if (cleaned.isEmpty) return null;
+    if (raw.trim().isEmpty) return null;
+    final s = raw.trim().replaceAll(_angleTag, '').trim();
+    if (s.isEmpty || _zeroRemark.hasMatch(s)) return null;
 
-    // Direct numeric check first.
-    final direct = double.tryParse(cleaned);
-    if (direct != null) {
-      if (direct > 0.05 && direct <= 10.0) return direct;
-      return null;
+    double? valid(double? v) => (v != null && v > 0.05 && v <= 10.0) ? v : null;
+
+    // Direct numeric check first (`8.9`).
+    final direct = double.tryParse(s);
+    if (direct != null) return valid(direct);
+
+    // Explicitly labelled rating anywhere in the text.
+    final labelled = _labelledScorePattern.firstMatch(s);
+    if (labelled != null) {
+      return valid(
+        double.tryParse(labelled.group(1) ?? labelled.group(2) ?? ''),
+      );
     }
 
-    // Reject obvious non-score episode remarks such as "更新至10集" or "全8集".
-    if (RegExp(r'(?:更新|全\d+集|第\d+集|集|期|话|季)').hasMatch(cleaned) &&
-        !RegExp(r'(?:评分|豆瓣|IMDb|TMDB|分|★)', caseSensitive: false)
-            .hasMatch(cleaned)) {
-      return null;
+    // Whole-string pure rating without a label (`8.9分`).
+    if (_pureRatingRemark.hasMatch(s)) {
+      final num = RegExp(r'(10(?:\.0{1,2})?|\d(?:\.\d{1,2})?)').firstMatch(s);
+      return valid(double.tryParse(num?.group(1) ?? ''));
     }
-
-    final match = _scorePattern.firstMatch(cleaned);
-    if (match == null) return null;
-    final parsed = double.tryParse(match.group(1) ?? '');
-    if (parsed == null || parsed <= 0.05 || parsed > 10.0) return null;
-    return parsed;
+    return null;
   }
 
   static String extractYear(String text) {
@@ -200,6 +223,85 @@ abstract final class TitleCleaner {
     if (title.trim().isEmpty) return '';
     return title.toLowerCase().replaceAll(_keyStrip, '');
   }
+
+  /// Score at/above which a title counts as 高相关 to the keyword.
+  static const double highRelevanceThreshold = 85;
+
+  /// Score at/above which a title counts as an exact (同名) match.
+  static const double exactRelevanceThreshold = 99.5;
+
+  static final RegExp _relevanceSeason = RegExp(
+    r'第[一二三四五六七八九十百\d]+[季部]|season\d+|s\d{1,2}(?=$|e\d+)',
+  );
+  static final RegExp _relevanceYear = RegExp(r'(?:19|20)\d{2}');
+  static final RegExp _relevanceEditionSuffix = RegExp(
+    r'(?:导演剪辑版|完整版|加长版|未删减版|修复版|重制版|国语版|粤语版|中字版|双语版|抢先版|剧场版|特别版|终极版|收藏版|蓝光版|高清版)+$',
+  );
+  static final RegExp _leadingArticle = RegExp(
+    r'^(?:the|a|an)\s+',
+    caseSensitive: false,
+  );
+
+  /// Normalized key used only for relevance comparison: cleaned title with
+  /// punctuation/space removed and season (`第二季`/`S02`), year and edition
+  /// (`完整版`) decorations stripped, so `庆余年第二季` compares equal to
+  /// `庆余年` while a genuinely different work (`天赋异禀` vs `天赋`) does not.
+  static String relevanceKey(String raw) {
+    var s = cleanTitle(raw).replaceAll(_leadingArticle, '');
+    var key = normalizeKey(s);
+    final stripped = key
+        .replaceAll(_relevanceSeason, '')
+        .replaceAll(_relevanceYear, '')
+        .replaceAll(_relevanceEditionSuffix, '');
+    // Never strip a title down to nothing (`2012` the film stays `2012`).
+    if (stripped.isNotEmpty) key = stripped;
+    return key;
+  }
+
+  /// Relevance of [title] to [keyword] in `[0, 100]` on normalized keys:
+  /// exact 同名 = 100; one title is the other's prefix (main title /
+  /// sequel, length-ratio scaled) = 70–96; plain containment = 58–86;
+  /// otherwise character-bigram overlap, capped below 55 so fuzzy site
+  /// noise (`天赋` -> `末日不对劲` / `COMPASS`, score 0) never looks related.
+  static double titleRelevanceScore(String keyword, String title) {
+    final k = relevanceKey(keyword);
+    final t = relevanceKey(title);
+    if (k.isEmpty || t.isEmpty) return 0;
+    if (k == t) return 100;
+    final kRunes = k.runes.toList();
+    final tRunes = t.runes.toList();
+    final ratio =
+        (kRunes.length < tRunes.length ? kRunes.length : tRunes.length) /
+        (kRunes.length > tRunes.length ? kRunes.length : tRunes.length);
+    if (t.startsWith(k) || k.startsWith(t)) {
+      return 70 + 26 * ratio;
+    }
+    if (t.contains(k) || k.contains(t)) {
+      return 58 + 28 * ratio;
+    }
+    Set<String> bigrams(List<int> runes) {
+      if (runes.length < 2) {
+        return {for (final r in runes) String.fromCharCode(r)};
+      }
+      return {
+        for (var i = 0; i + 1 < runes.length; i++)
+          String.fromCharCodes([runes[i], runes[i + 1]]),
+      };
+    }
+
+    final kb = bigrams(kRunes);
+    final tb = bigrams(tRunes);
+    if (kb.isEmpty || tb.isEmpty) return 0;
+    final overlap = kb.intersection(tb).length;
+    final dice = 2 * overlap / (kb.length + tb.length);
+    return dice * 54;
+  }
+
+  static bool isExactTitleMatch(String keyword, String title) =>
+      titleRelevanceScore(keyword, title) >= exactRelevanceThreshold;
+
+  static bool isHighRelevanceTitle(String keyword, String title) =>
+      titleRelevanceScore(keyword, title) >= highRelevanceThreshold;
 
   /// Identifies cloud-drive / pan-directory sites so aggregate search can prioritize them.
   static bool isPanPreferredSite(String siteName, String siteKey) {
@@ -258,10 +360,17 @@ abstract final class TitleCleaner {
 
   /// Natural episode order comparator (`第2集` < `第10集`, `E02` < `E10`, `S01E02` < `S01E10`).
   static int naturalEpisodeCompare(String a, String b) {
-    final tokensA = _naturalToken.allMatches(a).map((m) => m.group(0)!).toList();
-    final tokensB = _naturalToken.allMatches(b).map((m) => m.group(0)!).toList();
-    final minLen =
-        tokensA.length < tokensB.length ? tokensA.length : tokensB.length;
+    final tokensA = _naturalToken
+        .allMatches(a)
+        .map((m) => m.group(0)!)
+        .toList();
+    final tokensB = _naturalToken
+        .allMatches(b)
+        .map((m) => m.group(0)!)
+        .toList();
+    final minLen = tokensA.length < tokensB.length
+        ? tokensA.length
+        : tokensB.length;
     for (var i = 0; i < minLen; i++) {
       final ta = tokensA[i];
       final tb = tokensB[i];

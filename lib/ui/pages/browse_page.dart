@@ -10,6 +10,7 @@ import '../../core/sources/source_manager.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/cinema_backdrop.dart';
+import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/multi_repo_switcher_dialog.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/tv_focusable.dart';
@@ -22,11 +23,18 @@ class BrowsePage extends StatefulWidget {
     super.key,
     required this.sourceManager,
     required this.onOpenDetail,
+    this.onOpenAggregate,
+    this.onGoSettings,
     this.scrollController,
   });
 
   final SourceManager sourceManager;
   final ValueChanged<VodItem> onOpenDetail;
+
+  /// Cover tap goes straight to the aggregate search page (MiraPlay flow);
+  /// falls back to [onOpenDetail] when not wired (tests).
+  final ValueChanged<VodItem>? onOpenAggregate;
+  final VoidCallback? onGoSettings;
   final ScrollController? scrollController;
 
   @override
@@ -37,8 +45,9 @@ class BrowsePageState extends State<BrowsePage> {
   late final ScrollController _scrollController;
   late final bool _ownsScrollController;
 
-  final FocusNode _filterToggleNode =
-      FocusNode(debugLabel: 'BrowseFilterToggle');
+  final FocusNode _filterToggleNode = FocusNode(
+    debugLabel: 'BrowseFilterToggle',
+  );
   final FocusNode _filterResetNode = FocusNode(debugLabel: 'BrowseFilterReset');
   final FocusNode _filterApplyNode = FocusNode(debugLabel: 'BrowseFilterApply');
   final FocusNode _firstPosterNode = FocusNode(debugLabel: 'BrowseFirstPoster');
@@ -112,8 +121,9 @@ class BrowsePageState extends State<BrowsePage> {
 
   void _syncFilterRowNodes(List<BrowseFilterGroup> groups) {
     final activeKeys = groups.map((g) => g.key).toSet();
-    final staleKeys =
-        _filterRowNodes.keys.where((k) => !activeKeys.contains(k)).toList();
+    final staleKeys = _filterRowNodes.keys
+        .where((k) => !activeKeys.contains(k))
+        .toList();
     for (final k in staleKeys) {
       for (final n in _filterRowNodes.remove(k) ?? const <FocusNode>[]) {
         n.dispose();
@@ -131,10 +141,9 @@ class BrowsePageState extends State<BrowsePage> {
     }
   }
 
-  bool get _isDoubanSite =>
-      DoubanDiscoveryEngine.isDoubanSiteKey(
-        widget.sourceManager.activeSite?.key ?? '',
-      );
+  bool get _isDoubanSite => DoubanDiscoveryEngine.isDoubanSiteKey(
+    widget.sourceManager.activeSite?.key ?? '',
+  );
 
   List<BrowseFilterGroup> _composeFilterGroups(
     List<BrowseFilterGroup> baseGroups,
@@ -394,7 +403,9 @@ class BrowsePageState extends State<BrowsePage> {
       _selectCategory(categories.first.typeId, settledImmediately: true);
     } else {
       _requestSeq++;
-      final composed = _composeFilterGroups(BrowseFilterSelection.defaultGroups);
+      final composed = _composeFilterGroups(
+        BrowseFilterSelection.defaultGroups,
+      );
       setState(() {
         _selectedTypeId = '';
         _settledTypeId = '';
@@ -438,7 +449,9 @@ class BrowsePageState extends State<BrowsePage> {
         if (mounted) _recentTransientSwitch = false;
       });
     }
-    final initialGroups = _composeFilterGroups(BrowseFilterSelection.defaultGroups);
+    final initialGroups = _composeFilterGroups(
+      BrowseFilterSelection.defaultGroups,
+    );
     setState(() {
       _selectedTypeId = typeId;
       _page = 1;
@@ -551,7 +564,9 @@ class BrowsePageState extends State<BrowsePage> {
   }
 
   Future<void> _loadNextPage({bool replaceExisting = false}) async {
-    if ((_isLoading && !replaceExisting) || !_hasMore || _selectedTypeId.isEmpty) {
+    if ((_isLoading && !replaceExisting) ||
+        !_hasMore ||
+        _selectedTypeId.isEmpty) {
       return;
     }
     final seq = _requestSeq;
@@ -619,19 +634,21 @@ class BrowsePageState extends State<BrowsePage> {
       widget.sourceManager.mediaMetaService
           .fetchMeta(item.title, rawYear: item.year)
           .then((meta) {
-        if (!mounted || _lastMetaKey != key) return;
-        setState(() => _previewMeta = meta);
-      }).catchError((_) {});
+            if (!mounted || _lastMetaKey != key) return;
+            setState(() => _previewMeta = meta);
+          })
+          .catchError((_) {});
     }
     if (notify && mounted) setState(() {});
   }
 
   String _buildFilterSummary() {
-    final catName = widget.sourceManager.homeData.categories
+    final catName =
+        widget.sourceManager.homeData.categories
             .where((c) => c.typeId == _selectedTypeId)
             .map((c) => c.typeName)
             .firstOrNull ??
-        '片库';
+        '首页';
     if (_filters.isEmpty) {
       return '当前范围：$catName · 条件：全部（再次确认已选项或按「完成筛选」去选片）';
     }
@@ -665,12 +682,78 @@ class BrowsePageState extends State<BrowsePage> {
     // an entire row of live-updated posters remains visible simultaneously!
     final heroHeight =
         (_filterOpen ? (isWide ? 116.0 : 100.0) : (isWide ? 245.0 : 210.0)) +
-            topInset;
+        topInset;
 
     return CustomScrollView(
       key: const PageStorageKey('cupo_browse_scroll'),
       controller: _scrollController,
       slivers: [
+        // Zero-source onboarding (replaces the retired old home page):
+        // Douban discovery still browses, import CTA stays one tap away.
+        if (widget.sourceManager.sites.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(leftPad, 12 + topInset, rightPad, 4),
+              child: Container(
+                key: const ValueKey('home_zero_source_banner'),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: CupoColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: CupoColors.hairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const OnlyBrandMark(logoSize: 56, fontSize: 30),
+                    const SizedBox(height: 12),
+                    const Text(
+                      '尚未导入站源（0 内置源）',
+                      style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '下方豆瓣发现可先浏览；导入猫源后点封面即可全站聚合播放。手机扫码 10 秒即可推送订阅。',
+                      style: TextStyle(
+                        color: CupoColors.textSecondary,
+                        fontSize: 13.5,
+                        height: 1.5,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          key: const ValueKey('home_onboarding_lan_push_btn'),
+                          onPressed: () => showLanPushQrDialog(
+                            context,
+                            sourceManager: widget.sourceManager,
+                            title: '手机扫码导源',
+                            readyHint: '手机连同一 Wi-Fi 扫码，即可推送猫源订阅或整包',
+                            onPushApplied: (_, _) {},
+                          ),
+                          icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+                          label: const Text('手机扫码导源'),
+                        ),
+                        if (widget.onGoSettings != null)
+                          OutlinedButton.icon(
+                            onPressed: widget.onGoSettings,
+                            icon: const Icon(Icons.settings_rounded, size: 18),
+                            label: const Text('去设置导入'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         SliverToBoxAdapter(
           key: const ValueKey('browse_hero_backdrop'),
           child: preview == null
@@ -713,12 +796,13 @@ class BrowsePageState extends State<BrowsePage> {
                               Text(
                                 (_previewMeta?.overview.isNotEmpty == true)
                                     ? _previewMeta!.overview
-                                    : (TitleCleaner.cleanRemarks(preview.remarks)
-                                            .isNotEmpty
-                                        ? TitleCleaner.cleanRemarks(
+                                    : (TitleCleaner.cleanRemarks(
                                             preview.remarks,
-                                          )
-                                        : preview.siteName),
+                                          ).isNotEmpty
+                                          ? TitleCleaner.cleanRemarks(
+                                              preview.remarks,
+                                            )
+                                          : preview.siteName),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -894,13 +978,19 @@ class BrowsePageState extends State<BrowsePage> {
                               Expanded(
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
-                                  padding:
-                                      const EdgeInsets.fromLTRB(4, 3, 8, 3),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    3,
+                                    8,
+                                    3,
+                                  ),
                                   child: Row(
                                     children: [
-                                      for (var i = 0;
-                                          i < group.options.length;
-                                          i++) ...[
+                                      for (
+                                        var i = 0;
+                                        i < group.options.length;
+                                        i++
+                                      ) ...[
                                         if (i > 0) const SizedBox(width: 8),
                                         CupoFocusPill(
                                           key: ValueKey(
@@ -911,8 +1001,10 @@ class BrowsePageState extends State<BrowsePage> {
                                               : null,
                                           label: group.options[i].label,
                                           selected:
-                                              _selectedValueForGroup(group.key) ==
-                                                  group.options[i].value,
+                                              _selectedValueForGroup(
+                                                group.key,
+                                              ) ==
+                                              group.options[i].value,
                                           showSelectedCheck: true,
                                           autoSelectOnFocus: false,
                                           fontSize: 12.5,
@@ -923,10 +1015,10 @@ class BrowsePageState extends State<BrowsePage> {
                                           ),
                                           onKeyEvent: (_, event) =>
                                               _handleFilterPillKeyEvent(
-                                            r,
-                                            i,
-                                            event,
-                                          ),
+                                                r,
+                                                i,
+                                                event,
+                                              ),
                                           onSelect: () => _applyFilterValue(
                                             group.key,
                                             group.options[i].value,
@@ -1035,53 +1127,49 @@ class BrowsePageState extends State<BrowsePage> {
                 crossAxisSpacing: isWide ? 16 : 12,
                 childAspectRatio: 0.50,
               ),
-              delegate: SliverChildBuilderDelegate(
-                (_, idx) {
-                  final item = _items[idx];
-                  final card = PosterCard(
-                    focusNode: idx == 0 ? _firstPosterNode : null,
-                    title: item.title,
-                    posterUrl: item.posterUrl,
-                    remarks: item.remarks,
-                    score: item.score,
-                    playSources: item.playSources,
-                    isPanSource:
-                        widget.sourceManager.isPanSiteKey(item.siteKey),
-                    onHighlight: () => _updatePreview(item),
-                    onTap: () => widget.onOpenDetail(item),
-                  );
-                  if (idx < columns) {
-                    return Focus(
-                      canRequestFocus: false,
-                      skipTraversal: true,
-                      onKeyEvent: (_, event) {
-                        if (event is KeyDownEvent &&
-                            event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                          CupoFocusNavigationTracker
-                              .markDirectionalNavigation();
-                          if (_filterOpen) {
-                            _filterApplyNode.requestFocus();
-                            return KeyEventResult.handled;
-                          }
-                          if (_isCurrentFilterCategory || !_filters.isEmpty) {
-                            _openFilterDrawer(
-                              focusFirst: true,
-                              focusRow: _filterGroups.isNotEmpty
-                                  ? _filterGroups.length - 1
-                                  : 0,
-                            );
-                            return KeyEventResult.handled;
-                          }
+              delegate: SliverChildBuilderDelegate((_, idx) {
+                final item = _items[idx];
+                final card = PosterCard(
+                  focusNode: idx == 0 ? _firstPosterNode : null,
+                  title: item.title,
+                  posterUrl: item.posterUrl,
+                  remarks: item.remarks,
+                  score: item.score,
+                  playSources: item.playSources,
+                  isPanSource: widget.sourceManager.isPanSiteKey(item.siteKey),
+                  onHighlight: () => _updatePreview(item),
+                  onTap: () =>
+                      (widget.onOpenAggregate ?? widget.onOpenDetail)(item),
+                );
+                if (idx < columns) {
+                  return Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (_, event) {
+                      if (event is KeyDownEvent &&
+                          event.logicalKey == LogicalKeyboardKey.arrowUp) {
+                        CupoFocusNavigationTracker.markDirectionalNavigation();
+                        if (_filterOpen) {
+                          _filterApplyNode.requestFocus();
+                          return KeyEventResult.handled;
                         }
-                        return KeyEventResult.ignored;
-                      },
-                      child: card,
-                    );
-                  }
-                  return card;
-                },
-                childCount: _items.length,
-              ),
+                        if (_isCurrentFilterCategory || !_filters.isEmpty) {
+                          _openFilterDrawer(
+                            focusFirst: true,
+                            focusRow: _filterGroups.isNotEmpty
+                                ? _filterGroups.length - 1
+                                : 0,
+                          );
+                          return KeyEventResult.handled;
+                        }
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: card,
+                  );
+                }
+                return card;
+              }, childCount: _items.length),
             ),
           ),
 

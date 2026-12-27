@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../live/live_models.dart';
 import '../models/media_meta.dart';
 import '../models/playback_models.dart';
 import '../player/danmaku.dart';
@@ -36,6 +37,7 @@ class StorageService {
   static const _kLanSyncDeviceId = 'cupox.lan_sync_device_id';
   static const String _kFavoritesJson = 'cupox.favorites_json';
   static const String _kSearchHistory = 'cupox.search_history';
+  static const String _kLiveSourcesJson = 'cupox.live_sources_json';
   static const String _kQuarkCookie = 'cupox.quark_cookie';
   static const String _kUcCookie = 'cupox.uc_cookie';
   static const String _kBaiduCookie = 'cupox.baidu_cookie';
@@ -460,6 +462,33 @@ class StorageService {
 
   Future<void> clearSearchHistory() async {
     await _requirePrefs.remove(_kSearchHistory);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Live sources (manual M3U imports + cat-config `lives`, locally persisted)
+  // ---------------------------------------------------------------------------
+
+  List<LiveSourceConfig> getLiveSources() {
+    final raw = _prefs?.getString(_kLiveSourcesJson);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            LiveSourceConfig.fromJson(Map<String, dynamic>.from(item)),
+      ].where((s) => s.url.isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveLiveSources(List<LiveSourceConfig> sources) async {
+    await _requirePrefs.setString(
+      _kLiveSourcesJson,
+      jsonEncode([for (final s in sources) s.toJson()]),
+    );
   }
 
   // ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ import '../../host/bundle_web_page.dart';
 import '../../host/playback_registry.dart';
 import '../pages/browse_page.dart';
 import '../pages/detail_page.dart';
-import '../pages/home_page.dart';
+import '../pages/live_page.dart';
 import '../pages/library_page.dart';
 import '../pages/player_page.dart';
 import '../pages/search_page.dart';
@@ -75,9 +75,9 @@ class _CupoShellState extends State<CupoShell>
       activeIcon: Icons.home_rounded,
     ),
     _NavDestination(
-      label: '片库',
-      icon: Icons.grid_view_outlined,
-      activeIcon: Icons.grid_view_rounded,
+      label: '直播',
+      icon: Icons.live_tv_outlined,
+      activeIcon: Icons.live_tv_rounded,
     ),
     _NavDestination(
       label: '搜索',
@@ -85,7 +85,7 @@ class _CupoShellState extends State<CupoShell>
       activeIcon: Icons.search_rounded,
     ),
     _NavDestination(
-      label: '片单',
+      label: '追剧',
       icon: Icons.bookmarks_outlined,
       activeIcon: Icons.bookmarks_rounded,
     ),
@@ -583,8 +583,8 @@ class _CupoShellState extends State<CupoShell>
       return;
     }
 
-    // Layer 1.5: In BrowsePage with filter drawer open, Back closes drawer & focuses poster #1.
-    if (_selectedIndex == 1 &&
+    // Layer 1.5: On Home (browse wall) with filter drawer open, Back closes drawer & focuses poster #1.
+    if (_selectedIndex == 0 &&
         (_browsePageKey.currentState?.handleBackPressed() ?? false)) {
       return;
     }
@@ -638,14 +638,26 @@ class _CupoShellState extends State<CupoShell>
     );
   }
 
-  Future<void> _handleDoubanDiscoveryTap(VodItem item) async {
+  /// Cover tap (home/browse, incl. Douban discovery) goes straight to the
+  /// aggregate search page for the title — no detail page in between.
+  /// Tapping a result there opens detail/playback.
+  Future<void> _openAggregateSearch(VodItem item) async {
+    // A config-center pseudo-item (e.g. from a cached home wall) opens the
+    // config-center page; it must never aggregate-search `配置中心`.
+    final originSite = widget.sourceManager.sites
+        .where((s) => s.key == item.siteKey)
+        .firstOrNull;
+    if (originSite != null && originSite.isConfigCenterSite) {
+      await _openBundleConfigCenter();
+      return;
+    }
     if (widget.sourceManager.sites.isEmpty) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('尚未导入播放站源'),
           content: Text(
-            '「${TitleCleaner.cleanTitle(item.title)}」来自豆瓣热播发现榜单。'
+            '「${TitleCleaner.cleanTitle(item.title)}」需要播放站源才能聚合搜索。'
             '请先前往设置导入订阅或添加任意播放站源，之后点击海报即可自动全站聚搜秒播。',
           ),
           actions: [
@@ -679,7 +691,7 @@ class _CupoShellState extends State<CupoShell>
 
   Future<void> _openDetail(VodItem item) async {
     if (DoubanDiscoveryEngine.isDoubanSiteKey(item.siteKey)) {
-      await _handleDoubanDiscoveryTap(item);
+      await _openAggregateSearch(item);
       return;
     }
     final originTab = _selectedIndex;
@@ -703,7 +715,7 @@ class _CupoShellState extends State<CupoShell>
 
   Future<void> _playItemDirect(VodItem item) async {
     if (DoubanDiscoveryEngine.isDoubanSiteKey(item.siteKey)) {
-      await _handleDoubanDiscoveryTap(item);
+      await _openAggregateSearch(item);
       return;
     }
     if (_isOpeningPlayer) return;
@@ -1276,10 +1288,77 @@ class _CupoShellState extends State<CupoShell>
           width: 380,
           height: (sites.length * 58.0).clamp(120.0, 420.0),
           child: ListView.separated(
-            itemCount: sites.length,
+            // +1: pinned 源配置中心 entry (not a content site; opens the
+            // config-center web page for pan QR login instead of browsing).
+            itemCount: sites.length + 1,
             separatorBuilder: (_, _) => const SizedBox(height: 6),
             itemBuilder: (_, idx) {
-              final s = sites[idx];
+              if (idx == 0) {
+                return CupoFocusableBox(
+                  key: const ValueKey('site_dialog_config_center_btn'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    unawaited(_openBundleConfigCenter());
+                  },
+                  builder: (_, focused, hovered) => Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: focused || hovered
+                          ? CupoColors.surfaceElevated
+                          : CupoColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: focused ? Colors.white : CupoColors.hairline,
+                        width: focused ? 2.0 : 1.0,
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.settings_input_component_rounded,
+                          color: Color(0xFF38BDF8),
+                          size: 19,
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '源配置中心',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: CupoColors.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '网盘扫码登录 · 不是片源站',
+                                style: TextStyle(
+                                  color: CupoColors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          color: CupoColors.textMuted,
+                          size: 16,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              final s = sites[idx - 1];
               final isCurrent = s.key == activeKey;
               final isDouban = DoubanDiscoveryEngine.isDoubanSiteKey(s.key);
               return CupoFocusableBox(
@@ -1405,22 +1484,21 @@ class _CupoShellState extends State<CupoShell>
   @override
   Widget build(BuildContext context) {
     final isWide = CupoBreakpoints.isWide(context);
+    // Nav (user定版): 首页（原片库 browse wall) / 直播 / 搜索 / 追剧（原片单）/ 设置.
+    // The old HomePage is retired from navigation.
     final rawPages = <Widget>[
-      HomePage(
+      BrowsePage(
+        key: _browsePageKey,
         sourceManager: widget.sourceManager,
         onOpenDetail: _openDetail,
-        onPlayItem: _playItemDirect,
-        onResumeHistory: _resumeHistory,
-        onGoSettings: () => _selectTab(4, closeRail: true, focusContent: true),
+        onOpenAggregate: _openAggregateSearch,
+        onGoSettings: () =>
+            _selectTab(4, closeRail: true, focusContent: true),
       ),
       if (!_visited.contains(1))
         const SizedBox.shrink()
       else
-        BrowsePage(
-          key: _browsePageKey,
-          sourceManager: widget.sourceManager,
-          onOpenDetail: _openDetail,
-        ),
+        LivePage(sourceManager: widget.sourceManager),
       if (!_visited.contains(2))
         const SizedBox.shrink()
       else
@@ -1611,9 +1689,9 @@ class _CupoShellState extends State<CupoShell>
                                   scrollDirection: Axis.horizontal,
                                   physics: const NeverScrollableScrollPhysics(),
                                   child: OnlyBrandMark(
-                                    logoSize: 34,
+                                    logoSize: _railExpanded ? 44 : 40,
                                     showWordmark: _railExpanded,
-                                    fontSize: 18,
+                                    fontSize: 22,
                                   ),
                                 ),
                               ),
@@ -1721,226 +1799,262 @@ class _CupoShellState extends State<CupoShell>
 
   Widget _buildMobileLayout(Widget content) {
     final activeSiteName = _navigation.$1 ?? '导入站源';
-    // Only Home (0) and Browse (1) keep the top cinema brand + site switcher bar;
-    // Search / Library / Settings reclaim those ~56px for content.
-    final showMobileTopBar = _selectedIndex == 0 || _selectedIndex == 1;
+    // Only Home (0) keeps the top cinema brand + site switcher bar;
+    // Live / Search / 追剧 / Settings reclaim that space for content.
+    final showMobileTopBar = _selectedIndex == 0;
+    final media = MediaQuery.of(context);
+    final screenWidth = media.size.width;
+    // Enlarged brand mark, scaled down on narrow screens so the site
+    // switcher button on the right is never squeezed out.
+    final brandLogoSize = screenWidth >= 430
+        ? 52.0
+        : screenWidth >= 370
+        ? 46.0
+        : 40.0;
+    final brandFontSize = screenWidth >= 430
+        ? 28.0
+        : screenWidth >= 370
+        ? 24.0
+        : 21.0;
+    final siteButtonMaxWidth = screenWidth >= 430 ? 168.0 : 128.0;
+    // True floating bar geometry: 16 side margins, 14 above the safe area.
+    const floatingBarHeight = 64.0;
+    const floatingBarSideMargin = 16.0;
+    const floatingBarBottomMargin = 14.0;
+    final floatingBarBottom = floatingBarBottomMargin + media.padding.bottom;
+    // Content scrolls underneath the glass; pages add this clearance as
+    // tail padding via MediaQuery.padding.bottom so last rows stay reachable.
+    final contentBottomClearance = floatingBarBottom + floatingBarHeight + 10;
 
     return Scaffold(
       backgroundColor: CupoColors.canvas,
-      body: Column(
+      body: Stack(
         children: [
-          if (showMobileTopBar)
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-                child: Row(
-                  children: [
-                    const OnlyBrandMark(logoSize: 28, fontSize: 17),
-                    const Spacer(),
-                    if (widget.sourceManager.isMultiRepo) ...[
-                      InkWell(
-                        key: const ValueKey('mobile_quick_switch_repo_btn'),
-                        onTap: _showMultiRepoSwitcherDialog,
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: CupoColors.gold.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: CupoColors.gold.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.layers_rounded,
-                                size: 14,
-                                color: CupoColors.gold,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                '换仓',
-                                style: TextStyle(
-                                  color: CupoColors.gold,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    InkWell(
-                      onTap: _showSiteSwitcherDialog,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 168),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: CupoColors.surface,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: CupoColors.hairline),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.swap_horiz_rounded,
-                              size: 15,
-                              color: CupoColors.gold,
-                            ),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                activeSiteName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: CupoColors.textPrimary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          Expanded(
-            // Floating glass bar overlays the body (extendBody); keep
-            // list tails scrollable clear of it.
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 88),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: showMobileTopBar,
-                removeBottom: true,
-                child: content,
-              ),
-            ),
-          ),
-        ],
-      ),
-      extendBody: true,
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-          child: Row(
+          Column(
             children: [
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(30),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.52),
-                        blurRadius: 28,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(30),
-                    child: _navigationBackdrop(
-                      sigma: 24,
-                      child: Container(
-                        height: 62,
-                        decoration: BoxDecoration(
-                          color: const Color(0xB312151D),
-                          borderRadius: BorderRadius.circular(30),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.13),
-                          ),
+              if (showMobileTopBar)
+                SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                    child: Row(
+                      children: [
+                        OnlyBrandMark(
+                          logoSize: brandLogoSize,
+                          fontSize: brandFontSize,
                         ),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          children: [
-                            for (final i in const [0, 1, 3, 4])
-                              _MobileBottomItem(
-                                icon: i == _selectedIndex
-                                    ? _destinations[i].activeIcon
-                                    : _destinations[i].icon,
-                                label: _destinations[i].label,
-                                selected: i == _selectedIndex,
-                                showBadgeDot: i == 4 && _hasUpdate,
-                                onTap: () => _selectTab(i),
+                        const Spacer(),
+                        if (widget.sourceManager.isMultiRepo) ...[
+                          InkWell(
+                            key: const ValueKey('mobile_quick_switch_repo_btn'),
+                            onTap: _showMultiRepoSwitcherDialog,
+                            borderRadius: BorderRadius.circular(20),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
                               ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.52),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: ClipOval(
-                  child: _navigationBackdrop(
-                    sigma: 24,
-                    child: Material(
-                      color: _selectedIndex == 2
-                          ? CupoColors.red.withValues(alpha: 0.30)
-                          : const Color(0xB312151D),
-                      child: Semantics(
-                        label: '搜索',
-                        button: true,
-                        child: InkWell(
-                          key: const ValueKey('mobile_search_circle_btn'),
-                          onTap: () => _selectTab(2),
+                              decoration: BoxDecoration(
+                                color: CupoColors.gold.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: CupoColors.gold.withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.layers_rounded,
+                                    size: 14,
+                                    color: CupoColors.gold,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    '换仓',
+                                    style: TextStyle(
+                                      color: CupoColors.gold,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        InkWell(
+                          onTap: _showSiteSwitcherDialog,
+                          borderRadius: BorderRadius.circular(20),
                           child: Container(
-                            width: 62,
-                            height: 62,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: _selectedIndex == 2
-                                    ? CupoColors.red.withValues(alpha: 0.75)
-                                    : Colors.white.withValues(alpha: 0.13),
-                              ),
+                            constraints: BoxConstraints(
+                              maxWidth: siteButtonMaxWidth,
                             ),
-                            child: Icon(
-                              Icons.search_rounded,
-                              size: 26,
-                              color: _selectedIndex == 2
-                                  ? Colors.white
-                                  : const Color(0xFFC7CCD6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: CupoColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: CupoColors.hairline),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 15,
+                                  color: CupoColors.gold,
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    activeSiteName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: CupoColors.textPrimary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
+                ),
+              Expanded(
+                // No bottom shrink: content runs full-bleed underneath the
+                // floating glass bar (the old bottom:88 padding + docked
+                // bottomNavigationBar made it read as a full-width bar
+                // glued to the screen edge). Tail clearance is handed to
+                // pages through MediaQuery.padding.bottom instead.
+                child: MediaQuery(
+                  data: media.copyWith(
+                    padding: EdgeInsets.only(
+                      left: media.padding.left,
+                      top: showMobileTopBar ? 0 : media.padding.top,
+                      right: media.padding.right,
+                      bottom: contentBottomClearance,
+                    ),
+                  ),
+                  child: content,
                 ),
               ),
             ],
           ),
-        ),
+          Positioned(
+            left: floatingBarSideMargin,
+            right: floatingBarSideMargin,
+            bottom: floatingBarBottom,
+            child: Row(
+              children: [
+                Expanded(
+                  child: DecoratedBox(
+                    key: const ValueKey('mobile_floating_bottom_bar'),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(32),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.52),
+                          blurRadius: 28,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(32),
+                      child: _navigationBackdrop(
+                        sigma: 24,
+                        child: Container(
+                          height: floatingBarHeight,
+                          decoration: BoxDecoration(
+                            color: const Color(0x9912151D),
+                            borderRadius: BorderRadius.circular(32),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.18),
+                            ),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Row(
+                            children: [
+                              for (final i in const [0, 1, 3, 4])
+                                _MobileBottomItem(
+                                  icon: i == _selectedIndex
+                                      ? _destinations[i].activeIcon
+                                      : _destinations[i].icon,
+                                  label: _destinations[i].label,
+                                  selected: i == _selectedIndex,
+                                  showBadgeDot: i == 4 && _hasUpdate,
+                                  onTap: () => _selectTab(i),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: _navigationBackdrop(
+                      sigma: 24,
+                      child: Material(
+                        color: _selectedIndex == 2
+                            ? CupoColors.red.withValues(alpha: 0.30)
+                            : const Color(0x9912151D),
+                        child: Semantics(
+                          label: '搜索',
+                          button: true,
+                          child: InkWell(
+                            key: const ValueKey('mobile_search_circle_btn'),
+                            onTap: () => _selectTab(2),
+                            child: Container(
+                              width: floatingBarHeight,
+                              height: floatingBarHeight,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _selectedIndex == 2
+                                      ? CupoColors.red.withValues(alpha: 0.75)
+                                      : Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.search_rounded,
+                                size: 26,
+                                color: _selectedIndex == 2
+                                    ? Colors.white
+                                    : const Color(0xFFC7CCD6),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

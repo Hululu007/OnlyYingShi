@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/playback_models.dart';
+import '../../core/models/site_config.dart';
 import '../../core/models/vod_item.dart';
+import '../../core/sources/douban_discovery_engine.dart';
 import '../../core/sources/pinyin_suggest_service.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/utils/device_profile.dart';
@@ -81,7 +83,22 @@ class SearchPageState extends State<SearchPage> {
   SearchPosterIndex _posters = SearchPosterIndex();
   final _bySite = <String, SearchChunk>{};
   final _groups = List.generate(3, (_) => <SearchChunk>[]);
-  final _cards = List.generate(3, (_) => <(SearchChunk, int)>[]);
+
+  /// Every aggregated card with its title-relevance score against the active
+  /// keyword and arrival order. Sites return plenty of fuzzy noise (searching
+  /// `天赋` used to surface 619 rows incl. `末日不对劲`/`COMPASS`), so the
+  /// grid defaults to exact + high-relevance only; the rest stays one tap
+  /// away behind the expand toggle with explicit counts.
+  final _cards = List.generate(
+    3,
+    (_) => <({SearchChunk chunk, int offset, double score, int seq})>[],
+  );
+  int _cardSeq = 0;
+  bool _showAllResults = false;
+
+  /// Sites that have answered the current search (incl. empty/error), for
+  /// the progressive `全部（已搜/总站）` counter in the site rail.
+  final Set<String> _searchedSiteKeys = {};
   bool _frameQueued = false;
   final Set<String> _doubanAttemptedKeys = {};
   final Queue<({String key, String title, String year})> _doubanQueue =
@@ -236,6 +253,7 @@ class SearchPageState extends State<SearchPage> {
       _suggestions = const [];
       _lastSuggestQuery = '';
       _selectedSiteFilter = '';
+      _showAllResults = false;
       _clearChunks();
       _pendingFocusFirstResult = false;
     });
@@ -398,6 +416,7 @@ class SearchPageState extends State<SearchPage> {
       _activeKeyword = kw;
       _isSearching = true;
       _selectedSiteFilter = '';
+      _showAllResults = false;
       _clearChunks();
       _pendingFocusFirstResult = focusFirstResultOnArrive;
       if (!isInitials) {
@@ -424,7 +443,13 @@ class SearchPageState extends State<SearchPage> {
           (chunk) {
             if (!mounted || currentSearchSeq != _searchSeq) return;
             if (chunk.completed) return finish();
-            if (chunk.items.isEmpty) return;
+            if (chunk.siteKey.isNotEmpty) {
+              _searchedSiteKeys.add(chunk.siteKey);
+            }
+            if (chunk.items.isEmpty) {
+              _publish();
+              return;
+            }
             final first = _bySite.isEmpty;
             final wogg = SourceManager.isWoggPrioritySite(
               siteName: chunk.siteName,
@@ -438,7 +463,15 @@ class SearchPageState extends State<SearchPage> {
             _groups[group].add(chunk);
             _bySite[chunk.siteKey] = chunk;
             for (var i = 0; i < chunk.items.length; i++) {
-              _cards[group].add((chunk, i));
+              _cards[group].add((
+                chunk: chunk,
+                offset: i,
+                score: TitleCleaner.titleRelevanceScore(
+                  kw,
+                  chunk.items[i].title,
+                ),
+                seq: _cardSeq++,
+              ));
             }
             _publish(immediate: first);
             _scheduleDoubanPosterBackfills(currentSearchSeq);
@@ -462,6 +495,10 @@ class SearchPageState extends State<SearchPage> {
     _frameQueued = false;
     _posters = SearchPosterIndex();
     _bySite.clear();
+    _searchedSiteKeys.clear();
+    _cardSeq = 0;
+    _visibleCardsCache = null;
+    _visibleCardsCacheKey = '';
     for (final group in _groups) {
       group.clear();
     }
@@ -550,18 +587,391 @@ class SearchPageState extends State<SearchPage> {
   int get _totalResultCount =>
       _cards[0].length + _cards[1].length + _cards[2].length;
 
-  (SearchChunk, VodItem) _resultAt(int index) {
-    final selected = _bySite[_selectedSiteFilter];
-    if (selected != null) return (selected, selected.items[index]);
-    for (final group in _order) {
-      final cards = _cards[group];
-      if (index < cards.length) {
-        final (chunk, offset) = cards[index];
-        return (chunk, chunk.items[offset]);
+  int get _highRelevanceCount => _cards
+      .expand((g) => g)
+      .where((c) => c.score >= TitleCleaner.highRelevanceThreshold)
+      .length;
+
+  int get _exactCount => _cards
+      .expand((g) => g)
+      .where((c) => c.score >= TitleCleaner.exactRelevanceThreshold)
+      .length;
+
+  /// Low-relevance rows currently held back by the default filter.
+  int get _hiddenCount => _totalResultCount - _highRelevanceCount;
+
+  /// Relevance filtering only kicks in when it can help: a pinyin-initial
+  /// query (`QYN`) never matches titles literally, and an actor/keyword
+  /// search with zero exact/high hits must still show what sites returned
+  /// instead of an empty grid.
+  bool get _relevanceFilterActive =>
+      _activeKeyword.isNotEmpty &&
+      !PinyinSuggestService.isPinyinInitialQuery(_activeKeyword) &&
+      _highRelevanceCount > 0;
+
+  bool get _filteringLowRelevance =>
+      _relevanceFilterActive && !_showAllResults && _hiddenCount > 0;
+
+  /// Cards in display order: exact 同名 first, then high relevance, site
+  /// priority group (wogg / pan / other) and arrival order as tiebreakers.
+  /// Reads `chunk.items[offset]` live in [_resultAt] so poster backfills
+  /// that mutate chunk items in place keep working.
+  List<({SearchChunk chunk, int offset, double score, int seq})>?
+  _visibleCardsCache;
+  String _visibleCardsCacheKey = '';
+
+  List<({SearchChunk chunk, int offset, double score, int seq})>
+  get _visibleCards {
+    final cacheKey =
+        '$_cardSeq|$_showAllResults|$_selectedSiteFilter|'
+        '${widget.sourceManager.hasCloudDriveBound}|$_activeKeyword';
+    final cached = _visibleCardsCache;
+    if (cached != null && _visibleCardsCacheKey == cacheKey) return cached;
+    final groupRank = {for (var i = 0; i < _order.length; i++) _order[i]: i};
+    final rankOf = <Object, int>{};
+    final visible =
+        <({SearchChunk chunk, int offset, double score, int seq})>[];
+    for (var g = 0; g < _cards.length; g++) {
+      for (final card in _cards[g]) {
+        rankOf[card] = groupRank[g] ?? g;
+        if (_filteringLowRelevance &&
+            card.score < TitleCleaner.highRelevanceThreshold) {
+          continue;
+        }
+        if (_selectedSiteFilter.isNotEmpty &&
+            card.chunk.siteKey != _selectedSiteFilter) {
+          continue;
+        }
+        visible.add(card);
       }
-      index -= cards.length;
     }
-    throw RangeError.index(index, _cards);
+    visible.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      if (byScore != 0) return byScore;
+      final byGroup = (rankOf[a] ?? 0).compareTo(rankOf[b] ?? 0);
+      if (byGroup != 0) return byGroup;
+      return a.seq.compareTo(b.seq);
+    });
+    _visibleCardsCache = visible;
+    _visibleCardsCacheKey = cacheKey;
+    return visible;
+  }
+
+  int get _visibleResultCount => _visibleCards.length;
+
+  /// Per-site counts in the current relevance mode (site filter ignored),
+  /// for the filter pills. Sites with nothing visible are omitted while
+  /// low-relevance rows are hidden, unless currently selected.
+  List<(SearchChunk, int)> get _siteFilterEntries {
+    final counts = <String, int>{};
+    for (final group in _cards) {
+      for (final card in group) {
+        if (_filteringLowRelevance &&
+            card.score < TitleCleaner.highRelevanceThreshold) {
+          continue;
+        }
+        counts[card.chunk.siteKey] = (counts[card.chunk.siteKey] ?? 0) + 1;
+      }
+    }
+    return [
+      for (final chunk in _chunks)
+        if ((counts[chunk.siteKey] ?? 0) > 0 ||
+            chunk.siteKey == _selectedSiteFilter)
+          (chunk, counts[chunk.siteKey] ?? 0),
+    ];
+  }
+
+  int get _siteFilterTotalCount =>
+      _siteFilterEntries.fold(0, (sum, e) => sum + e.$2);
+
+  String _aggregateStatusText({bool withKeyword = false}) {
+    final prefix = withKeyword ? '「$_activeKeyword」· ' : '';
+    final sites = '已搜 ${_searchedSiteKeys.length}/$_totalSearchableSites 站';
+    if (_filteringLowRelevance) {
+      return '$prefix精确 $_exactCount 条 · 高相关共 $_highRelevanceCount 条 · '
+          '已隐藏低相关 $_hiddenCount 条（共 $_totalResultCount 条）· $sites';
+    }
+    if (_relevanceFilterActive && _hiddenCount > 0) {
+      return '$prefix已显示全部 $_totalResultCount 条'
+          '（含低相关 $_hiddenCount 条）· $sites';
+    }
+    if (_activeKeyword.isNotEmpty &&
+        !PinyinSuggestService.isPinyinInitialQuery(_activeKeyword) &&
+        _totalResultCount > 0 &&
+        _highRelevanceCount == 0 &&
+        !_isSearching) {
+      return '$prefix未找到精确/高相关 · 显示全部 $_totalResultCount 条 · $sites';
+    }
+    return '$prefix已聚合 $_totalResultCount 条 · $sites';
+  }
+
+  /// Expand/collapse toggle for the held-back low-relevance rows; `null`
+  /// when there is nothing hidden to reveal.
+  Widget? _buildRelevanceToggle() {
+    if (!_relevanceFilterActive || _hiddenCount == 0) return null;
+    return CupoFocusPill(
+      key: const ValueKey('search_relevance_toggle'),
+      label: _showAllResults
+          ? '只看精确/高相关（$_highRelevanceCount 条）'
+          : '展开全部（另有 $_hiddenCount 条低相关）',
+      selected: _showAllResults,
+      autoSelectOnFocus: false,
+      fontSize: 12.5,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      borderRadius: 10,
+      leading: Icon(
+        _showAllResults ? Icons.filter_alt_rounded : Icons.unfold_more_rounded,
+        size: 14,
+        color: CupoColors.gold,
+      ),
+      onSelect: () => setState(() => _showAllResults = !_showAllResults),
+    );
+  }
+
+  /// Sites that take part in aggregate search, in stable priority order
+  /// (wogg, then pan/direct per cloud binding, then the rest) so the rail
+  /// never reshuffles while results stream in.
+  List<SiteConfig> get _searchableSites {
+    final sites = widget.sourceManager.sites
+        .where(
+          (s) =>
+              s.enabled &&
+              s.searchable &&
+              s.isContentSite &&
+              !DoubanDiscoveryEngine.isDoubanSiteKey(s.key),
+        )
+        .toList();
+    int groupOf(SiteConfig s) {
+      if (SourceManager.isWoggPrioritySite(siteName: s.name, siteKey: s.key)) {
+        return 0;
+      }
+      final pan = widget.sourceManager.isPanSiteKey(s.key) ?? false;
+      if (widget.sourceManager.hasCloudDriveBound) return pan ? 1 : 2;
+      return pan ? 2 : 1;
+    }
+
+    final indexed = sites.asMap().entries.toList()
+      ..sort((a, b) {
+        final byGroup = groupOf(a.value).compareTo(groupOf(b.value));
+        return byGroup != 0 ? byGroup : a.key.compareTo(b.key);
+      });
+    return [for (final e in indexed) e.value];
+  }
+
+  int get _totalSearchableSites => _searchableSites.length;
+
+  /// Visible-result count per site in the current relevance mode.
+  Map<String, int> get _visibleCountBySite {
+    final counts = <String, int>{};
+    for (final group in _cards) {
+      for (final card in group) {
+        if (_filteringLowRelevance &&
+            card.score < TitleCleaner.highRelevanceThreshold) {
+          continue;
+        }
+        counts[card.chunk.siteKey] = (counts[card.chunk.siteKey] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  static const Color _orangeCount = Color(0xFFFF8A3D);
+
+  /// MiraPlay-style left site rail: `全部（已搜/总站）` progressive counter on
+  /// top, then every searchable site with icon + name + orange result count.
+  /// Narrow screens shrink the rail (icon + count, name wraps to 2 lines)
+  /// and the list scrolls vertically.
+  Widget _buildSiteRail({required double width}) {
+    final narrow = width < 120;
+    final counts = _visibleCountBySite;
+    final sites = _searchableSites;
+    final totalVisible = counts.values.fold(0, (a, b) => a + b);
+    return Container(
+      key: const ValueKey('search_site_rail'),
+      width: width,
+      decoration: BoxDecoration(
+        color: const Color(0xCC12151D),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        children: [
+          _buildSiteRailTile(
+            key: const ValueKey('search_site_all'),
+            focusNode: _firstSiteFilterFocusNode,
+            narrow: narrow,
+            icon: Icons.grid_view_rounded,
+            name: '全部',
+            countText: '${_searchedSiteKeys.length}/${sites.length}站',
+            subCountText: '$totalVisible',
+            selected: _selectedSiteFilter.isEmpty,
+            searched: true,
+            onTap: () => setState(() => _selectedSiteFilter = ''),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Divider(height: 1, color: CupoColors.hairline),
+          ),
+          for (final site in sites)
+            _buildSiteRailTile(
+              key: ValueKey('search_site_${site.key}'),
+              narrow: narrow,
+              icon: (widget.sourceManager.isPanSiteKey(site.key) ?? false)
+                  ? Icons.cloud_done_rounded
+                  : Icons.play_circle_outline_rounded,
+              name: TitleCleaner.cleanSiteName(site.name).isEmpty
+                  ? site.name
+                  : TitleCleaner.cleanSiteName(site.name),
+              countText: _searchedSiteKeys.contains(site.key)
+                  ? '${counts[site.key] ?? 0}'
+                  : '···',
+              selected: _selectedSiteFilter == site.key,
+              searched: _searchedSiteKeys.contains(site.key),
+              onTap: () => setState(() => _selectedSiteFilter = site.key),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSiteRailTile({
+    required Key key,
+    required bool narrow,
+    required IconData icon,
+    required String name,
+    required String countText,
+    String? subCountText,
+    required bool selected,
+    required bool searched,
+    required VoidCallback onTap,
+    FocusNode? focusNode,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: CupoFocusableBox(
+        key: key,
+        focusNode: focusNode,
+        onTap: onTap,
+        builder: (_, focused, hovered) => AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: EdgeInsets.symmetric(
+            horizontal: narrow ? 6 : 10,
+            vertical: 8,
+          ),
+          decoration: BoxDecoration(
+            color: selected
+                ? CupoColors.red.withValues(alpha: 0.20)
+                : (focused || hovered
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : Colors.transparent),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: focused
+                  ? Colors.white.withValues(alpha: 0.9)
+                  : (selected
+                        ? CupoColors.red.withValues(alpha: 0.55)
+                        : Colors.transparent),
+              width: focused ? 1.6 : 1,
+            ),
+          ),
+          child: narrow
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 18,
+                      color: selected
+                          ? CupoColors.red
+                          : CupoColors.textSecondary,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      name,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? Colors.white : CupoColors.textPrimary,
+                        fontSize: 11,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subCountText == null
+                          ? countText
+                          : '$countText · $subCountText条',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: searched && countText != '0'
+                            ? _orangeCount
+                            : CupoColors.textMuted,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 17,
+                      color: selected
+                          ? CupoColors.red
+                          : CupoColors.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? Colors.white
+                              : CupoColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        subCountText == null
+                            ? countText
+                            : '$countText · $subCountText条',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          color: searched && countText != '0'
+                              ? _orangeCount
+                              : CupoColors.textMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  (SearchChunk, VodItem) _resultAt(int index) {
+    final card = _visibleCards[index];
+    return (card.chunk, card.chunk.items[card.offset]);
   }
 
   Future<void> _showLanPushDialog() async {
@@ -670,17 +1080,18 @@ class SearchPageState extends State<SearchPage> {
     final viewPadding = MediaQuery.paddingOf(context);
     final compactTv = mediaSize.height < 640 || mediaSize.width < 1060;
     final leftPanelWidth = compactTv ? 306.0 : 340.0;
-    final rightWidth = (mediaSize.width - leftPanelWidth - 96).clamp(
-      360.0,
-      1400.0,
-    );
+    // Wide TV gets the MiraPlay site rail between keyboard and grid;
+    // compact TV keeps the horizontal site pills above the grid.
+    final showSiteRail = _activeKeyword.isNotEmpty && mediaSize.width >= 1280;
+    final rightWidth =
+        (mediaSize.width - leftPanelWidth - 96 - (showSiteRail ? 196 : 0))
+            .clamp(360.0, 1400.0);
     final columns = rightWidth >= 780 ? 4 : 3;
 
     final history = widget.sourceManager.storage.isInitialized
         ? widget.sourceManager.storage.getSearchHistory()
         : const <String>[];
-    final resultCount =
-        _bySite[_selectedSiteFilter]?.items.length ?? _totalResultCount;
+    final resultCount = _visibleResultCount;
     final showSuggestions = _isSuggesting || _suggestions.isNotEmpty;
     final showHistory =
         history.isNotEmpty &&
@@ -878,6 +1289,14 @@ class SearchPageState extends State<SearchPage> {
 
           SizedBox(width: compactTv ? 16 : 22),
 
+          if (showSiteRail) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _buildSiteRail(width: 180),
+            ),
+            const SizedBox(width: 16),
+          ],
+
           // Right pane: Live Pinyin suggestions + site filter + cinema poster wall
           Expanded(
             child: CustomScrollView(
@@ -1055,29 +1474,37 @@ class SearchPageState extends State<SearchPage> {
                               ),
                               const SizedBox(width: 8),
                             ],
-                            Text(
-                              '「$_activeKeyword」· 已聚合 $_totalResultCount 条 · ${_bySite.length} 站',
-                              style: const TextStyle(
-                                color: CupoColors.textSecondary,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                            Flexible(
+                              child: Text(
+                                _aggregateStatusText(withKeyword: true),
+                                style: const TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
                         ),
+                        if (_buildRelevanceToggle() != null) ...[
+                          const SizedBox(height: 8),
+                          _buildRelevanceToggle()!,
+                        ],
                         const SizedBox(height: 8),
                       ],
                     ],
                   ),
                 ),
 
-                if (_activeKeyword.isNotEmpty && _bySite.isNotEmpty)
+                if (!showSiteRail &&
+                    _activeKeyword.isNotEmpty &&
+                    _bySite.isNotEmpty)
                   SliverPersistentHeader(
                     pinned: true,
                     delegate: _SiteFilterHeaderDelegate(
-                      chunks: _chunks,
+                      entries: _siteFilterEntries,
                       selectedSiteFilter: _selectedSiteFilter,
-                      totalResultCount: _totalResultCount,
+                      totalResultCount: _siteFilterTotalCount,
                       horizontalPadding: 0,
                       rightInset: 0,
                       firstPillFocusNode: _firstSiteFilterFocusNode,
@@ -1127,10 +1554,18 @@ class SearchPageState extends State<SearchPage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            '暂无直出片源，可按右键点选上方中文联想片名精准搜索',
-                            style: TextStyle(color: CupoColors.textSecondary),
+                          Text(
+                            _filteringLowRelevance
+                                ? '当前筛选下暂无精确/高相关结果，可展开全部查看低相关'
+                                : '暂无直出片源，可按右键点选上方中文联想片名精准搜索',
+                            style: const TextStyle(
+                              color: CupoColors.textSecondary,
+                            ),
                           ),
+                          if (_buildRelevanceToggle() != null) ...[
+                            const SizedBox(height: 14),
+                            _buildRelevanceToggle()!,
+                          ],
                           const SizedBox(height: 14),
                           CupoTvActionButton(
                             key: const ValueKey('search_tv_retry_btn'),
@@ -1171,6 +1606,7 @@ class SearchPageState extends State<SearchPage> {
                           remarks: item.remarks,
                           score: item.score,
                           siteBadge: item.siteName,
+                          orangeRemarksBadge: true,
                           playSources: item.playSources,
                           isPanSource: chunk.isPanSite,
                           onPosterInvalid: _handlePosterInvalid,
@@ -1209,14 +1645,29 @@ class SearchPageState extends State<SearchPage> {
     final history = widget.sourceManager.storage.isInitialized
         ? widget.sourceManager.storage.getSearchHistory()
         : const <String>[];
-    final resultCount =
-        _bySite[_selectedSiteFilter]?.items.length ?? _totalResultCount;
-    final columns = isWide
-        ? (MediaQuery.sizeOf(context).width >= 1240 ? 6 : 5)
-        : 3;
+    final resultCount = _visibleResultCount;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    // MiraPlay-style aggregate layout: left site rail + right poster grid.
+    // Narrow screens shrink the rail to icon/name/count columns.
+    final showRail = _activeKeyword.isNotEmpty;
+    final railWidth = screenWidth >= 900
+        ? 188.0
+        : screenWidth >= 600
+        ? 168.0
+        : 92.0;
+    final gridAvail = screenWidth - (showRail ? railWidth + 24 : 0);
+    final columns = gridAvail >= 1050
+        ? 6
+        : gridAvail >= 820
+        ? 5
+        : gridAvail >= 560
+        ? 4
+        : gridAvail >= 400
+        ? 3
+        : 2;
 
     final viewPadding = MediaQuery.paddingOf(context);
-    final hPad = isWide ? 32.0 : 16.0;
+    final hPad = showRail ? 14.0 : (isWide ? 32.0 : 16.0);
     final showHistory =
         history.isNotEmpty &&
         (_controller.text.trim().isEmpty ||
@@ -1225,342 +1676,362 @@ class SearchPageState extends State<SearchPage> {
 
     return Padding(
       padding: EdgeInsets.only(top: viewPadding.top),
-      child: CustomScrollView(
-        key: const PageStorageKey('cupo_search_scroll'),
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          // Collapsible header: Search bar + Pinyin suggestions + History + Status
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              hPad,
-              isWide ? 18 : 10,
-              hPad + viewPadding.right,
-              0,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (showRail)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                isWide ? 20 : 10,
+                isWide ? 18 : 10,
+                0,
+                viewPadding.bottom + 12,
+              ),
+              child: _buildSiteRail(width: railWidth),
             ),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: CupoTvTextField(
-                          controller: _controller,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: _startSearch,
-                          style: const TextStyle(color: CupoColors.textPrimary),
-                          decoration: InputDecoration(
-                            hintText: widget.sourceManager.hasCloudDriveBound
-                                ? '搜索片名、剧集、演员（已绑网盘，4K 源优先置顶）'
-                                : '搜索片名、剧集、演员（支持拼音首字母如 QYN）',
-                            prefixIcon: const Icon(
-                              Icons.search_rounded,
-                              color: CupoColors.textSecondary,
-                            ),
-                            suffixIcon: _controller.text.isNotEmpty
-                                ? IconButton(
-                                    onPressed: _clearSearch,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 18,
-                                      color: CupoColors.textSecondary,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          onChanged: _onSearchTextChanged,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      FilledButton(
-                        onPressed: () => _startSearch(_controller.text),
-                        child: const Text('搜索'),
-                      ),
-                    ],
+          Expanded(
+            child: CustomScrollView(
+              key: const PageStorageKey('cupo_search_scroll'),
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                // Collapsible header: Search bar + Pinyin suggestions + History + Status
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    isWide ? 18 : 10,
+                    hPad + viewPadding.right,
+                    0,
                   ),
-
-                  // Pinyin-initial live suggestions
-                  if (_isSuggesting || _suggestions.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Row(
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 14,
-                          color: CupoColors.gold,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _activeKeyword.isNotEmpty &&
-                                  PinyinSuggestService.isPinyinInitialQuery(
-                                    _activeKeyword,
-                                  )
-                              ? '猜你想搜（点选中文片名直搜）'
-                              : '拼音首字母联想',
-                          style: const TextStyle(
-                            color: CupoColors.textSecondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (_isSuggesting) ...[
-                          const SizedBox(width: 8),
-                          const SizedBox(
-                            width: 11,
-                            height: 11,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.6,
-                              color: CupoColors.gold,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (_suggestions.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final title in _suggestions)
-                            CupoFocusPill(
-                              key: ValueKey('search_suggest_$title'),
-                              label: title,
-                              selected: false,
-                              autoSelectOnFocus: false,
-                              fontSize: 12.5,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: CupoTvTextField(
+                                controller: _controller,
+                                textInputAction: TextInputAction.search,
+                                onSubmitted: _startSearch,
+                                style: const TextStyle(
+                                  color: CupoColors.textPrimary,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText:
+                                      widget.sourceManager.hasCloudDriveBound
+                                      ? '搜索片名、剧集、演员（已绑网盘，4K 源优先置顶）'
+                                      : '搜索片名、剧集、演员（支持拼音首字母如 QYN）',
+                                  prefixIcon: const Icon(
+                                    Icons.search_rounded,
+                                    color: CupoColors.textSecondary,
+                                  ),
+                                  suffixIcon: _controller.text.isNotEmpty
+                                      ? IconButton(
+                                          onPressed: _clearSearch,
+                                          icon: const Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color: CupoColors.textSecondary,
+                                          ),
+                                        )
+                                      : null,
+                                ),
+                                onChanged: _onSearchTextChanged,
                               ),
-                              borderRadius: 10,
-                              backgroundColor: CupoColors.surfaceElevated,
-                              leading: const Icon(
-                                Icons.movie_filter_rounded,
-                                size: 13,
+                            ),
+                            const SizedBox(width: 10),
+                            FilledButton(
+                              onPressed: () => _startSearch(_controller.text),
+                              child: const Text('搜索'),
+                            ),
+                          ],
+                        ),
+
+                        // Pinyin-initial live suggestions
+                        if (_isSuggesting || _suggestions.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 14,
                                 color: CupoColors.gold,
                               ),
-                              onSelect: () => _selectSuggestion(title),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
-
-                  // Search history pills (auto-hidden when searching or showing results)
-                  if (showHistory) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Text(
-                          '历史搜索',
-                          style: TextStyle(
-                            color: CupoColors.textSecondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        TextButton(
-                          onPressed: () async {
-                            await widget.sourceManager.storage
-                                .clearSearchHistory();
-                            if (mounted) setState(() {});
-                          },
-                          child: const Text(
-                            '清空',
-                            style: TextStyle(
-                              color: CupoColors.textMuted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final kw in history.take(16))
-                          CupoFocusPill(
-                            key: ValueKey('search_hist_$kw'),
-                            label: kw,
-                            selected: false,
-                            autoSelectOnFocus: false,
-                            fontSize: 12.5,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            borderRadius: 10,
-                            trailing: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () async {
-                                await widget.sourceManager.storage
-                                    .removeSearchHistory(kw);
-                                if (mounted) setState(() {});
-                              },
-                              child: const Padding(
-                                padding: EdgeInsets.all(2),
-                                child: Icon(
-                                  Icons.close_rounded,
-                                  size: 14,
-                                  color: CupoColors.textMuted,
+                              const SizedBox(width: 6),
+                              Text(
+                                _activeKeyword.isNotEmpty &&
+                                        PinyinSuggestService.isPinyinInitialQuery(
+                                          _activeKeyword,
+                                        )
+                                    ? '猜你想搜（点选中文片名直搜）'
+                                    : '拼音首字母联想',
+                                style: const TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ),
-                            onSelect: () {
-                              _controller.text = kw;
-                              _startSearch(kw);
-                            },
+                              if (_isSuggesting) ...[
+                                const SizedBox(width: 8),
+                                const SizedBox(
+                                  width: 11,
+                                  height: 11,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.6,
+                                    color: CupoColors.gold,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                      ],
-                    ),
-                  ],
-
-                  // Search aggregation status line
-                  if (_activeKeyword.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        if (_isSearching) ...[
-                          const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: CupoColors.red,
+                          if (_suggestions.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final title in _suggestions)
+                                  CupoFocusPill(
+                                    key: ValueKey('search_suggest_$title'),
+                                    label: title,
+                                    selected: false,
+                                    autoSelectOnFocus: false,
+                                    fontSize: 12.5,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    borderRadius: 10,
+                                    backgroundColor: CupoColors.surfaceElevated,
+                                    leading: const Icon(
+                                      Icons.movie_filter_rounded,
+                                      size: 13,
+                                      color: CupoColors.gold,
+                                    ),
+                                    onSelect: () => _selectSuggestion(title),
+                                  ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(width: 8),
+                          ],
                         ],
-                        Text(
-                          '已聚合 $_totalResultCount 条 · ${_bySite.length} 站',
-                          style: const TextStyle(
-                            color: CupoColors.textSecondary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+
+                        // Search history pills (auto-hidden when searching or showing results)
+                        if (showHistory) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              const Text(
+                                '历史搜索',
+                                style: TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const Spacer(),
+                              TextButton(
+                                onPressed: () async {
+                                  await widget.sourceManager.storage
+                                      .clearSearchHistory();
+                                  if (mounted) setState(() {});
+                                },
+                                child: const Text(
+                                  '清空',
+                                  style: TextStyle(
+                                    color: CupoColors.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final kw in history.take(16))
+                                CupoFocusPill(
+                                  key: ValueKey('search_hist_$kw'),
+                                  label: kw,
+                                  selected: false,
+                                  autoSelectOnFocus: false,
+                                  fontSize: 12.5,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  borderRadius: 10,
+                                  trailing: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () async {
+                                      await widget.sourceManager.storage
+                                          .removeSearchHistory(kw);
+                                      if (mounted) setState(() {});
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: CupoColors.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                  onSelect: () {
+                                    _controller.text = kw;
+                                    _startSearch(kw);
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+
+                        // Search aggregation status line
+                        if (_activeKeyword.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              if (_isSearching) ...[
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: CupoColors.red,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  _aggregateStatusText(),
+                                  style: const TextStyle(
+                                    color: CupoColors.textSecondary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_buildRelevanceToggle() != null) ...[
+                            const SizedBox(height: 8),
+                            _buildRelevanceToggle()!,
+                          ],
+                        ],
+                        SizedBox(height: _bySite.isNotEmpty ? 6 : 12),
                       ],
                     ),
-                  ],
-                  SizedBox(height: _bySite.isNotEmpty ? 6 : 12),
-                ],
-              ),
+                  ),
+                ),
+
+                // Results grid or empty state
+                if (_activeKeyword.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        hPad,
+                        0,
+                        hPad + viewPadding.right,
+                        viewPadding.bottom,
+                      ),
+                      child: const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.manage_search_rounded,
+                              size: 46,
+                              color: CupoColors.textMuted,
+                            ),
+                            SizedBox(height: 10),
+                            Text(
+                              '输入关键词，全站实时并发搜索 4K 影片',
+                              style: TextStyle(color: CupoColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else if (resultCount == 0 && !_isSearching)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        hPad,
+                        0,
+                        hPad + viewPadding.right,
+                        viewPadding.bottom,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _filteringLowRelevance
+                                  ? '当前筛选下暂无精确/高相关结果，可展开全部查看低相关'
+                                  : '未找到匹配影片，请尝试更简短的关键词或检查已启用的站源',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: CupoColors.textSecondary,
+                              ),
+                            ),
+                            if (_buildRelevanceToggle() != null) ...[
+                              const SizedBox(height: 14),
+                              _buildRelevanceToggle()!,
+                            ],
+                            const SizedBox(height: 14),
+                            CupoTvActionButton(
+                              key: const ValueKey('search_empty_retry_btn'),
+                              variant: CupoTvActionButtonVariant.secondary,
+                              icon: Icons.refresh_rounded,
+                              label: '重新搜索',
+                              onPressed: () => _startSearch(_activeKeyword),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      12,
+                      hPad + viewPadding.right,
+                      32 + viewPadding.bottom,
+                    ),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 18,
+                        crossAxisSpacing: isWide ? 16 : 12,
+                        childAspectRatio: 0.50,
+                      ),
+                      delegate: SliverChildBuilderDelegate((_, idx) {
+                        final (chunk, item) = _resultAt(idx);
+                        return PosterCard(
+                          focusNode: idx == 0 ? _firstResultFocusNode : null,
+                          title: item.title,
+                          posterUrl: item.posterUrl,
+                          remarks: item.remarks,
+                          score: item.score,
+                          siteBadge: item.siteName,
+                          orangeRemarksBadge: true,
+                          playSources: item.playSources,
+                          isPanSource: chunk.isPanSite,
+                          onPosterInvalid: _handlePosterInvalid,
+                          onTap: () => widget.onOpenDetail(item),
+                        );
+                      }, childCount: resultCount),
+                    ),
+                  ),
+              ],
             ),
           ),
-
-          // Pinned compact 44px site-filter bar (pan/wogg sites pinned right after 全部)
-          if (_activeKeyword.isNotEmpty && _bySite.isNotEmpty)
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _SiteFilterHeaderDelegate(
-                chunks: _chunks,
-                selectedSiteFilter: _selectedSiteFilter,
-                totalResultCount: _totalResultCount,
-                horizontalPadding: hPad,
-                rightInset: viewPadding.right,
-                onSelectFilter: (siteKey) =>
-                    setState(() => _selectedSiteFilter = siteKey),
-              ),
-            ),
-
-          // Results grid or empty state
-          if (_activeKeyword.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  hPad,
-                  0,
-                  hPad + viewPadding.right,
-                  viewPadding.bottom,
-                ),
-                child: const Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.manage_search_rounded,
-                        size: 46,
-                        color: CupoColors.textMuted,
-                      ),
-                      SizedBox(height: 10),
-                      Text(
-                        '输入关键词，全站实时并发搜索 4K 影片',
-                        style: TextStyle(color: CupoColors.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          else if (resultCount == 0 && !_isSearching)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  hPad,
-                  0,
-                  hPad + viewPadding.right,
-                  viewPadding.bottom,
-                ),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        '未找到匹配影片，请尝试更简短的关键词或检查已启用的站源',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: CupoColors.textSecondary),
-                      ),
-                      const SizedBox(height: 14),
-                      CupoTvActionButton(
-                        key: const ValueKey('search_empty_retry_btn'),
-                        variant: CupoTvActionButtonVariant.secondary,
-                        icon: Icons.refresh_rounded,
-                        label: '重新搜索',
-                        onPressed: () => _startSearch(_activeKeyword),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                hPad,
-                12,
-                hPad + viewPadding.right,
-                32 + viewPadding.bottom,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: 18,
-                  crossAxisSpacing: isWide ? 16 : 12,
-                  childAspectRatio: 0.50,
-                ),
-                delegate: SliverChildBuilderDelegate((_, idx) {
-                  final (chunk, item) = _resultAt(idx);
-                  return PosterCard(
-                    focusNode: idx == 0 ? _firstResultFocusNode : null,
-                    title: item.title,
-                    posterUrl: item.posterUrl,
-                    remarks: item.remarks,
-                    score: item.score,
-                    siteBadge: item.siteName,
-                    playSources: item.playSources,
-                    isPanSource: chunk.isPanSite,
-                    onPosterInvalid: _handlePosterInvalid,
-                    onTap: () => widget.onOpenDetail(item),
-                  );
-                }, childCount: resultCount),
-              ),
-            ),
         ],
       ),
     );
@@ -1569,7 +2040,7 @@ class SearchPageState extends State<SearchPage> {
 
 class _SiteFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   _SiteFilterHeaderDelegate({
-    required this.chunks,
+    required this.entries,
     required this.selectedSiteFilter,
     required this.totalResultCount,
     required this.horizontalPadding,
@@ -1578,11 +2049,12 @@ class _SiteFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.firstPillFocusNode,
     this.onLeftEdge,
     this.clampTopEdge = false,
-  }) : _signature = chunks
-           .map((c) => '${c.siteKey}:${c.items.length}:${c.isPanSite}')
+  }) : _signature = entries
+           .map((e) => '${e.$1.siteKey}:${e.$2}:${e.$1.isPanSite}')
            .join('|');
 
-  final List<SearchChunk> chunks;
+  /// Sites with their visible (current relevance mode) result counts.
+  final List<(SearchChunk, int)> entries;
   final String selectedSiteFilter;
   final int totalResultCount;
   final double horizontalPadding;
@@ -1647,7 +2119,7 @@ class _SiteFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
             },
             onSelect: () => onSelectFilter(''),
           ),
-          for (final chunk in chunks) ...[
+          for (final (chunk, count) in entries) ...[
             const SizedBox(width: 8),
             CupoFocusPill(
               key: ValueKey('search_site_${chunk.siteKey}'),
@@ -1658,7 +2130,7 @@ class _SiteFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
                       color: CupoColors.gold,
                     )
                   : null,
-              label: '${chunk.siteName} (${chunk.items.length})',
+              label: '${chunk.siteName} ($count)',
               selected: selectedSiteFilter == chunk.siteKey,
               autoSelectOnFocus: true,
               fontSize: 12.5,

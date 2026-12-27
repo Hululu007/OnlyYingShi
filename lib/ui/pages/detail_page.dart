@@ -328,7 +328,15 @@ class _DetailPageState extends State<DetailPage> {
   bool _reversedOrder = false;
   int _selectedRouteIndex = 0;
   int _selectedChunkIndex = 0;
-  final List<VodItem> _sameTitleResults = [];
+
+  /// All aggregated same-title candidates with relevance scores against this
+  /// page's title. The old `title.contains(keyword)` filter kept every
+  /// longer title containing the name (and arrival order buried the exact
+  /// matches); now exact + high-relevance show by default, sorted first,
+  /// and low-relevance rows wait behind an expand toggle with counts.
+  final List<({VodItem item, double score, int seq})> _sameTitleResults = [];
+  int _sameTitleCardSeq = 0;
+  bool _sameTitleShowAll = false;
   bool _sameTitleSearching = false;
   bool _sameTitleDone = false;
   StreamSubscription<SearchChunk>? _sameTitleSub;
@@ -413,11 +421,11 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   void _startSameTitleSearch() {
+    if (widget.onSearchSameTitle != null) return;
     if (_sameTitleSearching || _sameTitleDone) return;
     final kw = TitleCleaner.cleanTitle(_vod.title);
     if (kw.isEmpty) return;
     final seq = ++_sameTitleSeq;
-    final targetKey = TitleCleaner.normalizeKey(kw);
     setState(() => _sameTitleSearching = true);
     _sameTitleSub?.cancel();
     _sameTitleSub = widget.sourceManager
@@ -432,19 +440,24 @@ class _DetailPageState extends State<DetailPage> {
               });
               return;
             }
-            final fresh = <VodItem>[];
+            final fresh = <({VodItem item, double score, int seq})>[];
             for (final item in chunk.items) {
               if (item.siteKey == _vod.siteKey && item.id == _vod.id) continue;
-              final key = TitleCleaner.normalizeKey(
-                TitleCleaner.cleanTitle(item.title),
-              );
-              if (key != targetKey && !key.contains(targetKey)) continue;
               if (_sameTitleResults.any(
-                (e) => e.siteKey == item.siteKey && e.id == item.id,
-              )) {
+                    (e) =>
+                        e.item.siteKey == item.siteKey && e.item.id == item.id,
+                  ) ||
+                  fresh.any(
+                    (e) =>
+                        e.item.siteKey == item.siteKey && e.item.id == item.id,
+                  )) {
                 continue;
               }
-              fresh.add(item);
+              fresh.add((
+                item: item,
+                score: TitleCleaner.titleRelevanceScore(kw, item.title),
+                seq: _sameTitleCardSeq++,
+              ));
             }
             if (fresh.isNotEmpty) {
               setState(() => _sameTitleResults.addAll(fresh));
@@ -467,11 +480,64 @@ class _DetailPageState extends State<DetailPage> {
         );
   }
 
+  int get _sameTitleHighCount => _sameTitleResults
+      .where((e) => e.score >= TitleCleaner.highRelevanceThreshold)
+      .length;
+
+  int get _sameTitleExactCount => _sameTitleResults
+      .where((e) => e.score >= TitleCleaner.exactRelevanceThreshold)
+      .length;
+
+  int get _sameTitleHiddenCount =>
+      _sameTitleResults.length - _sameTitleHighCount;
+
+  /// Exact 同名 first, then high relevance; low-relevance rows only when the
+  /// user expanded. Arrival order breaks ties.
+  List<({VodItem item, double score, int seq})> get _sameTitleVisible {
+    final visible = _sameTitleResults
+        .where(
+          (e) =>
+              _sameTitleShowAll ||
+              e.score >= TitleCleaner.highRelevanceThreshold,
+        )
+        .toList();
+    visible.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      return byScore != 0 ? byScore : a.seq.compareTo(b.seq);
+    });
+    return visible;
+  }
+
+  Widget? _buildSameTitleToggle() {
+    if (_sameTitleHiddenCount == 0) return null;
+    return CupoFocusPill(
+      key: const ValueKey('detail_same_title_toggle'),
+      label: _sameTitleShowAll
+          ? '只看精确/高相关（$_sameTitleHighCount 条）'
+          : '展开全部（另有 $_sameTitleHiddenCount 条低相关）',
+      selected: _sameTitleShowAll,
+      autoSelectOnFocus: false,
+      fontSize: 12.5,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      borderRadius: 10,
+      leading: Icon(
+        _sameTitleShowAll
+            ? Icons.filter_alt_rounded
+            : Icons.unfold_more_rounded,
+        size: 14,
+        color: CupoColors.gold,
+      ),
+      onSelect: () => setState(() => _sameTitleShowAll = !_sameTitleShowAll),
+    );
+  }
+
   Future<void> _openSameTitleResult(VodItem item) async {
     _sameTitleSub?.cancel();
     setState(() {
       _vod = _withOrderedRoutes(item);
       _sameTitleResults.clear();
+      _sameTitleCardSeq = 0;
+      _sameTitleShowAll = false;
       _sameTitleSearching = false;
       _sameTitleDone = false;
       _selectedRouteIndex = 0;
@@ -498,7 +564,7 @@ class _DetailPageState extends State<DetailPage> {
     if (!mounted) return;
     setState(() => _isFavorite = added);
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(added ? '已加入我的片单' : '已从我的片单移除')));
+        .showSnackBar(SnackBar(content: Text(added ? '已加入追剧' : '已从追剧移除')));
   }
 
   Future<void> _openPlayer({
@@ -638,6 +704,7 @@ class _DetailPageState extends State<DetailPage> {
         : (_meta?.year ?? '');
     final parsedScore =
         TitleCleaner.extractScore(_vod.score) ??
+        TitleCleaner.extractScore(_vod.remarks) ??
         ((_meta != null && _meta!.hasValidRating) ? _meta!.rating : null);
     final overview = _vod.content.isNotEmpty
         ? _vod.content
@@ -963,7 +1030,7 @@ class _DetailPageState extends State<DetailPage> {
             widget.onSearchSameTitle?.call(kw);
           },
           icon: const Icon(Icons.search_rounded, size: 18),
-          label: const Text('搜同名'),
+          label: const Text('聚合搜索'),
         ),
         OutlinedButton.icon(
           onPressed: () => setState(() => _reversedOrder = !_reversedOrder),
@@ -1001,6 +1068,8 @@ class _DetailPageState extends State<DetailPage> {
     if (_vod.playSources.isEmpty || activeSource == null) {
       final msg = _detailError.isNotEmpty
           ? _detailError
+          : widget.onSearchSameTitle != null
+          ? '当前站点未解析到可播放线路，点「聚合搜索同名」去全站聚合页换源播放。'
           : '当前站点未解析到可播放线路，已自动聚合搜索同名资源，点下面任意结果即可播放。';
       return Container(
         key: const ValueKey('detail_empty_error_card'),
@@ -1069,77 +1138,128 @@ class _DetailPageState extends State<DetailPage> {
               ),
             if (_sameTitleResults.isNotEmpty) ...[
               Text(
-                '可播放同名资源（${_sameTitleResults.length}）',
+                _sameTitleShowAll
+                    ? '同名资源（全部 ${_sameTitleResults.length} 条，含低相关 $_sameTitleHiddenCount 条）'
+                    : '可播放同名资源（精确 $_sameTitleExactCount 条 · 高相关共 $_sameTitleHighCount 条'
+                          '${_sameTitleHiddenCount > 0 ? ' · 已隐藏低相关 $_sameTitleHiddenCount 条' : ''}）',
                 style: const TextStyle(
                   color: CupoColors.textPrimary,
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (_buildSameTitleToggle() != null) ...[
+                const SizedBox(height: 8),
+                _buildSameTitleToggle()!,
+              ],
               const SizedBox(height: 10),
-              for (final item in _sameTitleResults.take(30))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: CupoFocusableBox(
-                    onTap: () => _openSameTitleResult(item),
-                    builder: (_, focused, hovered) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: focused || hovered
-                            ? CupoColors.surfaceElevated
-                            : CupoColors.canvas,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: focused ? Colors.white : CupoColors.hairline,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.play_circle_fill_rounded,
-                            color: CupoColors.red,
-                            size: 20,
+              if (_sameTitleVisible.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    '暂未找到精确/高相关同名资源，可展开全部查看低相关结果。',
+                    style: TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              for (final entry in _sameTitleVisible.take(50))
+                Builder(
+                  builder: (_) {
+                    final item = entry.item;
+                    final itemScore =
+                        TitleCleaner.extractScore(item.score) ??
+                        TitleCleaner.extractScore(item.remarks);
+                    final itemRemark = TitleCleaner.cleanRemarks(item.remarks);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: CupoFocusableBox(
+                        onTap: () => _openSameTitleResult(item),
+                        builder: (_, focused, hovered) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              TitleCleaner.cleanTitle(item.title),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: CupoColors.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
+                          decoration: BoxDecoration(
+                            color: focused || hovered
+                                ? CupoColors.surfaceElevated
+                                : CupoColors.canvas,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: focused
+                                  ? Colors.white
+                                  : CupoColors.hairline,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.play_circle_fill_rounded,
+                                color: CupoColors.red,
+                                size: 20,
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.siteName,
-                            style: const TextStyle(
-                              color: CupoColors.gold,
-                              fontSize: 12,
-                            ),
-                          ),
-                          if (item.remarks.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                item.remarks,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  TitleCleaner.cleanTitle(item.title),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: CupoColors.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                item.siteName,
                                 style: const TextStyle(
-                                  color: CupoColors.textSecondary,
+                                  color: CupoColors.gold,
                                   fontSize: 12,
                                 ),
                               ),
-                            ),
-                          ],
-                        ],
+                              if (itemScore != null) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  '★ ${itemScore.toStringAsFixed(1)}',
+                                  style: const TextStyle(
+                                    color: CupoColors.gold,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                              if (itemRemark.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    itemRemark,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: CupoColors.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
+                    );
+                  },
+                ),
+              if (_sameTitleVisible.length > 50)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    '仅显示前 50 条（共 ${_sameTitleVisible.length} 条），可用「聚合搜索」在聚合页查看全部。',
+                    style: const TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 12,
                     ),
                   ),
                 ),
@@ -1159,20 +1279,12 @@ class _DetailPageState extends State<DetailPage> {
               spacing: 12,
               runSpacing: 8,
               children: [
-                CupoTvActionButton(
-                  key: const ValueKey('detail_error_retry_btn'),
-                  variant: CupoTvActionButtonVariant.primary,
-                  icon: Icons.refresh_rounded,
-                  label: '重试加载',
-                  ensureVisibleOnFocus: true,
-                  onPressed: _loadMetadataAndDetail,
-                ),
                 if (widget.onSearchSameTitle != null)
                   CupoTvActionButton(
                     key: const ValueKey('detail_error_search_same_btn'),
-                    variant: CupoTvActionButtonVariant.secondary,
+                    variant: CupoTvActionButtonVariant.primary,
                     icon: Icons.search_rounded,
-                    label: '搜同名换源',
+                    label: '聚合搜索同名',
                     ensureVisibleOnFocus: true,
                     onPressed: () {
                       final kw = TitleCleaner.cleanTitle(_vod.title);
@@ -1180,6 +1292,16 @@ class _DetailPageState extends State<DetailPage> {
                       widget.onSearchSameTitle?.call(kw);
                     },
                   ),
+                CupoTvActionButton(
+                  key: const ValueKey('detail_error_retry_btn'),
+                  variant: widget.onSearchSameTitle != null
+                      ? CupoTvActionButtonVariant.secondary
+                      : CupoTvActionButtonVariant.primary,
+                  icon: Icons.refresh_rounded,
+                  label: '重试加载',
+                  ensureVisibleOnFocus: true,
+                  onPressed: _loadMetadataAndDetail,
+                ),
               ],
             ),
           ],

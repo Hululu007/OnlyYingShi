@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../live/live_models.dart';
+
 /// Only影视 only supports CatVod （猫源） sites: single-site JS spiders and
 /// Node aggregate bundles (both surface as [catvodJs] sites).
 enum SiteType {
@@ -24,6 +26,7 @@ class SiteConfig {
     this.order = 0,
     this.enabled = true,
     this.danmuSearchUrl = '',
+    this.indexs = false,
   });
 
   final String key;
@@ -41,7 +44,41 @@ class SiteConfig {
   final bool enabled;
   final String danmuSearchUrl;
 
+  /// Raw `indexs` marker from the subscription/bundle config. Index/info
+  /// entries (配置中心 / 资讯站) carry it and are not content sites.
+  final bool indexs;
+
   bool get isCatvodJs => type == SiteType.catvodJs;
+
+  static final RegExp _configCenterPattern = RegExp(
+    r'配置中心|源配置|config[_\- ]?center',
+    caseSensitive: false,
+  );
+  static final RegExp _infoSitePattern = RegExp(r'资讯|公告|更新日志|使用说明|帮助中心|免责声明');
+
+  /// The bundle's config-center pseudo-site: tapping it must open the
+  /// config-center web page (pan QR login), never browse/search it as
+  /// content (it used to aggregate-search the literal title `配置中心`).
+  bool get isConfigCenterSite =>
+      _configCenterPattern.hasMatch(name) || _configCenterPattern.hasMatch(key);
+
+  /// Info/index pseudo-site (`indexs` marker, or an info-style name).
+  bool get isInfoSite =>
+      indexs ||
+      _infoSitePattern.hasMatch(name) ||
+      _infoSitePattern.hasMatch(key);
+
+  /// Live-TV pseudo-site: a playlist URL (`.m3u`/`.txt`) or a 直播-named
+  /// non-JS entry from a cat config. Surfaced on the Live tab, never
+  /// browsed/searched as VOD content.
+  bool get isLiveSite {
+    final path = apiUrl.split(RegExp('[?#]')).first.toLowerCase();
+    if (path.endsWith('.m3u') || path.endsWith('.txt')) return true;
+    return name.contains('直播') && !path.endsWith('.js');
+  }
+
+  /// Real content site that can be browsed and aggregate-searched.
+  bool get isContentSite => !isConfigCenterSite && !isInfoSite && !isLiveSite;
 
   SiteConfig copyWith({
     String? key,
@@ -56,6 +93,7 @@ class SiteConfig {
     int? order,
     bool? enabled,
     String? danmuSearchUrl,
+    bool? indexs,
   }) {
     return SiteConfig(
       key: key ?? this.key,
@@ -70,6 +108,7 @@ class SiteConfig {
       order: order ?? this.order,
       enabled: enabled ?? this.enabled,
       danmuSearchUrl: danmuSearchUrl ?? this.danmuSearchUrl,
+      indexs: indexs ?? this.indexs,
     );
   }
 
@@ -86,6 +125,7 @@ class SiteConfig {
     'order': order,
     'enabled': enabled,
     if (danmuSearchUrl.isNotEmpty) 'danmuSearchUrl': danmuSearchUrl,
+    if (indexs) 'indexs': true,
   };
 
   factory SiteConfig.fromJson(Map<String, dynamic> json) {
@@ -106,6 +146,7 @@ class SiteConfig {
       order: json['order'] is num ? (json['order'] as num).toInt() : 0,
       enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
       danmuSearchUrl: (json['danmuSearchUrl'] ?? '').toString(),
+      indexs: json['indexs'] == true || json['indexs'] == 1,
     );
   }
 }
@@ -317,6 +358,7 @@ class MultiRepoConfig {
 class SubscriptionImportResult {
   const SubscriptionImportResult({
     this.sites = const [],
+    this.liveSources = const [],
     this.skippedJarCount = 0,
     this.skippedPythonCount = 0,
     this.warnings = const [],
@@ -330,6 +372,7 @@ class SubscriptionImportResult {
     List<SiteConfig>? effectiveSites,
   }) => SubscriptionImportResult(
     sites: effectiveSites ?? sites,
+    liveSources: liveSources,
     skippedJarCount: skippedJarCount,
     skippedPythonCount: skippedPython ?? skippedPythonCount,
     warnings: messages ?? warnings,
@@ -337,6 +380,9 @@ class SubscriptionImportResult {
   );
 
   final List<SiteConfig> sites;
+
+  /// Live playlists auto-detected from the config (`lives` array / 直播站).
+  final List<LiveSourceConfig> liveSources;
   final int skippedJarCount;
   final int skippedPythonCount;
   bool get usable => sites.isNotEmpty;
@@ -359,6 +405,8 @@ class SubscriptionImportResult {
 
   Map<String, dynamic> toJson() => {
     'sites': sites.map((s) => s.toJson()).toList(),
+    if (liveSources.isNotEmpty)
+      'liveSources': liveSources.map((s) => s.toJson()).toList(),
     'skippedJarCount': skippedJarCount,
     'skippedPythonCount': skippedPythonCount,
     'warnings': warnings,
@@ -386,8 +434,19 @@ class SubscriptionImportResult {
         Map<String, dynamic>.from(json['multiRepo'] as Map),
       );
     }
+    final liveSources = <LiveSourceConfig>[];
+    if (json['liveSources'] is List) {
+      for (final item in json['liveSources'] as List) {
+        if (item is Map) {
+          liveSources.add(
+            LiveSourceConfig.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
     return SubscriptionImportResult(
       sites: sites,
+      liveSources: liveSources,
       skippedPythonCount: (json['skippedPythonCount'] as num?)?.toInt() ?? 0,
       skippedJarCount: json['skippedJarCount'] is num
           ? (json['skippedJarCount'] as num).toInt()
