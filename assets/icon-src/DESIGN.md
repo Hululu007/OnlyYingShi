@@ -101,3 +101,26 @@ banner 在 2560×1440（8 倍）下绘制后缩小。边缘无锯齿、无位图
 Windows ico（16–256 多尺寸）、Mac appiconset 16–1024（Flutter Mac
 用 PNG 集，无单独 .icns）、iOS 全尺寸（无 alpha）。
 二进制资产按现有机制 base64 存 tool/binary-assets/，CI 解码还原。
+
+## 定版更新（2026-12-27）：红 O 加粗版全平台替换
+
+定版源图 `Only-Icon-Bold-HD.png`（2048×2048，黑底、圆角图标本体居中，
+红 O 加粗 0.8 倍版）。只裁切缩放原图、不重画字母：实测本体外接框
+x 455–1592、y 472–1575（1138×1104，中心正好在画布中心），圆角半径
+拟合约 246；本体宽高比 1.031 保留不拉伸，方形画布中宽度满幅、高度
+居中（上下各约 1.5% 留白），圆角外切透明（预乘 alpha 缩放防黑边）。
+
+派生规则（36 个二进制文件 + 36 个 .b64 镜像同步）：
+
+- `icon-1024/512.png`：本体满幅，RGBA 透明四角（旧版本体仅占 60%，已改）。
+- `icon-foreground-1024.png`：本体宽缩至画布 60%（614px）居中、透明底，
+  落在 adaptive 66/108 安全圆内；`icon-background-1024.png` 为纯色
+  黑曜石 `#0A0B0E` 不透明。安卓 drawable-xxxhdpi 前景/背景 432 同规则。
+- `tv-banner-320x180.png`：`#0A0B0E` 底 + 本体高 160 居中，RGB 不透明；
+  同图作安卓 `drawable-xhdpi/tv_banner_png.png`。
+- 安卓 legacy mipmap 五档 48/72/96/144/192，RGBA 透明四角。
+- iOS AppIcon 15 个尺寸全部 RGB 无 alpha 通道（压平到 `#0A0B0E`）。
+- macOS appiconset 16/32/64/128/256/512/1024，RGBA 透明四角。
+- Windows `app_icon.ico` 含 16/24/32/48/64/128/256 七档。
+- 全部文件按现有机制 base64（76 字符换行）镜像到 `tool/binary-assets/`，
+  逐一解码与原文件 SHA-256 比对一致；LaunchImage 与 gradle wrapper 未动。
