@@ -77,6 +77,7 @@ class BrowsePageState extends State<BrowsePage>
   /// on wide layouts the side rail eats part of the screen, and
   /// using MediaQuery width left a gap / overshoot between panes.
   double _pageWidth = 0;
+  double _stripLeftPad = 16;
   bool _pillMeasureScheduled = false;
 
   String _selectedTypeId = '';
@@ -202,7 +203,41 @@ class BrowsePageState extends State<BrowsePage>
   void _onPageScroll() {
     if (!_pageController.hasClients) return;
     final page = _pageController.page;
-    if (page != null) _pageFraction.value = page;
+    if (page == null) return;
+    _pageFraction.value = page;
+    _revealIndicator(page);
+  }
+
+  /// v1.3.0: red capsule follows each pill exactly; the strip only
+  /// scrolls when the capsule nears an edge, revealing later pills.
+  /// (Before, the strip never scrolled during a swipe, so the
+  /// capsule slid off-screen and looked fixed in the middle.)
+  void _revealIndicator(double page, {bool animate = false}) {
+    if (!_categoryScrollController.hasClients) return;
+    final rect = _indicatorRect(page);
+    if (rect == null) return;
+    final pos = _categoryScrollController.position;
+    const margin = 16.0;
+    final left = rect.left + _stripLeftPad;
+    final right = rect.right + _stripLeftPad;
+    double? target;
+    if (left - pos.pixels < margin) {
+      target = left - margin;
+    } else if (right - pos.pixels > pos.viewportDimension - margin) {
+      target = right - pos.viewportDimension + margin;
+    }
+    if (target == null) return;
+    target = target.clamp(0.0, pos.maxScrollExtent);
+    if ((target - pos.pixels).abs() < 0.5) return;
+    if (animate) {
+      _categoryScrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _categoryScrollController.jumpTo(target);
+    }
   }
 
   void _onPageChanged(int index) {
@@ -1020,6 +1055,7 @@ class BrowsePageState extends State<BrowsePage>
     final rightInset = viewPadding.right;
     final bottomInset = viewPadding.bottom;
     final leftPad = isWide ? 32.0 : 16.0;
+    _stripLeftPad = leftPad;
     final rightPad = (isWide ? 32.0 : 16.0) + rightInset;
     final categories = widget.sourceManager.homeData.categories;
     final preview = _previewItem ?? (_items.isNotEmpty ? _items.first : null);
@@ -1116,13 +1152,7 @@ class BrowsePageState extends State<BrowsePage>
                 key: const ValueKey('browse_category_strip'),
                 child: ValueListenableBuilder<double>(
                   valueListenable: _pageFraction,
-                  builder: (_, page, _) => Transform.translate(
-                    key: const ValueKey('browse_category_strip_transform'),
-                    offset: Offset(
-                      (-(page - _categoryIndex) * 18).clamp(-18.0, 18.0),
-                      0,
-                    ),
-                    child: Padding(
+                  builder: (_, page, _) => Padding(
                       padding: EdgeInsets.only(
                         top: preview == null ? topInset : 0,
                       ),
@@ -1306,7 +1336,6 @@ class BrowsePageState extends State<BrowsePage>
                         ),
                       ),
                     ),
-                  ),
                 ),
               ),
             Expanded(
@@ -1684,10 +1713,15 @@ class BrowsePageState extends State<BrowsePage>
                                           .isPanSiteKey(item.siteKey),
                                       onHighlight: () => _updatePreview(item),
                                       // 豆瓣推荐聚搜全部站源；已选站源直进详情。
-                                      onTap: () => _isDoubanSite
-                                          ? (widget.onOpenAggregate ??
-                                                widget.onOpenDetail)(item)
-                                          : widget.onOpenDetail(item),
+                                      onTap: () =>
+                                          (_isDoubanSite ||
+                                                  DoubanDiscoveryEngine
+                                                      .isDoubanSiteKey(
+                                                        item.siteKey,
+                                                      ))
+                                              ? (widget.onOpenAggregate ??
+                                                    widget.onOpenDetail)(item)
+                                              : widget.onOpenDetail(item),
                                     );
                                     if (idx < columns) {
                                       return Focus(

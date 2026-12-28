@@ -3590,6 +3590,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
         useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3756,6 +3757,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
         useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3904,6 +3906,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         context: context,
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
+        useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             final s = storage.danmakuSettings;
@@ -5161,6 +5165,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
         useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (_) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             Widget row(String label, List<Widget> controls) => Padding(
@@ -5529,6 +5534,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         context: context,
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
+        useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -5598,6 +5605,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
         useSafeArea: true,
+        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -5815,7 +5823,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: CupoColors.surface,
         isScrollControlled: true,
         useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 900),
+        constraints: const BoxConstraints(maxWidth: 720),
         builder: (ctx) => DraggableScrollableSheet(
           expand: false,
           initialChildSize: isCompactHeight ? 0.82 : 0.62,
@@ -6364,6 +6372,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       backgroundColor: CupoColors.surface,
       isScrollControlled: true,
       useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

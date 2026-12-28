@@ -316,7 +316,7 @@ void main() {
   });
 
   testWidgets(
-    'home swipe: PageView single driver, strip slight shift, zero overlap',
+    'home swipe: PageView single driver, capsule follows pill, zero overlap',
     (WidgetTester tester) async {
       final env = await _createSeededTvEnv(tester);
       addTearDown(() => env.tempDir.deleteSync(recursive: true));
@@ -353,14 +353,11 @@ void main() {
         currentRect.intersect(snapshotRect).width,
         lessThanOrEqualTo(1.0),
       );
-      final stripDx = tester
-          .widget<Transform>(
-            find.byKey(const ValueKey('browse_category_strip_transform')),
-          )
-          .transform
-          .getTranslation()
-          .x;
-      expect(stripDx.abs(), lessThanOrEqualTo(18.01));
+      // v1.3.0: no strip transform; capsule itself follows pills.
+      expect(
+        find.byKey(const ValueKey('browse_category_strip_transform')),
+        findsNothing,
+      );
       expect(
         find.byKey(const ValueKey('browse_category_indicator')),
         findsOneWidget,
