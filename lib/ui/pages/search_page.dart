@@ -734,11 +734,11 @@ class SearchPageState extends State<SearchPage> {
     );
   }
 
-  /// Sites that take part in aggregate search, in stable priority order
-  /// (wogg, then pan/direct per cloud binding, then the rest) so the rail
-  /// never reshuffles while results stream in.
+  /// Sites that take part in aggregate search, in the user's settings
+  /// （站源管理） order exactly as shown there (v1.3.2): the left rail
+  /// must not reshuffle by priority group.
   List<SiteConfig> get _searchableSites {
-    final sites = widget.sourceManager.sites
+    return widget.sourceManager.sites
         .where(
           (s) =>
               s.enabled &&
@@ -747,21 +747,6 @@ class SearchPageState extends State<SearchPage> {
               !DoubanDiscoveryEngine.isDoubanSiteKey(s.key),
         )
         .toList();
-    int groupOf(SiteConfig s) {
-      if (SourceManager.isWoggPrioritySite(siteName: s.name, siteKey: s.key)) {
-        return 0;
-      }
-      final pan = widget.sourceManager.isPanSiteKey(s.key) ?? false;
-      if (widget.sourceManager.hasCloudDriveBound) return pan ? 1 : 2;
-      return pan ? 2 : 1;
-    }
-
-    final indexed = sites.asMap().entries.toList()
-      ..sort((a, b) {
-        final byGroup = groupOf(a.value).compareTo(groupOf(b.value));
-        return byGroup != 0 ? byGroup : a.key.compareTo(b.key);
-      });
-    return [for (final e in indexed) e.value];
   }
 
   int get _totalSearchableSites => _searchableSites.length;

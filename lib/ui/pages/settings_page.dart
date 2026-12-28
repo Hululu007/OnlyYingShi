@@ -304,7 +304,7 @@ class SettingsPageState extends State<SettingsPage> {
         builder: (context, setLocal) => AlertDialog(
           title: const Text('添加订阅'),
           content: SizedBox(
-            width: 440,
+            width: 360,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -797,7 +797,7 @@ class SettingsPageState extends State<SettingsPage> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('导出备份'),
           content: SizedBox(
-            width: 440,
+            width: 360,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -972,7 +972,7 @@ class SettingsPageState extends State<SettingsPage> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('导入备份预览'),
           content: SizedBox(
-            width: 440,
+            width: 360,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1093,7 +1093,7 @@ class SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: SizedBox(
-          width: 440,
+          width: 360,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1140,7 +1140,7 @@ class SettingsPageState extends State<SettingsPage> {
         builder: (ctx) => AlertDialog(
           title: const Text('选择要配置的猫源整包'),
           content: SizedBox(
-            width: 420,
+            width: 360,
             child: ListView.separated(
               shrinkWrap: true,
               itemCount: bundleUrls.length,
@@ -3206,7 +3206,7 @@ class SettingsPageState extends State<SettingsPage> {
           return AlertDialog(
             title: const Text('弹幕设置'),
             content: SizedBox(
-              width: 460,
+              width: 360,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -4854,7 +4854,7 @@ class _PasteCookieDialogState extends State<_PasteCookieDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
-        width: 460,
+        width: 360,
         child: TextField(
           controller: _ctrl,
           maxLines: 5,

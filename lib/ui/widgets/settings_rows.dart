@@ -265,7 +265,7 @@ class SettingsRow extends StatelessWidget {
                 ),
               ),
             ),
-          if (showChevron) ...[
+          if (showChevron && onTap != null) ...[
             const SizedBox(width: 4),
             Icon(
               Icons.chevron_right_rounded,

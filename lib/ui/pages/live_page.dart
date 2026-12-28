@@ -143,7 +143,7 @@ class _LivePageState extends State<LivePage> {
       builder: (ctx) => AlertDialog(
         title: const Text('导入直播源'),
         content: SizedBox(
-          width: 420,
+          width: 360,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

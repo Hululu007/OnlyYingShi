@@ -12,9 +12,7 @@ void main() {
   test('v1.3.0 douban item aggregates, site item detail', () {
     final s = File('lib/ui/pages/browse_page.dart').readAsStringSync();
     expect(
-      s.contains(
-        'isDoubanSiteKey(\n                                                        item.siteKey,',
-      ),
+      s.contains('shouldAggregateOnTap('),
       isTrue,
     );
   });
@@ -25,7 +23,7 @@ void main() {
   });
   test('v1.3.0 version synced', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.3.1+32'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.3.2+33'),
       isTrue,
     );
   });

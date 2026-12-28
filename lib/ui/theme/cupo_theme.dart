@@ -81,6 +81,9 @@ abstract final class CupoTheme {
       // obsidian + red-accent glass style (full audit in
       // docs/DIALOG-AUDIT-v1.2.8.md); no bare Material dialogs.
       dialogTheme: DialogThemeData(
+        // v1.3.2: dialogs narrow (max 400) with generous inset.
+        insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 32),
+        constraints: const BoxConstraints(maxWidth: 400),
         backgroundColor: const Color(0xF214171F),
         surfaceTintColor: Colors.transparent,
         barrierColor: Colors.black.withValues(alpha: 0.55),
@@ -247,6 +250,18 @@ abstract final class CupoTheme {
             }
             return null;
           }),
+        ),
+      ),
+      // v1.3.2: selected chips red, never the gold secondary default.
+      chipTheme: ChipThemeData(
+        backgroundColor: CupoColors.surfaceElevated,
+        selectedColor: CupoColors.red,
+        checkmarkColor: Colors.white,
+        labelStyle: const TextStyle(color: CupoColors.textPrimary),
+        secondaryLabelStyle: const TextStyle(color: Colors.white),
+        side: const BorderSide(color: CupoColors.hairlineStrong),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
       switchTheme: SwitchThemeData(

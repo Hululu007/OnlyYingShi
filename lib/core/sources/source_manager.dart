@@ -220,13 +220,28 @@ class SourceManager extends ChangeNotifier {
     return LivePlaylistParser.parse(text);
   }
 
-  /// Built-in Douban Discovery virtual site pinned #1 followed by all
-  /// playable content sites. Config-center / info (`indexs`) pseudo-sites
-  /// are excluded: they are not browsable content.
+  /// Built-in Douban Discovery virtual site pinned #1 followed by every
+  /// enabled bundle site in settings order, including info (`indexs`)
+  /// sites such as the bundle's own recommendation / calendar entries
+  /// (v1.3.2: cat-bundle sites must all show unless the user disabled
+  /// them). Only config-center and live pseudo-sites stay out (they have
+  /// their own pinned entries / tab).
   List<SiteConfig> get allBrowsableSites => List<SiteConfig>.unmodifiable([
     DoubanDiscoveryEngine.virtualSite,
-    ..._sites.where((s) => s.isContentSite && s.enabled),
+    ..._sites.where(
+      (s) => s.enabled && !s.isConfigCenterSite && !s.isLiveSite,
+    ),
   ]);
+
+  /// Cover-tap routing by site TYPE, never by name (v1.3.2): info/index
+  /// sites (built-in Douban wall, bundle `indexs` recommendation /
+  /// calendar, whatever a given bundle calls them) aggregate-search;
+  /// content sites go straight to detail.
+  bool shouldAggregateOnTap(String siteKey) {
+    if (DoubanDiscoveryEngine.isDoubanSiteKey(siteKey)) return true;
+    final site = _findSiteByKey(siteKey);
+    return site != null && site.isInfoSite && !site.isConfigCenterSite;
+  }
 
   MultiRepoConfig? get multiRepoConfig => _multiRepoConfig;
   bool get isMultiRepo => _multiRepoConfig?.isMultiRepo ?? false;

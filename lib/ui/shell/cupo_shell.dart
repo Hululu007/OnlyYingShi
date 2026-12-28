@@ -758,7 +758,7 @@ class _CupoShellState extends State<CupoShell>
   }
 
   Future<void> _openDetail(VodItem item) async {
-    if (DoubanDiscoveryEngine.isDoubanSiteKey(item.siteKey)) {
+    if (widget.sourceManager.shouldAggregateOnTap(item.siteKey)) {
       await _openAggregateSearch(item);
       return;
     }
@@ -782,7 +782,7 @@ class _CupoShellState extends State<CupoShell>
   }
 
   Future<void> _playItemDirect(VodItem item) async {
-    if (DoubanDiscoveryEngine.isDoubanSiteKey(item.siteKey)) {
+    if (widget.sourceManager.shouldAggregateOnTap(item.siteKey)) {
       await _openAggregateSearch(item);
       return;
     }
@@ -1504,7 +1504,9 @@ class _CupoShellState extends State<CupoShell>
                               ),
                             ),
                             Text(
-                              isDouban ? '内置影院发现 · 点击聚搜播放' : '片源站',
+                              isDouban
+                                  ? '内置影院发现 · 点击聚搜播放'
+                                  : (s.isInfoSite ? '资讯站 · 点击聚搜播放' : '片源站'),
                               style: const TextStyle(
                                 color: CupoColors.textMuted,
                                 fontSize: 11,

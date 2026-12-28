@@ -1712,13 +1712,12 @@ class BrowsePageState extends State<BrowsePage>
                                       isPanSource: widget.sourceManager
                                           .isPanSiteKey(item.siteKey),
                                       onHighlight: () => _updatePreview(item),
-                                      // 豆瓣推荐聚搜全部站源；已选站源直进详情。
+                                      // 按站源类型：资讯站聚搜，片源站直进详情。
                                       onTap: () =>
-                                          (_isDoubanSite ||
-                                                  DoubanDiscoveryEngine
-                                                      .isDoubanSiteKey(
-                                                        item.siteKey,
-                                                      ))
+                                          widget.sourceManager
+                                                  .shouldAggregateOnTap(
+                                                    item.siteKey,
+                                                  )
                                               ? (widget.onOpenAggregate ??
                                                     widget.onOpenDetail)(item)
                                               : widget.onOpenDetail(item),
