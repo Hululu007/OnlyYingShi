@@ -156,7 +156,7 @@ class CinemaBackdrop extends StatelessWidget {
               ),
               layoutBuilder: (currentChild, previousChildren) => Stack(
                 fit: StackFit.expand,
-                children: [...previousChildren, ?currentChild],
+                children: [?currentChild], // no stacked previous frame: prevents title/poster ghost overlap
               ),
               child: hasLandscapeStill
                   ? _ModeALandscapeStill(key: stageKey, url: backdropUrl)
@@ -232,7 +232,9 @@ class CinemaBackdrop extends StatelessWidget {
           ),
           layoutBuilder: (currentChild, previousChildren) => Stack(
             fit: StackFit.expand,
-            children: [...previousChildren, ?currentChild],
+            children: [
+              ?currentChild,
+            ], // no stacked previous frame: prevents title/poster ghost overlap
           ),
           child: hasLandscapeStill
               ? _ModeALandscapeStill(key: stageKey, url: backdropUrl)

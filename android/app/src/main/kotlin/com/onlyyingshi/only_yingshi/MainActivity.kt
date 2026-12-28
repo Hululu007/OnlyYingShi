@@ -3,6 +3,8 @@ package com.onlyyingshi.only_yingshi
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.ActivityManager
+import android.app.PictureInPictureParams
+import android.util.Rational
 import android.app.ApplicationExitInfo
 import android.app.UiModeManager
 import android.content.Context
@@ -137,6 +139,11 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isAndroidTv" -> result.success(profile["isTv"])
+                    "enterPictureInPicture" -> result.success(try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+                        } else false
+                    } catch (e: Exception) { false })
                     "getDeviceProfile" -> result.success(profile)
                     "getCrashDiagnostics" -> {
                         val app = applicationContext

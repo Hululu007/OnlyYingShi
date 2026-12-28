@@ -60,6 +60,7 @@ class SearchPageState extends State<SearchPage> {
   static final RegExp _cjkPattern = RegExp(r'[\u4e00-\u9fff]');
 
   late final ScrollController _scrollController;
+  final ScrollController _siteRailController = ScrollController();
   late final bool _ownsScrollController;
   final TextEditingController _controller = TextEditingController();
   final GlobalKey<TvSearchKeyboardState> _tvKeyboardKey =
@@ -209,6 +210,7 @@ class SearchPageState extends State<SearchPage> {
     _firstSiteFilterFocusNode.dispose();
     _emptyQrFocusNode.dispose();
     _controller.dispose();
+    _siteRailController.dispose();
     if (_ownsScrollController) {
       _scrollController.dispose();
     }
@@ -404,6 +406,7 @@ class SearchPageState extends State<SearchPage> {
   }) {
     final kw = rawKeyword.trim();
     if (kw.isEmpty) return;
+    if (_siteRailController.hasClients) _siteRailController.jumpTo(0);
 
     _tvAutoSearchDebounce?.cancel();
     _searchSub?.cancel();
@@ -823,6 +826,7 @@ class SearchPageState extends State<SearchPage> {
               ),
             ),
             child: ListView(
+              controller: _siteRailController,
               padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
               children: [
                 _buildSiteRailTile(

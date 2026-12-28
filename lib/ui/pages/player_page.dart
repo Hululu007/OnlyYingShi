@@ -129,6 +129,7 @@ class PlayerPage extends StatefulWidget {
     int bitrateBps = 0,
     String audioCodec = '',
     int audioChannels = 0,
+    String videoCodec = '',
   }) {
     final badges = <String>[];
     final longSide = width > height ? width : height;
@@ -154,6 +155,20 @@ class PlayerPage extends StatefulWidget {
         primaries.toLowerCase().contains('2020') ||
         label.contains('hdr')) {
       badges.add('HDR');
+    }
+    final vc = videoCodec.toLowerCase();
+    if (vc.contains('hevc') || vc.contains('265')) {
+      badges.add('H265');
+    } else if (vc.contains('264') || vc.contains('avc')) {
+      badges.add('H264');
+    } else if (vc.contains('av1')) {
+      badges.add('AV1');
+    }
+    if (label.contains('web-dl') || label.contains('webdl')) {
+      badges.add('WEB-DL');
+    }
+    if (label.contains('mp4')) {
+      badges.add('MP4');
     }
     if (fps >= 20) badges.add('${fps.round()}fps');
     if (bitrateBps > 0) {
@@ -265,6 +280,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double _badgeFps = 0;
   int _badgeBitrateBps = 0;
   String _badgeAudioCodec = '';
+  String _badgeVideoCodec = '';
   int _badgeAudioChannels = 0;
   var _chapterQuery = (token: -1, retry: false);
   var _hwdecQuery = (token: -1, retry: false);
@@ -1756,6 +1772,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final video = _player?.state.track.video;
     if ((video?.fps ?? 0) > 0) _badgeFps = video!.fps!;
     if ((video?.bitrate ?? 0) > 0) _badgeBitrateBps = video!.bitrate!;
+    if ((video?.codec ?? '').isNotEmpty) _badgeVideoCodec = video!.codec!;
     final audio = _player?.state.track.audio;
     if ((audio?.codec ?? '').isNotEmpty) _badgeAudioCodec = audio!.codec!;
     if ((audio?.channelscount ?? 0) > 0) {
@@ -1772,6 +1789,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       bitrateBps: _badgeBitrateBps,
       audioCodec: _badgeAudioCodec,
       audioChannels: _badgeAudioChannels,
+      videoCodec: _badgeVideoCodec,
     );
     if (badges.join('|') != _mediaBadges.join('|')) {
       setState(() => _mediaBadges = badges);
@@ -5393,7 +5411,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
                 if (_danmakuItems.isNotEmpty &&
                     widget.sourceManager.storage.danmakuSettings.enabled)
-                  Positioned.fill(
+                  Positioned(
+                    top: 76,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
                     child: DanmakuOverlay(
                       items: _danmakuItems,
                       settings: widget.sourceManager.storage.danmakuSettings,
@@ -5873,6 +5895,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   /// Right-side vertical icon rail (reference layout): danmaku,
   /// subtitles, aspect, episodes — glass circles, our theme.
+  Future<void> _enterPictureInPicture() async {
+    try {
+      final ok = await const MethodChannel('com.cupo.x/device')
+          .invokeMethod<bool>('enterPictureInPicture');
+      if (ok != true && mounted) _showHudHint('当前设备不支持画中画');
+    } catch (_) {
+      if (mounted) _showHudHint('当前设备不支持画中画');
+    }
+  }
+
   Widget _buildRightIconRail() {
     Widget railButton(
       String key,
@@ -5920,10 +5952,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     _showTracksDialog,
                   ),
                   railButton(
-                    'player_rail_aspect_btn',
-                    Icons.aspect_ratio_rounded,
-                    '画面比例',
-                    _cycleAspectRatio,
+                    'player_rail_pip_btn',
+                    Icons.picture_in_picture_alt_rounded,
+                    '画中画',
+                    _enterPictureInPicture,
                   ),
                   railButton(
                     'player_rail_episodes_btn',
@@ -6033,9 +6065,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return IgnorePointer(
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 72, 12, 0),
+          padding: const EdgeInsets.fromLTRB(
+            98,
+            62,
+            84,
+            0,
+          ), // under title, avoid right rail
           child: Align(
-            alignment: Alignment.topRight,
+            alignment: Alignment.topLeft,
             child: AnimatedOpacity(
               key: const ValueKey('player_media_badges_opacity'),
               opacity: _showOsd ? 1.0 : 0.0,
@@ -6047,7 +6084,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 curve: Curves.easeOutCubic,
                 child: Wrap(
                   key: const ValueKey('player_media_badges'),
-                  alignment: WrapAlignment.end,
+                  alignment: WrapAlignment.start,
                   spacing: 6,
                   runSpacing: 4,
                   children: [
@@ -6227,7 +6264,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   children: [
                     Row(children: controls),
                     Wrap(
-                      alignment: WrapAlignment.end,
+                      alignment: WrapAlignment.start,
                       runSpacing: 4,
                       children: badges,
                     ),
@@ -6420,12 +6457,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(width: 8),
                               ],
-                              _OsdPillButton(
-                                key: const ValueKey('player_osd_tracks_btn'),
-                                label: '音轨/字幕',
-                                onTap: _showTracksDialog,
-                              ),
-                              const SizedBox(width: 8),
+
                               _OsdPillButton(
                                 key: const ValueKey('player_osd_aspect_btn'),
                                 focusNode: _osdAspectFocusNode,
@@ -6434,12 +6466,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     _aspectMode !=
                                     PlayerAspectSpec.fitOriginal.id,
                                 onTap: _cycleAspectRatio,
-                              ),
-                              const SizedBox(width: 8),
-                              _OsdPillButton(
-                                key: const ValueKey('player_osd_drawer_btn'),
-                                label: '选集',
-                                onTap: _showEpisodeDrawer,
                               ),
                               if (_isDesktop && !isTv) ...[
                                 const SizedBox(width: 6),

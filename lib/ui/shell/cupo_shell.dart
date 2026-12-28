@@ -694,6 +694,8 @@ class _CupoShellState extends State<CupoShell>
       const SnackBar(
         content: Text('再按一次返回键退出 Only影视'),
         duration: Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(24, 0, 24, 132),
       ),
     );
   }

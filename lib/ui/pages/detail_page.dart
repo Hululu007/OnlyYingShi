@@ -839,7 +839,12 @@ class _DetailPageState extends State<DetailPage> {
                       title: cleanTitle,
                       posterUrl: _vod.posterUrl,
                       meta: _meta,
-                      height: isWide ? 440 : 336,
+                      height:
+                          (_vod.posterUrl.trim().isEmpty &&
+                              (_meta?.backdropUrl.trim().isEmpty ?? true) &&
+                              (_meta?.posterUrl.trim().isEmpty ?? true))
+                          ? (isWide ? 260 : 220)
+                          : (isWide ? 440 : 336),
                       overlay: SafeArea(
                         bottom: false,
                         child: Padding(

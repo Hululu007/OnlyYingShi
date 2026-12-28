@@ -39,29 +39,70 @@ class MediaBadgeChip extends StatelessWidget {
     if (l == 'dts' || label.contains('声道')) {
       return (Icons.speaker_rounded, const Color(0xFF90CAF9));
     }
+    if (l.contains('265') || l.contains('264') || l.contains('av1')) {
+      return (Icons.movie_creation_outlined, Colors.white);
+    }
+    if (l.contains('mp4') || l.contains('web')) {
+      return (Icons.file_download_outlined, Colors.white);
+    }
     return (Icons.high_quality_rounded, Colors.white);
   }
 
   @override
   Widget build(BuildContext context) {
+    final asset = assetFor(label);
+    if (asset != null) {
+      return Image.asset(
+        asset,
+        height: 16,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) => _textChip(),
+      );
+    }
+    return _textChip();
+  }
+
+  static String? assetFor(String label) {
+    final l = label.toLowerCase();
+    const map = {
+      '4k': '4k',
+      '1080p': '1080p',
+      '720p': '720p',
+      'hdr': 'hdr',
+      '杜比视界': 'dolby-vision',
+      '全景声': 'atmos',
+      'dts': 'dts',
+      'h265': 'hevc',
+      'av1': 'av1',
+      'mp4': 'mp4',
+      '5.1声道': '5-1',
+    };
+    final name = map[l] ?? map[label];
+    return name == null ? null : 'assets/badges/$name.png';
+  }
+
+  Widget _textChip() {
     final (icon, accent) = styleFor(label);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(4),
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(7, 4, 9, 4),
+          padding: const EdgeInsets.fromLTRB(5, 2, 6, 2),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Colors.black.withValues(alpha: 0.62),
-                Colors.black.withValues(alpha: 0.42),
+                Colors.black.withValues(alpha: 0.45),
+                Colors.black.withValues(alpha: 0.30),
               ],
             ),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: accent.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.75),
+              width: 0.8,
+            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.35),
@@ -73,15 +114,15 @@ class MediaBadgeChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 13, color: accent),
+              Icon(icon, size: 11, color: Colors.white),
               const SizedBox(width: 4),
               Text(
                 label,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 11,
+                  fontSize: 10,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
+                  letterSpacing: 0.6,
                   height: 1,
                 ),
               ),

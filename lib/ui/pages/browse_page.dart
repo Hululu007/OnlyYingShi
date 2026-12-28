@@ -474,6 +474,10 @@ class BrowsePageState extends State<BrowsePage>
 
   void _onSwipeDragStart(DragStartDetails _) {
     _swipeAnim.stop();
+    if (!_swipeCommitting) {
+      _swipeOffset.value = 0;
+      _swipeRaw = 0;
+    }
     _swipeAnimating = false;
     _swipeCommitting = false;
     _swipeRaw = _swipeOffset.value;
@@ -548,14 +552,16 @@ class BrowsePageState extends State<BrowsePage>
       curve: Curves.easeInCubic,
       onDone: () {
         if (!mounted) return;
-        _selectCategory(categories[next].typeId, settledImmediately: true);
-        if (_categoryScrollController.hasClients) {
-          final target = (next * 104.0).clamp(
-            0.0,
-            _categoryScrollController.position.maxScrollExtent,
-          );
-          _categoryScrollController.animateTo(
-            target,
+        _selectCategory(
+          categories[next].typeId,
+          settledImmediately: true,
+          openFilterByDefault: false,
+        );
+        final catCtx = _nodeForCategory(categories[next].typeId).context;
+        if (catCtx != null) {
+          Scrollable.ensureVisible(
+            catCtx,
+            alignment: 0.5,
             duration: const Duration(milliseconds: 280),
             curve: Curves.easeOutCubic,
           );
@@ -566,7 +572,12 @@ class BrowsePageState extends State<BrowsePage>
         _animateSwipeOffset(
           0,
           duration: const Duration(milliseconds: 280),
-          onDone: () => _swipeCommitting = false,
+          onDone: () {
+            _swipeCommitting = false;
+            _swipeOffset.value = 0;
+            _swipeRaw = 0;
+            _swipePillProgress = 0;
+          },
         );
       },
     );
@@ -579,6 +590,7 @@ class BrowsePageState extends State<BrowsePage>
   Future<void> _selectCategory(
     String typeId, {
     bool settledImmediately = false,
+    bool openFilterByDefault = true,
   }) async {
     _requestSeq++;
     _settleTimer?.cancel();
@@ -586,7 +598,8 @@ class BrowsePageState extends State<BrowsePage>
     final matchedCat = widget.sourceManager.homeData.categories
         .where((c) => c.typeId == typeId)
         .firstOrNull;
-    final openByDefault = matchedCat?.typeName.contains('筛选') ?? false;
+    final openByDefault =
+        openFilterByDefault && (matchedCat?.typeName.contains('筛选') ?? false);
     if (settledImmediately || _settledTypeId.isEmpty) {
       _settledTypeId = typeId;
       _recentTransientSwitch = false;
@@ -857,10 +870,12 @@ class BrowsePageState extends State<BrowsePage>
       onHorizontalDragCancel: _onSwipeDragCancel,
       child: ValueListenableBuilder<double>(
         valueListenable: _swipeOffset,
-        builder: (_, offset, child) => Transform.translate(
-          key: const ValueKey('browse_swipe_transform'),
-          offset: Offset(offset, 0),
-          child: child,
+        builder: (_, offset, child) => ClipRect(
+          child: Transform.translate(
+            key: const ValueKey('browse_swipe_transform'),
+            offset: Offset(offset, 0),
+            child: child,
+          ),
         ),
         child: CustomScrollView(
           key: const PageStorageKey('cupo_browse_scroll'),
