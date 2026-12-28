@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show File, FileSystemException, NetworkInterface, Platform;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
     show debugPrint, kIsWeb, visibleForTesting;
@@ -22,6 +23,7 @@ import '../../core/player/dovi_p5_shader.dart';
 import '../../core/player/mpv_error_classifier.dart';
 import '../../core/player/player_device_controls.dart';
 import '../../core/player/player_settings.dart';
+import '../../core/player/player_shutdown_registry.dart';
 import '../../core/player/subtitle_support.dart';
 import '../../core/player/player_aspect_mode.dart';
 import '../../core/player/stream_throttle_guard.dart';
@@ -288,6 +290,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   );
 
   final List<StreamSubscription<dynamic>> _subs = [];
+  Future<void>? _playerReleaseFuture;
+  void Function()? _unregisterShutdown;
   Future<void>? _mpvTuningFuture;
   Timer? _osdTimer;
   Timer? _progressSaveTimer;
@@ -595,6 +599,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         });
       }
       _bindPlayerStreams();
+      _unregisterShutdown = PlayerShutdownRegistry.instance.register(
+        _shutdownPlayerForExit,
+      );
       if (_isApple) {
         _nativeEdrChannel.setMethodCallHandler(_handleNativeEdrMethodCall);
       }
@@ -694,6 +701,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// 切后台自动暂停: pause on background/lock, never auto-resume.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // Engine is going away: stop mpv before its callbacks are freed.
+      unawaited(_shutdownPlayerForExit());
+      return;
+    }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       if (_backgroundPause && _isPlaying && _castDevice == null) {
@@ -708,6 +720,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _wakeOsd();
       }
     }
+  }
+
+  /// App exit (Cmd+Q / terminate): wait for mpv stop+dispose before
+  /// the engine is torn down, otherwise the mpv core thread delivers
+  /// property changes into freed media_kit_video callbacks (Mac
+  /// v1.2.4 SIGSEGV in mp_client_send_property_changes).
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    await PlayerShutdownRegistry.instance.shutdownAll();
+    return AppExitResponse.exit;
   }
 
   Future<void> _pausePlayback() async {
@@ -2742,10 +2764,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _progressSaveTimer?.cancel();
     _hudHintTimer?.cancel();
     _nativeEdrTimeoutTimer?.cancel();
-    for (final sub in _subs) {
-      unawaited(sub.cancel());
-    }
-    _subs.clear();
+    _unregisterShutdown?.call();
+    _unregisterShutdown = null;
     unawaited(_persistWatchProgress());
     unawaited(_releaseActiveProxy(notify: false));
     unawaited(_releaseExternalSubtitleProxies());
@@ -2754,7 +2774,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       unawaited(_disposeNativeEdrPlayer());
     }
     final player = _player;
-    _player = null;
     _videoController = null;
     _chapters.dispose();
     _timeline.dispose();
@@ -2780,28 +2799,60 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.dispose();
     // Let Video finish detaching its surface before touching the native handle.
     if (player != null) {
-      unawaited(Future<void>.microtask(() => _releasePlayer(player)));
+      unawaited(Future<void>.microtask(_releasePlayerOnce));
     }
   }
 
-  Future<void> _releasePlayer(Player player) async {
+  /// Exit-path teardown: mark disposing, cancel Dart stream
+  /// subscriptions (property observers) first, then stop+dispose.
+  /// Idempotent and shared with normal page disposal.
+  Future<void> _shutdownPlayerForExit() {
+    _isDisposing = true;
+    ++_loadSeq;
+    _progressSaveTimer?.cancel();
+    _statsTimer?.cancel();
+    return _releasePlayerOnce();
+  }
+
+  Future<void> _releasePlayerOnce() {
+    return _playerReleaseFuture ??= _releasePlayer();
+  }
+
+  Future<void> _releasePlayer() async {
+    final player = _player;
+    _player = null;
+    // Unsubscribe before touching native mpv so no property-change
+    // callback can land after dispose starts.
+    final subs = List.of(_subs);
+    _subs.clear();
+    await Future.wait([
+      for (final sub in subs)
+        sub.cancel().catchError((Object _) {}),
+    ]).timeout(const Duration(seconds: 1), onTimeout: () => []);
+    if (_isApple && !widget.testDisableNativePlayer) {
+      _nativeEdrChannel.setMethodCallHandler(null);
+      try {
+        await _disposeNativeEdrPlayer().timeout(const Duration(seconds: 1));
+      } catch (_) {}
+    }
+    if (player == null) return;
     try {
-      await _mpvTuningFuture;
+      await _mpvTuningFuture?.timeout(const Duration(seconds: 1));
     } catch (e) {
       debugPrint('[PlayerPage] tuning shutdown: ${e.runtimeType}');
     }
     try {
-      await _doviSyncQueue;
+      await _doviSyncQueue.timeout(const Duration(seconds: 1));
     } catch (e) {
       debugPrint('[PlayerPage] Dolby shutdown: ${e.runtimeType}');
     }
     try {
-      await player.stop();
+      await player.stop().timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('[PlayerPage] stop failed: ${e.runtimeType}');
     }
     try {
-      await player.dispose();
+      await player.dispose().timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('[PlayerPage] dispose failed: ${e.runtimeType}');
     }

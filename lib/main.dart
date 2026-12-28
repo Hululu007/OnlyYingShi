@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'core/cloud/local_stream_proxy.dart';
 import 'core/cloud/pan_resolver.dart';
 import 'core/metadata/media_meta_service.dart';
+import 'core/player/player_shutdown_registry.dart';
 import 'core/sources/catvod_js_engine.dart';
 import 'core/sources/source_manager.dart';
 import 'core/sources/subscription_loader.dart';
@@ -153,6 +154,7 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
       CupoColors.textPrimary.toNative(),
     );
     win.center();
+    _installDesktopExitHook(win);
   } catch (_) {
     // Gracefully skip if window handle is not yet attached.
   }
@@ -172,5 +174,39 @@ class CupoXApp extends StatelessWidget {
       theme: CupoTheme.build(),
       home: CupoShell(sourceManager: sourceManager, graft: graft),
     );
+  }
+}
+
+bool _exitHookInstalled = false;
+bool _exitCleanupDone = false;
+
+/// Window close must wait for live players to stop+dispose before
+/// the engine dies; otherwise the mpv core thread delivers property
+/// changes into freed callbacks (Mac v1.2.4 terminate SIGSEGV).
+/// Cmd+Q/terminate is covered by didRequestAppExit in the player
+/// page; this covers the red close button / window close.
+void _installDesktopExitHook(Window win) {
+  if (_exitHookInstalled) return;
+  _exitHookInstalled = true;
+  try {
+    win.addListener((event) async {
+      if (event is! WindowCloseRequestedEvent || _exitCleanupDone) return;
+      if (!PlayerShutdownRegistry.instance.hasLivePlayers) return;
+      final decision = event.request.defer();
+      if (decision == null) {
+        event.request.cancel();
+      }
+      await PlayerShutdownRegistry.instance.shutdownAll();
+      _exitCleanupDone = true;
+      if (decision != null) {
+        decision.accept();
+      } else {
+        try {
+          win.close();
+        } catch (_) {}
+      }
+    });
+  } catch (_) {
+    // Headless/test environment: no native window events.
   }
 }
