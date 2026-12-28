@@ -10,8 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Current compiled app version metadata (kept in sync with `pubspec.yaml`).
-const String kAppVersion = '1.3.0';
-const int kAppBuildNumber = 31;
+const String kAppVersion = '1.3.1';
+const int kAppBuildNumber = 32;
 
 /// Public community GitHub acceleration mirror or direct origin node.
 class UpdateMirrorNode {

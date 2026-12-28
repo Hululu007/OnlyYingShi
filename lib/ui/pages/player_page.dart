@@ -2930,15 +2930,60 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   LocalStreamProxy get _castProxy =>
       widget.sourceManager.panResolver.streamProxy;
 
+  /// v1.3.1: all playback panels pop up centered and narrow
+  /// (approved mockup), max ~380 wide, compact, never cut off:
+  /// height capped at 86% of the screen and content scrolls inside.
+  Future<T?> _showPlayerPanel<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+  }) {
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 220),
+      transitionBuilder: (ctx, anim, _, child) => FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(
+          scale: Tween<double>(
+            begin: 0.92,
+            end: 1,
+          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+          child: child,
+        ),
+      ),
+      pageBuilder: (ctx, _, _) {
+        final size = MediaQuery.sizeOf(ctx);
+        return SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 380,
+                maxHeight: size.height * 0.86,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Material(
+                  color: CupoColors.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  clipBehavior: Clip.antiAlias,
+                  child: builder(ctx),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _pickCastDevice() async {
     if (_isResolving || _isModalSheetOpen || _castDevice != null) return;
     _isModalSheetOpen = true;
     _osdTimer?.cancel();
-    final device = await showModalBottomSheet<DlnaDevice>(
+    final device = await _showPlayerPanel<DlnaDevice>(
       context: context,
-      backgroundColor: CupoColors.surface,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => const DlnaDevicePickerSheet(),
     );
     _isModalSheetOpen = false;
@@ -3585,12 +3630,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _isModalSheetOpen = true;
     final storage = widget.sourceManager.storage;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3752,12 +3793,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3902,12 +3939,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     var searching = false;
     String? searchError;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             final s = storage.danmakuSettings;
@@ -5160,12 +5193,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     _isModalSheetOpen = true;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (_) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             Widget row(String label, List<Widget> controls) => Padding(
@@ -5530,12 +5559,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -5600,12 +5625,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     _isModalSheetOpen = true;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 560),
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -5818,12 +5839,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final isCompactHeight = MediaQuery.sizeOf(context).height < 450;
     _isModalSheetOpen = true;
     try {
-      await showModalBottomSheet<void>(
+      await _showPlayerPanel<void>(
         context: context,
-        backgroundColor: CupoColors.surface,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: 720),
         builder: (ctx) => DraggableScrollableSheet(
           expand: false,
           initialChildSize: isCompactHeight ? 0.82 : 0.62,
@@ -6367,12 +6384,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   /// UZN-style 定时关闭: preset countdown, pauses playback on fire.
   Future<void> _showSleepTimerSheet() async {
-    final picked = await showModalBottomSheet<int>(
+    final picked = await _showPlayerPanel<int>(
       context: context,
-      backgroundColor: CupoColors.surface,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

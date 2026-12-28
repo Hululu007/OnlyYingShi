@@ -1528,13 +1528,13 @@ class SettingsPageState extends State<SettingsPage> {
               subtitle: Platform.isAndroid
                   ? 'MPV / ExoPlayer（Media3）双内核，播放界面「内核」切换'
                   : Platform.isIOS || Platform.isMacOS
-                      ? '当前 MPV；AetherEngine（ae）下个版本接入，新系统可选、老系统自动回退 MPV'
-                      : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
+                  ? '当前 MPV；AetherEngine（ae）下个版本接入，新系统可选、老系统自动回退 MPV'
+                  : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
               value: storage.playerKernel == 'exoplayer'
                   ? 'ExoPlayer'
                   : storage.playerKernel == 'ae'
-                      ? 'AetherEngine'
-                      : 'MPV',
+                  ? 'AetherEngine'
+                  : 'MPV',
               onTap: _showKernelInfo,
             ),
             SettingsSwitchRow(
@@ -2084,14 +2084,14 @@ class SettingsPageState extends State<SettingsPage> {
                 onTap: sub.isCurrent
                     ? null
                     : () async {
-                        final ok = await _runImportLoading(
-                          '正在切换订阅…',
-                          (setStage) async {
-                            setStage('启动站点并加载首页…');
-                            return widget.sourceManager
-                                .switchSavedSubscription(sub.url);
-                          },
-                        );
+                        final ok = await _runImportLoading('正在切换订阅…', (
+                          setStage,
+                        ) async {
+                          setStage('启动站点并加载首页…');
+                          return widget.sourceManager.switchSavedSubscription(
+                            sub.url,
+                          );
+                        });
                         if (!mounted) return;
                         _syncSubscriptionUrlField(sub.url);
                         _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
@@ -2372,10 +2372,10 @@ class SettingsPageState extends State<SettingsPage> {
               icon: Icons.add_link_rounded,
               title: '第三方弹幕 API',
               subtitle:
-                  '点此添加多个弹幕 API，搜索时多源并发；已添加 ${initialized ? storage.danmakuSettings.customApis.length : 0} 个，启停/编辑/排序在弹幕详细设置',
+                  '点此管理多个弹幕 API：添加/编辑/删除/启停/排序，搜索时多源并发；已添加 ${initialized ? storage.danmakuSettings.customApis.length : 0} 个',
               value:
                   '${initialized ? storage.danmakuSettings.customApis.length : 0} 个',
-              onTap: _addDanmakuApi,
+              onTap: _showDanmakuApiManager,
             ),
             SettingsRow(
               icon: Icons.tune_rounded,
@@ -2618,9 +2618,7 @@ class SettingsPageState extends State<SettingsPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (var i = 0;
-                                    i < settingsGroups.length;
-                                    i++)
+                                for (var i = 0; i < settingsGroups.length; i++)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 6),
                                     child: CupoFocusableBox(
@@ -2629,73 +2627,75 @@ class SettingsPageState extends State<SettingsPage> {
                                         setState(
                                           () => _selectedSettingsGroup = i,
                                         );
-                                        if (_settingsDetailScroll
-                                            .hasClients) {
+                                        if (_settingsDetailScroll.hasClients) {
                                           _settingsDetailScroll.jumpTo(0);
                                         }
                                       },
                                       builder: (_, focused, hovered) =>
                                           AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 140,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 12,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: i == selectedGroup
-                                              ? CupoColors.red.withValues(
-                                                  alpha: 0.20,
-                                                )
-                                              : (focused || hovered
-                                                    ? Colors.white.withValues(
-                                                        alpha: 0.07,
-                                                      )
-                                                    : Colors.transparent),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          border: Border.all(
-                                            color: focused
-                                                ? Colors.white
-                                                : (i == selectedGroup
-                                                      ? CupoColors.red
-                                                            .withValues(
-                                                              alpha: 0.55,
-                                                            )
-                                                      : CupoColors.hairline),
-                                            width: focused ? 1.6 : 1,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              settingsGroups[i].icon,
-                                              size: 19,
-                                              color: i == selectedGroup
-                                                  ? CupoColors.red
-                                                  : CupoColors.textSecondary,
+                                            duration: const Duration(
+                                              milliseconds: 140,
                                             ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Text(
-                                                settingsGroups[i].title,
-                                                style: TextStyle(
-                                                  color: i == selectedGroup
-                                                      ? Colors.white
-                                                      : CupoColors.textPrimary,
-                                                  fontSize: 14,
-                                                  fontWeight:
-                                                      i == selectedGroup
-                                                      ? FontWeight.w800
-                                                      : FontWeight.w500,
-                                                ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 12,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: i == selectedGroup
+                                                  ? CupoColors.red.withValues(
+                                                      alpha: 0.20,
+                                                    )
+                                                  : (focused || hovered
+                                                        ? Colors.white
+                                                              .withValues(
+                                                                alpha: 0.07,
+                                                              )
+                                                        : Colors.transparent),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              border: Border.all(
+                                                color: focused
+                                                    ? Colors.white
+                                                    : (i == selectedGroup
+                                                          ? CupoColors.red
+                                                                .withValues(
+                                                                  alpha: 0.55,
+                                                                )
+                                                          : CupoColors
+                                                                .hairline),
+                                                width: focused ? 1.6 : 1,
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                      ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  settingsGroups[i].icon,
+                                                  size: 19,
+                                                  color: i == selectedGroup
+                                                      ? CupoColors.red
+                                                      : CupoColors
+                                                            .textSecondary,
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    settingsGroups[i].title,
+                                                    style: TextStyle(
+                                                      color: i == selectedGroup
+                                                          ? Colors.white
+                                                          : CupoColors
+                                                                .textPrimary,
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          i == selectedGroup
+                                                          ? FontWeight.w800
+                                                          : FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                     ),
                                   ),
                               ],
@@ -2705,16 +2705,12 @@ class SettingsPageState extends State<SettingsPage> {
                         const SizedBox(width: 24),
                         Expanded(
                           child: SingleChildScrollView(
-                            key: const ValueKey(
-                              'settings_detail_scroll',
-                            ),
+                            key: const ValueKey('settings_detail_scroll'),
                             controller: _settingsDetailScroll,
                             padding: const EdgeInsets.only(bottom: 24),
                             child: CupoFadeSlideSwitcher(
                               child: KeyedSubtree(
-                                key: ValueKey(
-                                  'settings_group_$selectedGroup',
-                                ),
+                                key: ValueKey('settings_group_$selectedGroup'),
                                 child: settingsGroups[selectedGroup].child,
                               ),
                             ),
@@ -2860,9 +2856,7 @@ class SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 12),
                   CupoFadeSlideSwitcher(
                     child: KeyedSubtree(
-                      key: ValueKey(
-                        'settings_phone_group_$_phoneGroupIndex',
-                      ),
+                      key: ValueKey('settings_phone_group_$_phoneGroupIndex'),
                       child: settingsGroups[_phoneGroupIndex!].child,
                     ),
                   ),
@@ -2927,47 +2921,72 @@ class SettingsPageState extends State<SettingsPage> {
   Future<DanmakuApiSource?> _editDanmakuApi(DanmakuApiSource? existing) async {
     final nameController = TextEditingController(text: existing?.name ?? '');
     final urlController = TextEditingController(text: existing?.url ?? '');
-    final result = await showDialog<DanmakuApiSource>(
+    InputDecoration deco(String label, [String? hint]) => InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: const TextStyle(color: CupoColors.textSecondary),
+      hintStyle: const TextStyle(color: CupoColors.textMuted, fontSize: 12.5),
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: 0.05),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: CupoColors.hairline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: CupoColors.hairline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: CupoColors.red),
+      ),
+    );
+    final result = await showCupoGlassDialog<DanmakuApiSource>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(existing == null ? '添加弹幕 API' : '编辑弹幕 API'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      title: existing == null ? '添加弹幕 API' : '编辑弹幕 API',
+      subtitle: '支持 {title} {episode} {episodeName} {id} 占位',
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: nameController,
+            style: const TextStyle(color: CupoColors.textPrimary),
+            decoration: deco('名称（可选）'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: urlController,
+            style: const TextStyle(color: CupoColors.textPrimary),
+            decoration: deco(
+              'API 地址',
+              'https://…?title={title}&episode={episode}',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextField(
-                controller: nameController,
-                decoration: const InputDecoration(labelText: '名称（可选）'),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
               ),
-              TextField(
-                controller: urlController,
-                decoration: const InputDecoration(
-                  labelText: 'API 地址',
-                  hintText: 'https://…?title={title}&episode={episode}',
-                ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: CupoColors.red),
+                onPressed: () {
+                  final url = urlController.text.trim();
+                  if (url.isEmpty) return;
+                  Navigator.of(context).pop(
+                    DanmakuApiSource(
+                      name: nameController.text.trim(),
+                      url: url,
+                      enabled: existing?.enabled ?? true,
+                    ),
+                  );
+                },
+                child: const Text('保存'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final url = urlController.text.trim();
-              if (url.isEmpty) return;
-              Navigator.of(context).pop(
-                DanmakuApiSource(
-                  name: nameController.text.trim(),
-                  url: url,
-                  enabled: existing?.enabled ?? true,
-                ),
-              );
-            },
-            child: const Text('保存'),
           ),
         ],
       ),
@@ -2977,17 +2996,157 @@ class SettingsPageState extends State<SettingsPage> {
     return result;
   }
 
-  /// Prominent second-level entry (v1.2.0): adding a third-party
-  /// danmaku API used to be buried inside the 弹幕详细设置 dialog.
-  Future<void> _addDanmakuApi() async {
-    final added = await _editDanmakuApi(null);
-    if (added == null || !mounted) return;
+  /// Danmaku API manager (v1.3.1): clear entry listing every API
+  /// with add / edit / delete / enable / reorder in one glass dialog.
+  Future<void> _showDanmakuApiManager() async {
     final storage = widget.sourceManager.storage;
-    final settings = storage.danmakuSettings;
-    await storage.setDanmakuSettings(
-      settings.copyWith(customApis: [...settings.customApis, added]),
+    await showCupoGlassDialog<void>(
+      context: context,
+      title: '第三方弹幕 API',
+      subtitle: '可添加多个，搜索时多源并发，顺序即优先级',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final apis = storage.danmakuSettings.customApis;
+          Future<void> save(List<DanmakuApiSource> list) async {
+            await storage.setDanmakuSettings(
+              storage.danmakuSettings.copyWith(customApis: list),
+            );
+            if (mounted) setState(() {});
+            if (ctx.mounted) setLocal(() {});
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (apis.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 18),
+                          child: Text(
+                            '还没有添加弹幕 API，点下方按钮添加第一个',
+                            style: TextStyle(
+                              color: CupoColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      for (var i = 0; i < apis.length; i++)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: CupoColors.hairline),
+                          ),
+                          child: Row(
+                            children: [
+                              Switch(
+                                value: apis[i].enabled,
+                                onChanged: (v) {
+                                  final list = [...apis];
+                                  list[i] = list[i].copyWith(enabled: v);
+                                  save(list);
+                                },
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      apis[i].displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: CupoColors.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      apis[i].url,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: CupoColors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.arrow_upward, size: 16),
+                                tooltip: '上移',
+                                onPressed: i == 0
+                                    ? null
+                                    : () {
+                                        final list = [...apis];
+                                        list.insert(i - 1, list.removeAt(i));
+                                        save(list);
+                                      },
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.arrow_downward,
+                                  size: 16,
+                                ),
+                                tooltip: '下移',
+                                onPressed: i == apis.length - 1
+                                    ? null
+                                    : () {
+                                        final list = [...apis];
+                                        list.insert(i + 1, list.removeAt(i));
+                                        save(list);
+                                      },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                tooltip: '编辑',
+                                onPressed: () async {
+                                  final edited = await _editDanmakuApi(apis[i]);
+                                  if (edited == null) return;
+                                  final list = [...apis];
+                                  list[i] = edited;
+                                  await save(list);
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                ),
+                                tooltip: '删除',
+                                onPressed: () => save([...apis]..removeAt(i)),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              FilledButton.icon(
+                key: const ValueKey('danmaku_api_add_button'),
+                style: FilledButton.styleFrom(backgroundColor: CupoColors.red),
+                onPressed: () async {
+                  final added = await _editDanmakuApi(null);
+                  if (added == null) return;
+                  await save([...apis, added]);
+                },
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('添加弹幕 API'),
+              ),
+            ],
+          );
+        },
+      ),
     );
-    if (mounted) setState(() {});
   }
 
   Future<void> _showDanmakuSettings() async {
