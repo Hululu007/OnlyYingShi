@@ -75,6 +75,19 @@ class BrowsePageState extends State<BrowsePage>
   int _swipePillDelta = 0;
   bool _swipeCommitting = false;
 
+  /// Coolapk-style paging (v1.2.4): neighbour category items are cached /
+  /// prefetched so the incoming page slides in beside the current one
+  /// (no black edge), and the red pill indicator interpolates between
+  /// measured pill rects while the strip scrolls in sync.
+  final Map<String, List<VodItem>> _categoryCache = {};
+  final Set<String> _prefetching = {};
+  final Map<String, GlobalKey> _catKeys = {};
+  final GlobalKey _stripContentKey = GlobalKey();
+  final Map<String, Rect> _pillRects = {};
+  double _stripScrollBase = 0;
+  double _swipeWidth = 0;
+  bool _pillMeasureScheduled = false;
+
   String _selectedTypeId = '';
   String _settledTypeId = '';
   String _lastSourceId = '';
@@ -144,6 +157,94 @@ class BrowsePageState extends State<BrowsePage>
     }
     _filterRowNodes.clear();
     super.dispose();
+  }
+
+  GlobalKey _keyForCategory(String typeId) =>
+      _catKeys.putIfAbsent(typeId, () => GlobalKey());
+
+  void _schedulePillMeasure() {
+    if (_pillMeasureScheduled) return;
+    _pillMeasureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pillMeasureScheduled = false;
+      if (!mounted) return;
+      final stripBox =
+          _stripContentKey.currentContext?.findRenderObject() as RenderBox?;
+      if (stripBox == null || !stripBox.hasSize) return;
+      final origin = stripBox.localToGlobal(Offset.zero);
+      var changed = false;
+      for (final cat in widget.sourceManager.homeData.categories) {
+        final box =
+            _catKeys[cat.typeId]?.currentContext?.findRenderObject()
+                as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        final rect = (box.localToGlobal(Offset.zero) - origin) & box.size;
+        final old = _pillRects[cat.typeId];
+        if (old == null ||
+            (old.left - rect.left).abs() > 0.5 ||
+            (old.width - rect.width).abs() > 0.5) {
+          _pillRects[cat.typeId] = rect;
+          changed = true;
+        }
+      }
+      if (changed && mounted) setState(() {});
+    });
+  }
+
+  Rect? _indicatorRect(double offset) {
+    final categories = widget.sourceManager.homeData.categories;
+    if (categories.isEmpty) return null;
+    final current = _pillRects[_selectedTypeId];
+    if (current == null) return null;
+    if (offset == 0 || _swipeWidth <= 0) return current;
+    final delta = offset < 0 ? 1 : -1;
+    if (!_canSwipeTo(delta)) return current;
+    final neighbour = _pillRects[categories[_categoryIndex + delta].typeId];
+    if (neighbour == null) return current;
+    final t = (offset.abs() / _swipeWidth).clamp(0.0, 1.0);
+    return Rect.lerp(current, neighbour, t);
+  }
+
+  void _syncStripScroll(double offset) {
+    if (!_categoryScrollController.hasClients || _swipeWidth <= 0) return;
+    final categories = widget.sourceManager.homeData.categories;
+    if (categories.isEmpty || offset == 0) return;
+    final delta = offset < 0 ? 1 : -1;
+    if (!_canSwipeTo(delta)) return;
+    final from = _pillRects[_selectedTypeId];
+    final to = _pillRects[categories[_categoryIndex + delta].typeId];
+    if (from == null || to == null) return;
+    final t = (offset.abs() / _swipeWidth).clamp(0.0, 1.0);
+    final pos = _categoryScrollController.position;
+    final target = (_stripScrollBase + (to.center.dx - from.center.dx) * t)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if ((target - pos.pixels).abs() > 0.5) {
+      _categoryScrollController.jumpTo(target);
+    }
+  }
+
+  void _prefetchNeighbours() {
+    final categories = widget.sourceManager.homeData.categories;
+    for (final delta in const [-1, 1]) {
+      final idx = _categoryIndex + delta;
+      if (idx < 0 || idx >= categories.length) continue;
+      final typeId = categories[idx].typeId;
+      if (_categoryCache.containsKey(typeId) || !_prefetching.add(typeId)) {
+        continue;
+      }
+      final sourceId = widget.sourceManager.activeSourceId;
+      widget.sourceManager
+          .loadCategory(typeId, page: 1)
+          .then((items) {
+            if (items.isNotEmpty &&
+                widget.sourceManager.activeSourceId == sourceId) {
+              _categoryCache[typeId] = items;
+              if (mounted && _swipeOffset.value != 0) setState(() {});
+            }
+          })
+          .catchError((_) {})
+          .whenComplete(() => _prefetching.remove(typeId));
+    }
   }
 
   FocusNode _nodeForCategory(String typeId) {
@@ -420,6 +521,8 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   void _syncSiteAndLoad() {
+    _categoryCache.clear();
+    _pillRects.clear();
     _lastSourceId = widget.sourceManager.activeSourceId;
     _filterSeq++;
     _filters = const BrowseFilterSelection();
@@ -473,6 +576,12 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   void _onSwipeDragStart(DragStartDetails _) {
+    _swipeWidth = MediaQuery.sizeOf(context).width;
+    _stripScrollBase = _categoryScrollController.hasClients
+        ? _categoryScrollController.position.pixels
+        : 0;
+    _schedulePillMeasure();
+    _prefetchNeighbours();
     _swipeAnim.stop();
     if (!_swipeCommitting) {
       _swipeOffset.value = 0;
@@ -486,9 +595,12 @@ class BrowsePageState extends State<BrowsePage>
 
   void _syncSwipePill(double offset) {
     _swipePillDelta = offset < 0 ? 1 : -1;
-    _swipePillProgress = _canSwipeTo(_swipePillDelta)
-        ? (offset.abs() / 180).clamp(0.0, 1.0)
+    // Progress is page-based (offset / page width), like a PageView:
+    // indicator + strip stay in lock-step with the finger all the way.
+    _swipePillProgress = _canSwipeTo(_swipePillDelta) && _swipeWidth > 0
+        ? (offset.abs() / _swipeWidth).clamp(0.0, 1.0)
         : 0;
+    _syncStripScroll(offset);
   }
 
   void _onSwipeDragUpdate(DragUpdateDetails details) {
@@ -545,11 +657,15 @@ class BrowsePageState extends State<BrowsePage>
     }
     final categories = widget.sourceManager.homeData.categories;
     final next = _categoryIndex + delta;
+    _swipeWidth = width;
     _swipeCommitting = true;
+    // Snap the two panes together to the neighbour page (PageView
+    // physics), then swap data at offset 0: the incoming pane is
+    // already on screen, so there is no blank/black frame.
     _animateSwipeOffset(
       delta > 0 ? -width : width,
-      duration: const Duration(milliseconds: 190),
-      curve: Curves.easeInCubic,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
       onDone: () {
         if (!mounted) return;
         _selectCategory(
@@ -557,28 +673,11 @@ class BrowsePageState extends State<BrowsePage>
           settledImmediately: true,
           openFilterByDefault: false,
         );
-        final catCtx = _nodeForCategory(categories[next].typeId).context;
-        if (catCtx != null) {
-          Scrollable.ensureVisible(
-            catCtx,
-            alignment: 0.5,
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-          );
-        }
+        _swipeCommitting = false;
         _swipePillProgress = 0;
-        _swipeOffset.value = delta > 0 ? width : -width;
-        _swipeRaw = _swipeOffset.value;
-        _animateSwipeOffset(
-          0,
-          duration: const Duration(milliseconds: 280),
-          onDone: () {
-            _swipeCommitting = false;
-            _swipeOffset.value = 0;
-            _swipeRaw = 0;
-            _swipePillProgress = 0;
-          },
-        );
+        _swipeOffset.value = 0;
+        _swipeRaw = 0;
+        _schedulePillMeasure();
       },
     );
   }
@@ -633,7 +732,11 @@ class BrowsePageState extends State<BrowsePage>
       // Seed first category with home snapshot items so the wall is
       // never blank while/if the category fetch fails.
       final home = widget.sourceManager.homeData;
-      if (home.categories.isNotEmpty &&
+      final cached = _categoryCache[typeId];
+      if (cached != null && cached.isNotEmpty) {
+        _items.addAll(cached);
+        if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
+      } else if (home.categories.isNotEmpty &&
           home.categories.first.typeId == typeId) {
         _items.addAll(home.items);
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
@@ -770,6 +873,10 @@ class BrowsePageState extends State<BrowsePage>
             }
           }
           _page++;
+          if (_filters.isEmpty) {
+            _categoryCache[_selectedTypeId] = List.of(_items);
+            _prefetchNeighbours();
+          }
           if (_items.isNotEmpty &&
               (replaceExisting ||
                   _previewItem == null ||
@@ -841,6 +948,115 @@ class BrowsePageState extends State<BrowsePage>
     return '当前范围：$catName · 已选 ${_filters.activeCount} 项：${labels.join(' · ')}';
   }
 
+  /// Incoming neighbour page shown beside the current one while
+  /// swiping (v1.2.4): cached/prefetched posters, or a skeleton —
+  /// never a black edge. Non-interactive snapshot; real page swaps
+  /// in at snap completion.
+  Widget _buildNeighbourPane(double offset) {
+    final categories = widget.sourceManager.homeData.categories;
+    if (offset == 0 || categories.length < 2) {
+      return const SizedBox.shrink();
+    }
+    final delta = offset < 0 ? 1 : -1;
+    if (!_canSwipeTo(delta)) return const SizedBox.shrink();
+    final width = MediaQuery.sizeOf(context).width;
+    final isWide = CupoBreakpoints.isWide(context);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final leftPad = isWide ? 32.0 : 16.0;
+    final columns = isWide ? (width >= 1240 ? 6 : 5) : 3;
+    final cat = categories[_categoryIndex + delta];
+    final items = _categoryCache[cat.typeId] ?? const <VodItem>[];
+    return Positioned.fill(
+      child: Transform.translate(
+        key: const ValueKey('browse_neighbour_transform'),
+        offset: Offset(offset + (delta > 0 ? width : -width), 0),
+        child: IgnorePointer(
+          child: RepaintBoundary(
+            child: ColoredBox(
+              color: CupoColors.canvas,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 56),
+                  if (items.isNotEmpty)
+                    CinemaBackdrop(
+                      title: items.first.title,
+                      posterUrl: items.first.posterUrl,
+                      height: (isWide ? 245.0 : 210.0) + topInset,
+                      compact: true,
+                      overlay: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          leftPad,
+                          18 + topInset,
+                          leftPad,
+                          18,
+                        ),
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: Text(
+                            TitleCleaner.cleanTitle(items.first.title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: CupoColors.textPrimary,
+                              fontSize: isWide ? 24 : 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Container(
+                      height: (isWide ? 245.0 : 210.0) + topInset,
+                      color: CupoColors.surface,
+                      alignment: Alignment.bottomLeft,
+                      padding: EdgeInsets.fromLTRB(leftPad, 0, leftPad, 18),
+                      child: Text(
+                        cat.typeName,
+                        style: const TextStyle(
+                          color: CupoColors.textSecondary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: GridView.builder(
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(leftPad, 8, leftPad, 32),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 18,
+                        crossAxisSpacing: isWide ? 16 : 12,
+                        childAspectRatio: 0.50,
+                      ),
+                      itemCount: items.isEmpty ? columns * 2 : items.length,
+                      itemBuilder: (_, idx) => items.isEmpty
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: CupoColors.surface,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            )
+                          : PosterCard(
+                              title: items[idx].title,
+                              posterUrl: items[idx].posterUrl,
+                              remarks: items[idx].remarks,
+                              score: items[idx].score,
+                              playSources: items[idx].playSources,
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWide = CupoBreakpoints.isWide(context);
@@ -862,594 +1078,694 @@ class BrowsePageState extends State<BrowsePage>
         (_filterOpen ? (isWide ? 116.0 : 100.0) : (isWide ? 245.0 : 210.0)) +
         topInset;
 
+    _schedulePillMeasure();
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragStart: _onSwipeDragStart,
       onHorizontalDragUpdate: _onSwipeDragUpdate,
       onHorizontalDragEnd: _onSwipeDragEnd,
       onHorizontalDragCancel: _onSwipeDragCancel,
-      child: ValueListenableBuilder<double>(
-        valueListenable: _swipeOffset,
-        builder: (_, offset, child) => ClipRect(
-          child: Transform.translate(
-            key: const ValueKey('browse_swipe_transform'),
-            offset: Offset(offset, 0),
-            child: child,
-          ),
-        ),
-        child: CustomScrollView(
-          key: const PageStorageKey('cupo_browse_scroll'),
-          controller: _scrollController,
-          slivers: [
-            // Zero-source onboarding (replaces the retired old home page):
-            // Douban discovery still browses, import CTA stays one tap away.
-            if (widget.sourceManager.sites.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    leftPad,
-                    12 + topInset,
-                    rightPad,
-                    4,
-                  ),
-                  child: Container(
-                    key: const ValueKey('home_zero_source_banner'),
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: CupoColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: CupoColors.hairline),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const OnlyBrandMark(logoSize: 56, fontSize: 30),
-                        const SizedBox(height: 12),
-                        const Text(
-                          '尚未导入站源（0 内置源）',
-                          style: TextStyle(
-                            color: CupoColors.textPrimary,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          '下方豆瓣发现可先浏览；导入猫源后点封面即可全站聚合播放。手机扫码 10 秒即可推送订阅。',
-                          style: TextStyle(
-                            color: CupoColors.textSecondary,
-                            fontSize: 13.5,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 10,
-                          children: [
-                            FilledButton.icon(
-                              key: const ValueKey(
-                                'home_onboarding_lan_push_btn',
-                              ),
-                              onPressed: () => showLanPushQrDialog(
-                                context,
-                                sourceManager: widget.sourceManager,
-                                title: '手机扫码导源',
-                                readyHint: '手机连同一 Wi-Fi 扫码，即可推送猫源订阅或整包',
-                                onPushApplied: (_, _) {},
-                              ),
-                              icon: const Icon(
-                                Icons.qr_code_2_rounded,
-                                size: 19,
-                              ),
-                              label: const Text('手机扫码导源'),
-                            ),
-                            if (widget.onGoSettings != null)
-                              OutlinedButton.icon(
-                                onPressed: widget.onGoSettings,
-                                icon: const Icon(
-                                  Icons.settings_rounded,
-                                  size: 18,
-                                ),
-                                label: const Text('去设置导入'),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+      child: ClipRect(
+        child: Stack(
+          children: [
+            ValueListenableBuilder<double>(
+              valueListenable: _swipeOffset,
+              builder: (_, offset, _) => _buildNeighbourPane(offset),
+            ),
+            ValueListenableBuilder<double>(
+              valueListenable: _swipeOffset,
+              builder: (_, offset, child) => Transform.translate(
+                key: const ValueKey('browse_swipe_transform'),
+                offset: Offset(offset, 0),
+                // RepaintBoundary: moving pane is composited as one
+                // layer, killing title/poster ghosting while dragging.
+                child: RepaintBoundary(child: child),
               ),
-            // Category pills (280ms debounced focus-to-switch on TV D-Pad) + Filter toggle
-            if (categories.isNotEmpty)
-              SliverToBoxAdapter(
-                key: const ValueKey('browse_category_strip'),
-                // Tags never displace while swiping (v1.2.1): the
-                // counter-transform cancels the whole-page content
-                // transform for the strip, only the selected pill
-                // highlight cross-fades to the neighbour.
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _swipeOffset,
-                  builder: (_, offset, _) => Transform.translate(
-                    key: const ValueKey('browse_category_strip_transform'),
-                    offset: Offset(-offset, 0),
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        top: preview == null ? topInset : 0,
-                      ),
-                      child: SizedBox(
-                        height: 56,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: ListView.separated(
-                                controller: _categoryScrollController,
-                                scrollDirection: Axis.horizontal,
-                                padding: EdgeInsets.fromLTRB(leftPad, 9, 16, 9),
-                                itemCount: categories.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(width: 10),
-                                itemBuilder: (_, idx) {
-                                  final cat = categories[idx];
-                                  final selected =
-                                      cat.typeId == _selectedTypeId;
-                                  final t = _swipePillProgress;
-                                  final isNeighbour =
-                                      idx == _categoryIndex + _swipePillDelta;
-                                  return Transform.scale(
-                                    scale: selected
-                                        ? 1 - 0.02 * t
-                                        : (isNeighbour ? 1 + 0.04 * t : 1),
-                                    child: CupoFocusPill(
-                                      key: ValueKey('browse_cat_${cat.typeId}'),
-                                      focusNode: _nodeForCategory(cat.typeId),
-                                      label: cat.typeName,
-                                      selected: selected,
-                                      autoSelectOnFocus: true,
-                                      autoSelectDelay: const Duration(
-                                        milliseconds: 280,
-                                      ),
-                                      onKeyEvent: _handleTopBarKeyEvent,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 15,
-                                        vertical: 8,
-                                      ),
-                                      selectedColor: Color.lerp(
-                                        CupoColors.red,
-                                        CupoColors.surface,
-                                        t,
-                                      )!,
-                                      backgroundColor: isNeighbour
-                                          ? Color.lerp(
-                                              CupoColors.surface,
-                                              CupoColors.red,
-                                              t,
-                                            )!
-                                          : CupoColors.surface,
-                                      onSelect: () {
-                                        if (cat.typeId == _selectedTypeId) {
-                                          _markCurrentCategorySettled();
-                                          if (_filterOpen) {
-                                            _focusFilterRow(0);
-                                          } else {
-                                            _openFilterDrawer(focusFirst: true);
-                                          }
-                                        } else {
-                                          _selectCategory(cat.typeId);
-                                        }
-                                      },
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            if (widget.sourceManager.isMultiRepo)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: CupoFocusPill(
-                                  key: const ValueKey(
-                                    'browse_quick_switch_repo_btn',
-                                  ),
-                                  label: '换仓',
-                                  selected: false,
-                                  autoSelectOnFocus: false,
-                                  onKeyEvent: _handleTopBarKeyEvent,
-                                  leading: const Icon(
-                                    Icons.layers_rounded,
-                                    size: 14,
-                                    color: CupoColors.gold,
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 11,
-                                    vertical: 8,
-                                  ),
-                                  onSelect: _showMultiRepoSwitcher,
-                                ),
-                              ),
-                            if (isWide) const SizedBox(width: 4),
-                            if (isWide)
-                              Padding(
-                                padding: EdgeInsets.only(right: rightPad),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: CupoColors.canvas,
-                                    borderRadius: BorderRadius.circular(999),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: CupoColors.canvas,
-                                        blurRadius: 8,
-                                        spreadRadius: 4,
-                                      ),
-                                    ],
-                                  ),
-                                  child: CupoFocusPill(
-                                    key: const ValueKey('browse_filter_toggle'),
-                                    focusNode: _filterToggleNode,
-                                    label: _filters.isEmpty
-                                        ? '筛选'
-                                        : '筛选 · ${_filters.activeCount}',
-                                    selected: _filterOpen || !_filters.isEmpty,
-                                    autoSelectOnFocus: false,
-                                    onFocusChange: (focused) {
-                                      if (focused) {
-                                        _guardSettledCategoryBeforeFilter();
-                                      }
-                                    },
-                                    onKeyEvent: _handleTopBarKeyEvent,
-                                    leading: Icon(
-                                      _filterOpen
-                                          ? Icons.filter_alt_rounded
-                                          : Icons.tune_rounded,
-                                      size: 15,
-                                      color: (_filterOpen || !_filters.isEmpty)
-                                          ? Colors.white
-                                          : CupoColors.textSecondary,
-                                    ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 13,
-                                      vertical: 8,
-                                    ),
-                                    onSelect: () {
-                                      _guardSettledCategoryBeforeFilter();
-                                      if (_filterOpen) {
-                                        setState(() => _filterOpen = false);
-                                      } else {
-                                        _openFilterDrawer(focusFirst: true);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ),
-                          ],
+              child: CustomScrollView(
+                key: const PageStorageKey('cupo_browse_scroll'),
+                controller: _scrollController,
+                slivers: [
+                  // Zero-source onboarding (replaces the retired old home page):
+                  // Douban discovery still browses, import CTA stays one tap away.
+                  if (widget.sourceManager.sites.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          leftPad,
+                          12 + topInset,
+                          rightPad,
+                          4,
                         ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-            // Multi-dimensional collapsible filter drawer (频道 / 排序 / 类型 / 地区 / 年份)
-            // Uses non-lazy SingleChildScrollView + Row so every FocusNode stays
-            // mounted and 2D DPAD transitions never jump over or trap focus!
-            if (categories.isNotEmpty && _filterOpen)
-              SliverToBoxAdapter(
-                key: const ValueKey('browse_filter_drawer'),
-                child: Container(
-                  margin: EdgeInsets.fromLTRB(leftPad, 2, rightPad, 6),
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                  decoration: BoxDecoration(
-                    color: CupoColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: CupoColors.hairline),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var r = 0; r < _filterGroups.length; r++) ...[
-                        Builder(
-                          builder: (_) {
-                            final group = _filterGroups[r];
-                            final rowNodes =
-                                _filterRowNodes[group.key] ?? const [];
-                            return SizedBox(
-                              height: 38,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
+                        child: Container(
+                          key: const ValueKey('home_zero_source_banner'),
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: CupoColors.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: CupoColors.hairline),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const OnlyBrandMark(logoSize: 56, fontSize: 30),
+                              const SizedBox(height: 12),
+                              const Text(
+                                '尚未导入站源（0 内置源）',
+                                style: TextStyle(
+                                  color: CupoColors.textPrimary,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Text(
+                                '下方豆瓣发现可先浏览；导入猫源后点封面即可全站聚合播放。手机扫码 10 秒即可推送订阅。',
+                                style: TextStyle(
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 13.5,
+                                  height: 1.5,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 10,
                                 children: [
-                                  SizedBox(
-                                    width: 44,
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        group.label,
-                                        style: const TextStyle(
-                                          color: CupoColors.textSecondary,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
+                                  FilledButton.icon(
+                                    key: const ValueKey(
+                                      'home_onboarding_lan_push_btn',
                                     ),
+                                    onPressed: () => showLanPushQrDialog(
+                                      context,
+                                      sourceManager: widget.sourceManager,
+                                      title: '手机扫码导源',
+                                      readyHint: '手机连同一 Wi-Fi 扫码，即可推送猫源订阅或整包',
+                                      onPushApplied: (_, _) {},
+                                    ),
+                                    icon: const Icon(
+                                      Icons.qr_code_2_rounded,
+                                      size: 19,
+                                    ),
+                                    label: const Text('手机扫码导源'),
                                   ),
+                                  if (widget.onGoSettings != null)
+                                    OutlinedButton.icon(
+                                      onPressed: widget.onGoSettings,
+                                      icon: const Icon(
+                                        Icons.settings_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('去设置导入'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Category pills (280ms debounced focus-to-switch on TV D-Pad) + Filter toggle
+                  if (categories.isNotEmpty)
+                    SliverToBoxAdapter(
+                      key: const ValueKey('browse_category_strip'),
+                      // Strip stays in place (counter-transform) while the
+                      // red indicator slides between pills and the strip
+                      // scrolls in sync with the finger (v1.2.4, Coolapk).
+                      child: ValueListenableBuilder<double>(
+                        valueListenable: _swipeOffset,
+                        builder: (_, offset, _) => Transform.translate(
+                          key: const ValueKey(
+                            'browse_category_strip_transform',
+                          ),
+                          offset: Offset(-offset, 0),
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              top: preview == null ? topInset : 0,
+                            ),
+                            child: SizedBox(
+                              height: 56,
+                              child: Row(
+                                children: [
                                   Expanded(
                                     child: SingleChildScrollView(
+                                      controller: _categoryScrollController,
                                       scrollDirection: Axis.horizontal,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        4,
-                                        3,
-                                        8,
-                                        3,
+                                      padding: EdgeInsets.fromLTRB(
+                                        leftPad,
+                                        9,
+                                        16,
+                                        9,
                                       ),
-                                      child: Row(
+                                      child: Stack(
+                                        key: _stripContentKey,
                                         children: [
-                                          for (
-                                            var i = 0;
-                                            i < group.options.length;
-                                            i++
-                                          ) ...[
-                                            if (i > 0) const SizedBox(width: 8),
-                                            CupoFocusPill(
-                                              key: ValueKey(
-                                                'browse_filter_${group.key}_${group.options[i].value}',
-                                              ),
-                                              focusNode: i < rowNodes.length
-                                                  ? rowNodes[i]
-                                                  : null,
-                                              label: group.options[i].label,
-                                              selected:
-                                                  _selectedValueForGroup(
-                                                    group.key,
-                                                  ) ==
-                                                  group.options[i].value,
-                                              showSelectedCheck: true,
-                                              autoSelectOnFocus: false,
-                                              fontSize: 12.5,
-                                              borderRadius: 10,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 4,
-                                                  ),
-                                              onKeyEvent: (_, event) =>
-                                                  _handleFilterPillKeyEvent(
-                                                    r,
-                                                    i,
-                                                    event,
-                                                  ),
-                                              onSelect: () => _applyFilterValue(
-                                                group.key,
-                                                group.options[i].value,
+                                          if (_indicatorRect(offset) != null)
+                                            Positioned.fromRect(
+                                              rect: _indicatorRect(offset)!,
+                                              child: const DecoratedBox(
+                                                key: ValueKey(
+                                                  'browse_category_indicator',
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: CupoColors.red,
+                                                  borderRadius:
+                                                      BorderRadius.all(
+                                                        Radius.circular(12),
+                                                      ),
+                                                ),
                                               ),
                                             ),
-                                          ],
+                                          Row(
+                                            children: [
+                                              for (
+                                                var idx = 0;
+                                                idx < categories.length;
+                                                idx++
+                                              ) ...[
+                                                if (idx > 0)
+                                                  const SizedBox(width: 10),
+                                                Builder(
+                                                  builder: (_) {
+                                                    final cat = categories[idx];
+                                                    final selected =
+                                                        cat.typeId ==
+                                                        _selectedTypeId;
+                                                    final t =
+                                                        _swipePillProgress;
+                                                    final isNeighbour =
+                                                        idx ==
+                                                        _categoryIndex +
+                                                            _swipePillDelta;
+                                                    return Transform.scale(
+                                                      scale: selected
+                                                          ? 1 - 0.02 * t
+                                                          : (isNeighbour
+                                                                ? 1 + 0.04 * t
+                                                                : 1),
+                                                      child: KeyedSubtree(
+                                                        key: _keyForCategory(
+                                                          cat.typeId,
+                                                        ),
+                                                        child: CupoFocusPill(
+                                                          key: ValueKey(
+                                                            'browse_cat_${cat.typeId}',
+                                                          ),
+                                                          focusNode:
+                                                              _nodeForCategory(
+                                                                cat.typeId,
+                                                              ),
+                                                          label: cat.typeName,
+                                                          selected: selected,
+                                                          autoSelectOnFocus:
+                                                              true,
+                                                          autoSelectDelay:
+                                                              const Duration(
+                                                                milliseconds:
+                                                                    280,
+                                                              ),
+                                                          onKeyEvent:
+                                                              _handleTopBarKeyEvent,
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 15,
+                                                                vertical: 8,
+                                                              ),
+                                                          // Indicator behind provides the
+                                                          // red fill; pills stay transparent
+                                                          // so it can slide underneath.
+                                                          selectedColor: Colors
+                                                              .transparent,
+                                                          backgroundColor:
+                                                              Colors
+                                                                  .transparent,
+                                                          onSelect: () {
+                                                            if (cat.typeId ==
+                                                                _selectedTypeId) {
+                                                              _markCurrentCategorySettled();
+                                                              if (_filterOpen) {
+                                                                _focusFilterRow(
+                                                                  0,
+                                                                );
+                                                              } else {
+                                                                _openFilterDrawer(
+                                                                  focusFirst:
+                                                                      true,
+                                                                );
+                                                              }
+                                                            } else {
+                                                              _selectCategory(
+                                                                cat.typeId,
+                                                              );
+                                                            }
+                                                          },
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ],
+                                            ],
+                                          ),
                                         ],
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                        if (r + 1 < _filterGroups.length)
-                          const SizedBox(height: 1),
-                      ],
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _buildFilterSummary(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: CupoColors.textSecondary,
-                                fontSize: 11.5,
-                              ),
-                            ),
-                          ),
-                          if (_isLoading) ...[
-                            const SizedBox(width: 8),
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: CupoColors.red,
-                              ),
-                            ),
-                          ],
-                          if (!_filters.isEmpty) ...[
-                            const SizedBox(width: 10),
-                            CupoFocusPill(
-                              key: const ValueKey('browse_filter_reset'),
-                              focusNode: _filterResetNode,
-                              label: '重置筛选',
-                              selected: false,
-                              autoSelectOnFocus: false,
-                              fontSize: 12,
-                              borderRadius: 10,
-                              onKeyEvent: _handleActionBarKeyEvent,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 5,
-                              ),
-                              onSelect: _resetFilters,
-                            ),
-                          ],
-                          const SizedBox(width: 8),
-                          CupoFocusPill(
-                            key: const ValueKey('browse_filter_apply'),
-                            focusNode: _filterApplyNode,
-                            label: '完成筛选 · 去选片',
-                            selected: true,
-                            autoSelectOnFocus: false,
-                            fontSize: 12,
-                            borderRadius: 10,
-                            onKeyEvent: _handleActionBarKeyEvent,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
-                              vertical: 5,
-                            ),
-                            onSelect: _closeFilterAndFocusPoster,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            SliverToBoxAdapter(
-              key: const ValueKey('browse_hero_backdrop'),
-              child: preview == null
-                  ? const SizedBox.shrink()
-                  : CinemaBackdrop(
-                      title: preview.title,
-                      posterUrl: preview.posterUrl,
-                      meta: _previewMeta,
-                      height: heroHeight,
-                      compact: true,
-                      overlay: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          leftPad,
-                          (_filterOpen ? 10 : 18) + topInset,
-                          rightPad,
-                          _filterOpen ? 12 : 18,
-                        ),
-                        child: Align(
-                          alignment: Alignment.bottomLeft,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: isWide ? 540 : double.infinity,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  TitleCleaner.cleanTitle(preview.title),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: CupoColors.textPrimary,
-                                    fontSize: isWide
-                                        ? (_filterOpen ? 20 : 24)
-                                        : 18,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                if (!_filterOpen) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    (_previewMeta?.overview.isNotEmpty == true)
-                                        ? _previewMeta!.overview
-                                        : (TitleCleaner.cleanRemarks(
-                                                preview.remarks,
-                                              ).isNotEmpty
-                                              ? TitleCleaner.cleanRemarks(
-                                                  preview.remarks,
-                                                )
-                                              : preview.siteName),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: CupoColors.textSecondary,
-                                      fontSize: 13,
-                                      height: 1.45,
+                                  if (widget.sourceManager.isMultiRepo)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: CupoFocusPill(
+                                        key: const ValueKey(
+                                          'browse_quick_switch_repo_btn',
+                                        ),
+                                        label: '换仓',
+                                        selected: false,
+                                        autoSelectOnFocus: false,
+                                        onKeyEvent: _handleTopBarKeyEvent,
+                                        leading: const Icon(
+                                          Icons.layers_rounded,
+                                          size: 14,
+                                          color: CupoColors.gold,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                          vertical: 8,
+                                        ),
+                                        onSelect: _showMultiRepoSwitcher,
+                                      ),
                                     ),
-                                  ),
+                                  if (isWide) const SizedBox(width: 4),
+                                  if (isWide)
+                                    Padding(
+                                      padding: EdgeInsets.only(right: rightPad),
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          color: CupoColors.canvas,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: CupoColors.canvas,
+                                              blurRadius: 8,
+                                              spreadRadius: 4,
+                                            ),
+                                          ],
+                                        ),
+                                        child: CupoFocusPill(
+                                          key: const ValueKey(
+                                            'browse_filter_toggle',
+                                          ),
+                                          focusNode: _filterToggleNode,
+                                          label: _filters.isEmpty
+                                              ? '筛选'
+                                              : '筛选 · ${_filters.activeCount}',
+                                          selected:
+                                              _filterOpen || !_filters.isEmpty,
+                                          autoSelectOnFocus: false,
+                                          onFocusChange: (focused) {
+                                            if (focused) {
+                                              _guardSettledCategoryBeforeFilter();
+                                            }
+                                          },
+                                          onKeyEvent: _handleTopBarKeyEvent,
+                                          leading: Icon(
+                                            _filterOpen
+                                                ? Icons.filter_alt_rounded
+                                                : Icons.tune_rounded,
+                                            size: 15,
+                                            color:
+                                                (_filterOpen ||
+                                                    !_filters.isEmpty)
+                                                ? Colors.white
+                                                : CupoColors.textSecondary,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 13,
+                                            vertical: 8,
+                                          ),
+                                          onSelect: () {
+                                            _guardSettledCategoryBeforeFilter();
+                                            if (_filterOpen) {
+                                              setState(
+                                                () => _filterOpen = false,
+                                              );
+                                            } else {
+                                              _openFilterDrawer(
+                                                focusFirst: true,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ),
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-            ),
 
-            if (_items.isEmpty && !_isLoading)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(
-                    '暂无匹配影片，可点「重置筛选」或切换分类试试',
-                    style: TextStyle(color: CupoColors.textSecondary),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  leftPad,
-                  8,
-                  rightPad,
-                  32 + bottomInset,
-                ),
-                sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 18,
-                    crossAxisSpacing: isWide ? 16 : 12,
-                    childAspectRatio: 0.50,
-                  ),
-                  delegate: SliverChildBuilderDelegate((_, idx) {
-                    final item = _items[idx];
-                    final card = PosterCard(
-                      focusNode: idx == 0 ? _firstPosterNode : null,
-                      title: item.title,
-                      posterUrl: item.posterUrl,
-                      remarks: item.remarks,
-                      score: item.score,
-                      playSources: item.playSources,
-                      isPanSource: widget.sourceManager.isPanSiteKey(
-                        item.siteKey,
+                  // Multi-dimensional collapsible filter drawer (频道 / 排序 / 类型 / 地区 / 年份)
+                  // Uses non-lazy SingleChildScrollView + Row so every FocusNode stays
+                  // mounted and 2D DPAD transitions never jump over or trap focus!
+                  if (categories.isNotEmpty && _filterOpen)
+                    SliverToBoxAdapter(
+                      key: const ValueKey('browse_filter_drawer'),
+                      child: Container(
+                        margin: EdgeInsets.fromLTRB(leftPad, 2, rightPad, 6),
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                        decoration: BoxDecoration(
+                          color: CupoColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: CupoColors.hairline),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var r = 0; r < _filterGroups.length; r++) ...[
+                              Builder(
+                                builder: (_) {
+                                  final group = _filterGroups[r];
+                                  final rowNodes =
+                                      _filterRowNodes[group.key] ?? const [];
+                                  return SizedBox(
+                                    height: 38,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        SizedBox(
+                                          width: 44,
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              group.label,
+                                              style: const TextStyle(
+                                                color: CupoColors.textSecondary,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: SingleChildScrollView(
+                                            scrollDirection: Axis.horizontal,
+                                            padding: const EdgeInsets.fromLTRB(
+                                              4,
+                                              3,
+                                              8,
+                                              3,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                for (
+                                                  var i = 0;
+                                                  i < group.options.length;
+                                                  i++
+                                                ) ...[
+                                                  if (i > 0)
+                                                    const SizedBox(width: 8),
+                                                  CupoFocusPill(
+                                                    key: ValueKey(
+                                                      'browse_filter_${group.key}_${group.options[i].value}',
+                                                    ),
+                                                    focusNode:
+                                                        i < rowNodes.length
+                                                        ? rowNodes[i]
+                                                        : null,
+                                                    label:
+                                                        group.options[i].label,
+                                                    selected:
+                                                        _selectedValueForGroup(
+                                                          group.key,
+                                                        ) ==
+                                                        group.options[i].value,
+                                                    showSelectedCheck: true,
+                                                    autoSelectOnFocus: false,
+                                                    fontSize: 12.5,
+                                                    borderRadius: 10,
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 12,
+                                                          vertical: 4,
+                                                        ),
+                                                    onKeyEvent: (_, event) =>
+                                                        _handleFilterPillKeyEvent(
+                                                          r,
+                                                          i,
+                                                          event,
+                                                        ),
+                                                    onSelect: () =>
+                                                        _applyFilterValue(
+                                                          group.key,
+                                                          group
+                                                              .options[i]
+                                                              .value,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              if (r + 1 < _filterGroups.length)
+                                const SizedBox(height: 1),
+                            ],
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _buildFilterSummary(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: CupoColors.textSecondary,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                                if (_isLoading) ...[
+                                  const SizedBox(width: 8),
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: CupoColors.red,
+                                    ),
+                                  ),
+                                ],
+                                if (!_filters.isEmpty) ...[
+                                  const SizedBox(width: 10),
+                                  CupoFocusPill(
+                                    key: const ValueKey('browse_filter_reset'),
+                                    focusNode: _filterResetNode,
+                                    label: '重置筛选',
+                                    selected: false,
+                                    autoSelectOnFocus: false,
+                                    fontSize: 12,
+                                    borderRadius: 10,
+                                    onKeyEvent: _handleActionBarKeyEvent,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 5,
+                                    ),
+                                    onSelect: _resetFilters,
+                                  ),
+                                ],
+                                const SizedBox(width: 8),
+                                CupoFocusPill(
+                                  key: const ValueKey('browse_filter_apply'),
+                                  focusNode: _filterApplyNode,
+                                  label: '完成筛选 · 去选片',
+                                  selected: true,
+                                  autoSelectOnFocus: false,
+                                  fontSize: 12,
+                                  borderRadius: 10,
+                                  onKeyEvent: _handleActionBarKeyEvent,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 5,
+                                  ),
+                                  onSelect: _closeFilterAndFocusPoster,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                      onHighlight: () => _updatePreview(item),
-                      onTap: () =>
-                          (widget.onOpenAggregate ?? widget.onOpenDetail)(item),
-                    );
-                    if (idx < columns) {
-                      return Focus(
-                        canRequestFocus: false,
-                        skipTraversal: true,
-                        onKeyEvent: (_, event) {
-                          if (event is KeyDownEvent &&
-                              event.logicalKey == LogicalKeyboardKey.arrowUp) {
-                            CupoFocusNavigationTracker.markDirectionalNavigation();
-                            if (_filterOpen) {
-                              _filterApplyNode.requestFocus();
-                              return KeyEventResult.handled;
-                            }
-                            if (_isCurrentFilterCategory || !_filters.isEmpty) {
-                              _openFilterDrawer(
-                                focusFirst: true,
-                                focusRow: _filterGroups.isNotEmpty
-                                    ? _filterGroups.length - 1
-                                    : 0,
-                              );
-                              return KeyEventResult.handled;
-                            }
-                          }
-                          return KeyEventResult.ignored;
-                        },
-                        child: card,
-                      );
-                    }
-                    return card;
-                  }, childCount: _items.length),
-                ),
-              ),
+                    ),
 
-            if (_isLoading)
-              const SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: CircularProgressIndicator(color: CupoColors.red),
+                  SliverToBoxAdapter(
+                    key: const ValueKey('browse_hero_backdrop'),
+                    child: preview == null
+                        ? const SizedBox.shrink()
+                        : CinemaBackdrop(
+                            title: preview.title,
+                            posterUrl: preview.posterUrl,
+                            meta: _previewMeta,
+                            height: heroHeight,
+                            compact: true,
+                            overlay: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                leftPad,
+                                (_filterOpen ? 10 : 18) + topInset,
+                                rightPad,
+                                _filterOpen ? 12 : 18,
+                              ),
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: isWide ? 540 : double.infinity,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        TitleCleaner.cleanTitle(preview.title),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: CupoColors.textPrimary,
+                                          fontSize: isWide
+                                              ? (_filterOpen ? 20 : 24)
+                                              : 18,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      if (!_filterOpen) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          (_previewMeta?.overview.isNotEmpty ==
+                                                  true)
+                                              ? _previewMeta!.overview
+                                              : (TitleCleaner.cleanRemarks(
+                                                      preview.remarks,
+                                                    ).isNotEmpty
+                                                    ? TitleCleaner.cleanRemarks(
+                                                        preview.remarks,
+                                                      )
+                                                    : preview.siteName),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: CupoColors.textSecondary,
+                                            fontSize: 13,
+                                            height: 1.45,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
-                ),
+
+                  if (_items.isEmpty && !_isLoading)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Text(
+                          '暂无匹配影片，可点「重置筛选」或切换分类试试',
+                          style: TextStyle(color: CupoColors.textSecondary),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        leftPad,
+                        8,
+                        rightPad,
+                        32 + bottomInset,
+                      ),
+                      sliver: SliverGrid(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: 18,
+                          crossAxisSpacing: isWide ? 16 : 12,
+                          childAspectRatio: 0.50,
+                        ),
+                        delegate: SliverChildBuilderDelegate((_, idx) {
+                          final item = _items[idx];
+                          final card = PosterCard(
+                            focusNode: idx == 0 ? _firstPosterNode : null,
+                            title: item.title,
+                            posterUrl: item.posterUrl,
+                            remarks: item.remarks,
+                            score: item.score,
+                            playSources: item.playSources,
+                            isPanSource: widget.sourceManager.isPanSiteKey(
+                              item.siteKey,
+                            ),
+                            onHighlight: () => _updatePreview(item),
+                            onTap: () =>
+                                (widget.onOpenAggregate ?? widget.onOpenDetail)(
+                                  item,
+                                ),
+                          );
+                          if (idx < columns) {
+                            return Focus(
+                              canRequestFocus: false,
+                              skipTraversal: true,
+                              onKeyEvent: (_, event) {
+                                if (event is KeyDownEvent &&
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.arrowUp) {
+                                  CupoFocusNavigationTracker.markDirectionalNavigation();
+                                  if (_filterOpen) {
+                                    _filterApplyNode.requestFocus();
+                                    return KeyEventResult.handled;
+                                  }
+                                  if (_isCurrentFilterCategory ||
+                                      !_filters.isEmpty) {
+                                    _openFilterDrawer(
+                                      focusFirst: true,
+                                      focusRow: _filterGroups.isNotEmpty
+                                          ? _filterGroups.length - 1
+                                          : 0,
+                                    );
+                                    return KeyEventResult.handled;
+                                  }
+                                }
+                                return KeyEventResult.ignored;
+                              },
+                              child: card,
+                            );
+                          }
+                          return card;
+                        }, childCount: _items.length),
+                      ),
+                    ),
+
+                  if (_isLoading)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: CupoColors.red,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
+            ),
           ],
         ),
       ),

@@ -690,12 +690,15 @@ class _CupoShellState extends State<CupoShell>
     });
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.hideCurrentSnackBar();
+    // Sit just above the floating bar (height 64, bottom margin 14,
+    // +8 gap + safe area): never covering it, never floating high.
+    final exitToastBottom = MediaQuery.paddingOf(context).bottom + 86;
     messenger?.showSnackBar(
-      const SnackBar(
-        content: Text('再按一次返回键退出 Only影视'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        content: const Text('再按一次返回键退出 Only影视'),
+        duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
-        margin: EdgeInsets.fromLTRB(24, 0, 24, 132),
+        margin: EdgeInsets.fromLTRB(24, 0, 24, exitToastBottom),
       ),
     );
   }

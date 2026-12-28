@@ -42,7 +42,12 @@ class MediaBadgeChip extends StatelessWidget {
     if (l.contains('265') || l.contains('264') || l.contains('av1')) {
       return (Icons.movie_creation_outlined, Colors.white);
     }
-    if (l.contains('mp4') || l.contains('web')) {
+    if (l.contains('mp4') ||
+        l.contains('mkv') ||
+        l.contains('web') ||
+        l == 'ts' ||
+        l == 'avi' ||
+        l == 'flv') {
       return (Icons.file_download_outlined, Colors.white);
     }
     return (Icons.high_quality_rounded, Colors.white);

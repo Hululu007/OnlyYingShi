@@ -10,6 +10,7 @@ import 'package:only_yingshi/core/models/playback_models.dart';
 import 'package:only_yingshi/core/player/danmaku.dart';
 import 'package:only_yingshi/core/storage/backup_service.dart';
 import 'package:only_yingshi/core/storage/storage_service.dart';
+import 'package:only_yingshi/core/update/update_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakePrefs implements SharedPreferences {
@@ -151,7 +152,7 @@ void main() {
 
       final doc = jsonDecode(result.json) as Map<String, dynamic>;
       expect(doc['backupVersion'], 2);
-      expect(doc['appVersion'], '1.2.3');
+      expect(doc['appVersion'], kAppVersion);
       final sections = doc['sections'] as Map<String, dynamic>;
       expect(
         sections.keys,

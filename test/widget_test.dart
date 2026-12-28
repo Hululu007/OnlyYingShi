@@ -316,7 +316,7 @@ void main() {
   });
 
   testWidgets(
-    'home swipe: content follows finger, category tags do not displace',
+    'home swipe: neighbour pane follows finger, indicator slides, strip in sync',
     (WidgetTester tester) async {
       final env = await _createSeededTvEnv(tester);
       addTearDown(() => env.tempDir.deleteSync(recursive: true));
@@ -342,11 +342,21 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       // Content moved with the finger; strip counter-transform cancels
-      // it exactly, so tags stay put and only selection highlight moves.
+      // it exactly. Neighbour pane sits one page-width to the right of
+      // the current pane (no black edge), indicator has slid right
+      // from the first pill toward the neighbour.
       expect(dxOf('browse_swipe_transform'), lessThan(-10));
       expect(
         dxOf('browse_category_strip_transform'),
         closeTo(-dxOf('browse_swipe_transform'), 0.01),
+      );
+      expect(
+        dxOf('browse_neighbour_transform'),
+        closeTo(dxOf('browse_swipe_transform') + 390, 0.01),
+      );
+      expect(
+        find.byKey(const ValueKey('browse_category_indicator')),
+        findsOneWidget,
       );
       await gesture.up();
       await tester.pump();
@@ -538,6 +548,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('再按一次返回键退出 Only影视'), findsOneWidget);
+      // Toast sits just above the floating bar (64 high + 14 margin
+      // + 8 gap = 86 + safe area), not floating high at 132.
+      final snack = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect((snack.margin! as EdgeInsets).bottom, closeTo(86, 1));
       expect(_railWidth(tester), closeTo(72.0, 1.0));
     },
   );

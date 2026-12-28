@@ -702,6 +702,32 @@ void main() {
       expect(PlayerPage.mediaBadgesFor(width: 0, height: 0), isEmpty);
     });
 
+    test('full badge row: codec/container/bitrate/fps/dolby (v1.2.4)', () {
+      final badges = PlayerPage.mediaBadgesFor(
+        width: 1920,
+        height: 1080,
+        qualityLabel: 'WEB-DL',
+        fps: 25,
+        bitrateBps: 8000000,
+        audioCodec: 'eac3',
+        audioChannels: 6,
+        videoCodec: 'hevc',
+        container: 'matroska,webm',
+      );
+      expect(
+        badges,
+        containsAll([
+          '1080P',
+          'H265',
+          'WEB-DL',
+          'MKV',
+          '25fps',
+          '8.0Mbps',
+          '杜比5.1',
+        ]),
+      );
+    });
+
     test('badge chip icon style per kind (v1.2.1)', () {
       expect(MediaBadgeChip.styleFor('4K').$1, Icons.monitor_rounded);
       expect(MediaBadgeChip.styleFor('1080P').$1, Icons.monitor_rounded);

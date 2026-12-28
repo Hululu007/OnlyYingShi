@@ -130,6 +130,7 @@ class PlayerPage extends StatefulWidget {
     String audioCodec = '',
     int audioChannels = 0,
     String videoCodec = '',
+    String container = '',
   }) {
     final badges = <String>[];
     final longSide = width > height ? width : height;
@@ -163,14 +164,39 @@ class PlayerPage extends StatefulWidget {
       badges.add('H264');
     } else if (vc.contains('av1')) {
       badges.add('AV1');
+    } else if (vc.contains('vp9')) {
+      badges.add('VP9');
     }
     if (label.contains('web-dl') || label.contains('webdl')) {
       badges.add('WEB-DL');
+    } else if (label.contains('webrip')) {
+      badges.add('WEBRip');
+    } else if (label.contains('bluray') || label.contains('blu-ray')) {
+      badges.add('BluRay');
+    } else if (label.contains('hdtv')) {
+      badges.add('HDTV');
     }
-    if (label.contains('mp4')) {
+    // Container from mpv file-format (real fact), label as fallback.
+    final cf = container.toLowerCase();
+    if (cf.contains('matroska') ||
+        cf.contains('mkv') ||
+        label.contains('mkv')) {
+      badges.add('MKV');
+    } else if (cf.contains('mp4') ||
+        cf.contains('mov') ||
+        cf.contains('m4v') ||
+        label.contains('mp4')) {
       badges.add('MP4');
+    } else if (cf.contains('mpegts') || cf == 'ts') {
+      badges.add('TS');
+    } else if (cf.contains('webm')) {
+      badges.add('WEBM');
+    } else if (cf.contains('avi')) {
+      badges.add('AVI');
+    } else if (cf.contains('flv')) {
+      badges.add('FLV');
     }
-    if (fps >= 20) badges.add('${fps.round()}fps');
+    if (fps >= 10) badges.add('${fps.round()}fps');
     if (bitrateBps > 0) {
       badges.add('${(bitrateBps / 1000000).toStringAsFixed(1)}Mbps');
     }
@@ -181,7 +207,16 @@ class PlayerPage extends StatefulWidget {
       badges.add(audioChannels >= 6 ? '杜比5.1' : '杜比音效');
     } else if (codec.contains('dts')) {
       badges.add('DTS');
-    } else if (audioChannels >= 6) {
+    } else if (codec.contains('truehd')) {
+      badges.add('TrueHD');
+    } else if (codec.contains('flac')) {
+      badges.add('FLAC');
+    } else if (codec.contains('aac')) {
+      badges.add('AAC');
+    }
+    if (audioChannels >= 8) {
+      badges.add('7.1声道');
+    } else if (audioChannels >= 6 && !badges.any((b) => b.contains('5.1'))) {
       badges.add('5.1声道');
     }
     return badges;
@@ -281,6 +316,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   int _badgeBitrateBps = 0;
   String _badgeAudioCodec = '';
   String _badgeVideoCodec = '';
+  String _badgeContainer = '';
   int _badgeAudioChannels = 0;
   var _chapterQuery = (token: -1, retry: false);
   var _hwdecQuery = (token: -1, retry: false);
@@ -1790,6 +1826,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       audioCodec: _badgeAudioCodec,
       audioChannels: _badgeAudioChannels,
       videoCodec: _badgeVideoCodec,
+      container: _badgeContainer,
     );
     if (badges.join('|') != _mediaBadges.join('|')) {
       setState(() => _mediaBadges = badges);
@@ -1810,9 +1847,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     }
 
-    final fps = double.tryParse((await prop('estimated-vf-fps')) ?? '');
-    final bitrate = double.tryParse((await prop('video-bitrate')) ?? '');
+    final fps =
+        double.tryParse((await prop('estimated-vf-fps')) ?? '') ??
+        double.tryParse((await prop('container-fps')) ?? '');
+    var bitrate = double.tryParse((await prop('video-bitrate')) ?? '');
+    if (bitrate == null || bitrate <= 0) {
+      bitrate = double.tryParse((await prop('bitrate')) ?? '');
+    }
     final codec = await prop('audio-codec-name');
+    final videoCodec = await prop('video-codec') ?? await prop('video-format');
+    final container = await prop('file-format');
     final channels = int.tryParse(
       (await prop('audio-params/channel-count')) ?? '',
     );
@@ -1823,6 +1867,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _badgeAudioCodec = codec.trim();
     }
     if (channels != null && channels > 0) _badgeAudioChannels = channels;
+    if (videoCodec != null && videoCodec.trim().isNotEmpty) {
+      _badgeVideoCodec = videoCodec.trim();
+    }
+    if (container != null && container.trim().isNotEmpty) {
+      _badgeContainer = container.trim();
+    }
     _updateMediaBadges(_badgeVideoWidth, _badgeVideoHeight);
   }
 
@@ -5411,8 +5461,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
                 if (_danmakuItems.isNotEmpty &&
                     widget.sourceManager.storage.danmakuSettings.enabled)
+                  // Danmaku hugs the very top (v1.2.4, user directive:
+                  // no occlusion avoidance — the old top:76 inset pushed
+                  // lanes into the middle of the picture).
                   Positioned(
-                    top: 76,
+                    key: const ValueKey('player_danmaku_top'),
+                    top: 0,
                     left: 0,
                     right: 0,
                     bottom: 0,
@@ -6054,11 +6108,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
-            98,
+            16,
             62,
             84,
             0,
-          ), // under title, avoid right rail
+          ), // far left under title, avoid right rail
           child: Align(
             alignment: Alignment.topLeft,
             child: AnimatedOpacity(
@@ -6445,12 +6499,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(
-                                  key: const ValueKey(
-                                    'player_osd_tracks_btn',
-                                  ),
+                                  key: const ValueKey('player_osd_tracks_btn'),
                                   label: '音轨/字幕',
-                                  onTap: () =>
-                                      unawaited(_showTracksDialog()),
+                                  onTap: () => unawaited(_showTracksDialog()),
                                 ),
                                 const SizedBox(width: 8),
                               ],
@@ -6468,8 +6519,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               _OsdPillButton(
                                 key: const ValueKey('player_osd_drawer_btn'),
                                 label: '选集',
-                                onTap: () =>
-                                    unawaited(_showEpisodeDrawer()),
+                                onTap: () => unawaited(_showEpisodeDrawer()),
                               ),
                               if (_isDesktop && !isTv) ...[
                                 const SizedBox(width: 6),
