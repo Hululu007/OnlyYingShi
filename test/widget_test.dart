@@ -358,6 +358,35 @@ void main() {
         find.byKey(const ValueKey('browse_category_indicator')),
         findsOneWidget,
       );
+      // v1.2.5 mid-frame: whole-page track — both panes clipped and
+      // fully opaque, abutting edge-to-edge with zero overlap, so
+      // titles/posters can never show through each other.
+      expect(find.byKey(const ValueKey('browse_current_clip')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('browse_neighbour_clip')),
+        findsOneWidget,
+      );
+      final currentOpaque = tester.widget<ColoredBox>(
+        find.byKey(const ValueKey('browse_current_opaque')),
+      );
+      final neighbourOpaque = tester.widget<ColoredBox>(
+        find.byKey(const ValueKey('browse_neighbour_opaque')),
+      );
+      expect(currentOpaque.color.a, 1.0);
+      expect(neighbourOpaque.color.a, 1.0);
+      final currentRect = tester.getRect(
+        find.byKey(const ValueKey('browse_current_clip')),
+      );
+      final neighbourRect = tester.getRect(
+        find.byKey(const ValueKey('browse_neighbour_clip')),
+      );
+      expect(currentRect.width, closeTo(390, 0.5));
+      expect(neighbourRect.width, closeTo(390, 0.5));
+      expect(neighbourRect.left, closeTo(currentRect.right, 0.5));
+      expect(
+        currentRect.intersect(neighbourRect).width,
+        lessThanOrEqualTo(0.5),
+      );
       await gesture.up();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
