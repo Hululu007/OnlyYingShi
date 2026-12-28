@@ -7,7 +7,7 @@ void main() {
   test('v1.3.2 chip selected red and dialogs narrow in theme', () {
     final t = File('lib/ui/theme/cupo_theme.dart').readAsStringSync();
     expect(t.contains('selectedColor: CupoColors.red'), isTrue);
-    expect(t.contains('maxWidth: 400'), isTrue);
+    expect(t.contains('maxWidth: 360'), isTrue);
     final s = File('lib/ui/pages/settings_page.dart').readAsStringSync();
     expect(s.contains('width: 440,'), isFalse);
     expect(s.contains('width: 460,'), isFalse);

@@ -183,7 +183,7 @@ void main() {
       findsOneWidget,
     );
     // Playback group is first/top by default in Master-Detail.
-    expect(find.text('播放器与弹幕'), findsWidgets);
+    expect(find.text('播放器设置'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('settings_group_nav_6')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -277,7 +277,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
+    // v1.3.3 三级菜单: subgroup list first, tap into 播放与内核.
+    expect(find.byKey(const ValueKey('player_subgroup_kernel')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('player_subgroup_kernel')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('默认倍速'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('player_subgroup_back')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('player_subgroup_picture')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('默认画面比例'), findsOneWidget);
   });
 

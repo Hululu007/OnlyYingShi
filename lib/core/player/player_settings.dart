@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Typed keys + pure value mapping for the 播放器与弹幕 settings group.
+/// Typed keys + pure value mapping for the 播放器设置 settings group.
 ///
 /// The settings page persists these through `StorageService`'s generic
 /// `cupox.setting.` prefix; `PlayerPage` consumes them through the typed

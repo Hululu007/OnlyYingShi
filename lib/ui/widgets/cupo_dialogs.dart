@@ -65,8 +65,8 @@ Future<T?> showCupoGlassDialog<T>({
                       end: Alignment.bottomRight,
                       colors: [
                         Colors.white.withValues(alpha: 0.09),
-                        const Color(0xE614171F),
-                        const Color(0xF20A0B0E),
+                        const Color(0xF714171F),
+                        const Color(0xFA0A0B0E),
                       ],
                       stops: const [0, 0.4, 1],
                     ),
@@ -206,8 +206,8 @@ Future<T?> showCupoChoiceDialog<T>({
                       end: Alignment.bottomRight,
                       colors: [
                         Colors.white.withValues(alpha: 0.09),
-                        const Color(0xE614171F),
-                        const Color(0xF20A0B0E),
+                        const Color(0xF714171F),
+                        const Color(0xFA0A0B0E),
                       ],
                       stops: const [0, 0.4, 1],
                     ),
@@ -399,6 +399,134 @@ class _CupoChoiceTile<T> extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Drop-in replacement for bare Material [AlertDialog] (v1.3.3):
+/// every dialog in the app renders through this obsidian frosted-
+/// glass shell — narrow (max 360), near-opaque gradient over a
+/// backdrop blur so underlying page text never shows through
+/// (透字), red title bar, actions pinned at the bottom.
+class CupoAlertDialog extends StatelessWidget {
+  const CupoAlertDialog({
+    super.key,
+    this.title,
+    this.content,
+    this.actions,
+    this.scrollable = false,
+    this.backgroundColor,
+  });
+
+  final Widget? title;
+  final Widget? content;
+  final List<Widget>? actions;
+  final bool scrollable;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 360,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+            child: Container(
+              key: const ValueKey('cupo_alert_dialog'),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xF714171F), Color(0xFA0A0B0E)],
+                ),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.12),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    blurRadius: 32,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (title != null)
+                        Row(
+                          children: [
+                            Container(
+                              width: 4,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: CupoColors.red,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DefaultTextStyle(
+                                style: const TextStyle(
+                                  color: CupoColors.textPrimary,
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                child: title!,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (content != null) ...[
+                        const SizedBox(height: 12),
+                        Flexible(
+                          child: DefaultTextStyle(
+                            style: const TextStyle(
+                              color: CupoColors.textSecondary,
+                              fontSize: 14,
+                            ),
+                            child: scrollable
+                                ? SingleChildScrollView(child: content)
+                                : content!,
+                          ),
+                        ),
+                      ],
+                      if (actions != null && actions!.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            for (var i = 0; i < actions!.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 8),
+                              actions![i],
+                            ],
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

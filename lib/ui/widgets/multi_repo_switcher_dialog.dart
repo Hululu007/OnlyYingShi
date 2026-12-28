@@ -497,7 +497,7 @@ class _MultiRepoSwitcherDialogState extends State<MultiRepoSwitcherDialog> {
   Widget build(BuildContext context) {
     final cfg = _config;
     final screenSize = MediaQuery.sizeOf(context);
-    final maxWidth = (screenSize.width - 40).clamp(280.0, 580.0);
+    final maxWidth = (screenSize.width - 80).clamp(280.0, 400.0);
     final maxHeight = (screenSize.height - 36).clamp(260.0, 504.0);
     final entries = _filteredEntries;
     final showSearch = _viewingRoutes.length > 6;
@@ -510,10 +510,10 @@ class _MultiRepoSwitcherDialogState extends State<MultiRepoSwitcherDialog> {
     ];
 
     return Dialog(
-      backgroundColor: CupoColors.surface,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      backgroundColor: const Color(0xFF14171F),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
         side: const BorderSide(color: CupoColors.hairlineStrong),
       ),
       child: Focus(
@@ -534,7 +534,7 @@ class _MultiRepoSwitcherDialogState extends State<MultiRepoSwitcherDialog> {
                   children: [
                     const Icon(
                       Icons.layers_rounded,
-                      color: CupoColors.gold,
+                      color: CupoColors.red,
                       size: 20,
                     ),
                     const SizedBox(width: 8),

@@ -9,6 +9,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/cloud/baidu_drive.dart';
+import '../../core/live/live_models.dart';
 import '../../core/cloud/quark_drive.dart';
 import '../../core/models/site_config.dart';
 import '../../core/player/danmaku.dart';
@@ -87,6 +88,9 @@ class SettingsPageState extends State<SettingsPage> {
   /// Phone second-level menu: null = group list, else open group.
   int? _phoneGroupIndex;
 
+  /// v1.3.3 播放器设置三级菜单子分组 (null = 分组列表).
+  String? _playerSubgroup;
+
   /// Called by `CupoShell._handleBackAction` so system Back (Android
   /// back key / gesture, TV remote, Esc) from a phone second-level
   /// settings group returns to the first-level group list instead of
@@ -95,7 +99,12 @@ class SettingsPageState extends State<SettingsPage> {
   /// without this hook nothing intercepts the pop. Returns false at
   /// the first level so the shell keeps its normal back behaviour.
   bool handleBackPressed() {
-    if (!mounted || _phoneGroupIndex == null) return false;
+    if (!mounted) return false;
+    if (_playerSubgroup != null) {
+      setState(() => _playerSubgroup = null);
+      return true;
+    }
+    if (_phoneGroupIndex == null) return false;
     setState(() => _phoneGroupIndex = null);
     return true;
   }
@@ -301,7 +310,7 @@ class SettingsPageState extends State<SettingsPage> {
     final action = await showDialog<String>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
+        builder: (context, setLocal) => CupoAlertDialog(
           title: const Text('添加订阅'),
           content: SizedBox(
             width: 360,
@@ -794,7 +803,7 @@ class SettingsPageState extends State<SettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => CupoAlertDialog(
           title: const Text('导出备份'),
           content: SizedBox(
             width: 360,
@@ -969,7 +978,7 @@ class SettingsPageState extends State<SettingsPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => CupoAlertDialog(
           title: const Text('导入备份预览'),
           content: SizedBox(
             width: 360,
@@ -1090,7 +1099,7 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _showBackupSummary(String title, List<String> lines) {
     return showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: Text(title),
         content: SizedBox(
           width: 360,
@@ -1137,7 +1146,7 @@ class SettingsPageState extends State<SettingsPage> {
     if (bundleUrls.length > 1) {
       final picked = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => CupoAlertDialog(
           title: const Text('选择要配置的猫源整包'),
           content: SizedBox(
             width: 360,
@@ -1174,7 +1183,7 @@ class SettingsPageState extends State<SettingsPage> {
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => const AlertDialog(
+        builder: (_) => const CupoAlertDialog(
           content: Row(
             children: [
               CircularProgressIndicator(),
@@ -1369,7 +1378,7 @@ class SettingsPageState extends State<SettingsPage> {
     final storage = widget.sourceManager.storage;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('清理缓冲缓存'),
         content: Text(
           '将删除剧照/首页缓存、海报图片缓存与内核磁盘缓存'
@@ -1419,7 +1428,7 @@ class SettingsPageState extends State<SettingsPage> {
         final controller = TextEditingController(text: current);
         final saved = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => CupoAlertDialog(
             title: Text(title),
             content: TextField(
               controller: controller,
@@ -1463,17 +1472,63 @@ class SettingsPageState extends State<SettingsPage> {
     final viewPadding = MediaQuery.paddingOf(context);
 
     // UZN-style settings order, identical on every platform with playback
-    // first: 播放器与弹幕 / 站源与订阅 / 网盘 / 界面与导航（仅手机）/ 关于与更新.
+    // first: 播放器设置 / 站源与订阅 / 网盘 / 界面与导航（仅手机）/ 关于与更新.
     // Wide screens render Master-Detail (group list left, selected group
     // right); phones render the same groups in the same order stacked.
     final settingsGroups = <({String title, IconData icon, Widget child})>[
       (
-        title: '播放器与弹幕',
+        title: '播放器设置',
         icon: Icons.play_circle_outline_rounded,
         child: SettingsGroupCard(
-          title: '播放器与弹幕',
-          subtitle: '刮削 · 内核解码 · 弹幕',
+          title: '播放器设置',
+          subtitle: '播放与内核 · 画面 · 音频字幕 · 手势续播 · 缓冲网络',
           children: [
+            // v1.3.3 三级菜单: 播放器设置一级分组 -> 子分组 -> 选项.
+            // 弹幕已删 (只留设置里的弹幕服务).
+            if (_playerSubgroup == null) ...[
+              SettingsRow(
+                key: const ValueKey('player_subgroup_kernel'),
+                icon: Icons.memory_rounded,
+                title: '播放与内核',
+                subtitle: '内核 · 硬解 · 倍速 · 内核高级',
+                onTap: () => setState(() => _playerSubgroup = 'kernel'),
+              ),
+              SettingsRow(
+                key: const ValueKey('player_subgroup_picture'),
+                icon: Icons.aspect_ratio_rounded,
+                title: '画面与显示',
+                subtitle: '比例 · 横屏 · 徽章 · 剧照刮削',
+                onTap: () => setState(() => _playerSubgroup = 'picture'),
+              ),
+              SettingsRow(
+                key: const ValueKey('player_subgroup_audio'),
+                icon: Icons.subtitles_rounded,
+                title: '音频与字幕',
+                subtitle: '字幕样式 · 默认音轨/字幕语言',
+                onTap: () => setState(() => _playerSubgroup = 'audio'),
+              ),
+              SettingsRow(
+                key: const ValueKey('player_subgroup_gesture'),
+                icon: Icons.touch_app_rounded,
+                title: '手势与续播',
+                subtitle: '快进 · 长按倍速 · 续播 · 自动下一集',
+                onTap: () => setState(() => _playerSubgroup = 'gesture'),
+              ),
+              SettingsRow(
+                key: const ValueKey('player_subgroup_buffer'),
+                icon: Icons.network_check_rounded,
+                title: '缓冲与网络',
+                subtitle: '预加载 · 缓冲 · SSL · 缓存清理',
+                onTap: () => setState(() => _playerSubgroup = 'buffer'),
+              ),
+            ] else
+              SettingsRow(
+                key: const ValueKey('player_subgroup_back'),
+                icon: Icons.arrow_back_rounded,
+                title: '返回播放器设置分组',
+                onTap: () => setState(() => _playerSubgroup = null),
+              ),
+            if (_playerSubgroup == 'picture')
             SettingsSwitchRow(
               icon: Icons.image_search_rounded,
               title: '启用豆瓣免 Key 高清剧照刮削',
@@ -1484,6 +1539,7 @@ class SettingsPageState extends State<SettingsPage> {
                 if (mounted) setState(() {});
               },
             ),
+            if (_playerSubgroup == 'picture')
             SettingsCustomRow(
               child: Row(
                 children: [
@@ -1507,6 +1563,7 @@ class SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            if (_playerSubgroup == 'picture')
             SettingsRow(
               icon: Icons.cleaning_services_outlined,
               title: '清空剧照缓存',
@@ -1521,6 +1578,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
             ),
 
+            if (_playerSubgroup == 'kernel')
             SettingsRow(
               key: const ValueKey('settings_playback_kernel_row'),
               icon: Icons.memory_rounded,
@@ -1537,6 +1595,7 @@ class SettingsPageState extends State<SettingsPage> {
                   : 'MPV',
               onTap: _showKernelInfo,
             ),
+            if (_playerSubgroup == 'kernel')
             SettingsSwitchRow(
               icon: Icons.speed_rounded,
               title: '启用 GPU 硬件解码 (VideoToolbox / D3D11 / MediaCodec)',
@@ -1546,6 +1605,7 @@ class SettingsPageState extends State<SettingsPage> {
                 if (mounted) setState(() {});
               },
             ),
+            if (_playerSubgroup == 'gesture')
             ListenableBuilder(
               listenable: sync,
               builder: (context, _) {
@@ -1587,6 +1647,7 @@ class SettingsPageState extends State<SettingsPage> {
                 );
               },
             ),
+            if (_playerSubgroup == 'kernel')
             SettingsCustomRow(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -1638,6 +1699,7 @@ class SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            if (_playerSubgroup == 'picture')
             SettingsCustomRow(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -1693,6 +1755,7 @@ class SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            if (_playerSubgroup == 'picture')
             _choiceSettingRow(
               icon: Icons.aspect_ratio_rounded,
               title: '画面填充 / 调整比例',
@@ -1714,6 +1777,7 @@ class SettingsPageState extends State<SettingsPage> {
                 PlayerSettings.aspectFillToSpecId(picked),
               ),
             ),
+            if (_playerSubgroup == 'picture')
             _boolSettingRow(
               icon: Icons.screen_rotation_rounded,
               title: '优先横屏播放',
@@ -1721,6 +1785,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.prefer_landscape',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.subtitles_rounded,
               title: '字幕大小',
@@ -1742,6 +1807,7 @@ class SettingsPageState extends State<SettingsPage> {
                 PlayerSettings.subtitleSizeScale(picked),
               ),
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.opacity_rounded,
               title: '字幕透明度',
@@ -1750,6 +1816,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'100': '100%', '85': '85%', '70': '70%'},
               defaultValue: '100',
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.format_color_text_rounded,
               title: '字幕颜色',
@@ -1763,6 +1830,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: 'white',
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.border_color_rounded,
               title: '字幕描边',
@@ -1771,6 +1839,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'none': '无描边', 'thin': '细描边', 'thick': '粗描边'},
               defaultValue: 'thin',
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.rectangle_rounded,
               title: '字幕底框',
@@ -1783,6 +1852,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: 'none',
             ),
+            if (_playerSubgroup == 'audio')
             _choiceSettingRow(
               icon: Icons.vertical_align_bottom_rounded,
               title: '字幕底部位置',
@@ -1801,6 +1871,7 @@ class SettingsPageState extends State<SettingsPage> {
                 PlayerSettings.subtitleBottomMargin(picked),
               ),
             ),
+            if (_playerSubgroup == 'gesture')
             _choiceSettingRow(
               icon: Icons.fast_forward_rounded,
               title: '快进 / 快退秒数',
@@ -1814,6 +1885,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: '10',
             ),
+            if (_playerSubgroup == 'gesture')
             _choiceSettingRow(
               icon: Icons.speed_rounded,
               title: '长按倍速',
@@ -1822,6 +1894,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'1.5': '1.5x', '2': '2x', '3': '3x'},
               defaultValue: '2',
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.pause_circle_outline_rounded,
               title: '切后台自动暂停',
@@ -1829,6 +1902,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.background_pause',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.history_rounded,
               title: '续播弹窗提示',
@@ -1836,6 +1910,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.resume_prompt',
               defaultValue: false,
             ),
+            if (_playerSubgroup == 'buffer')
             _boolSettingRow(
               icon: Icons.skip_next_rounded,
               title: '预加载下一集',
@@ -1843,6 +1918,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.preload_next',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'buffer')
             _choiceSettingRow(
               icon: Icons.timelapse_rounded,
               title: '预加载触发进度',
@@ -1851,6 +1927,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'70': '70%', '80': '80%', '90': '90%'},
               defaultValue: '80',
             ),
+            if (_playerSubgroup == 'buffer')
             _choiceSettingRow(
               icon: Icons.storage_rounded,
               title: '缓冲上限',
@@ -1865,6 +1942,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: 'auto',
             ),
+            if (_playerSubgroup == 'buffer')
             _choiceSettingRow(
               icon: Icons.history_rounded,
               title: '向后缓冲时长',
@@ -1879,6 +1957,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: 'auto',
             ),
+            if (_playerSubgroup == 'buffer')
             _boolSettingRow(
               icon: Icons.wifi_rounded,
               title: '仅 Wi-Fi 预加载',
@@ -1886,6 +1965,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.preload_wifi_only',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'picture')
             _boolSettingRow(
               icon: Icons.info_outline_rounded,
               title: '播放信息显示',
@@ -1893,6 +1973,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.show_info',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.bookmark_rounded,
               title: '记忆播放进度',
@@ -1900,6 +1981,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.remember_progress',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.skip_next_rounded,
               title: '自动播放下一集',
@@ -1907,6 +1989,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.auto_next_episode',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.fast_forward_rounded,
               title: '自动跳片头片尾',
@@ -1914,6 +1997,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.auto_skip_intro_outro',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'gesture')
             _boolSettingRow(
               icon: Icons.volume_up_rounded,
               title: '系统音量手势',
@@ -1921,6 +2005,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.system_volume',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'audio')
             _storageChoiceRow(
               icon: Icons.audiotrack_rounded,
               title: '默认音轨语言',
@@ -1936,6 +2021,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               onPicked: storage.setPreferredAudioLang,
             ),
+            if (_playerSubgroup == 'audio')
             _storageChoiceRow(
               icon: Icons.subtitles_rounded,
               title: '默认字幕语言',
@@ -1952,6 +2038,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               onPicked: storage.setPreferredSubtitleLang,
             ),
+            if (_playerSubgroup == 'picture')
             _boolSettingRow(
               icon: Icons.badge_rounded,
               title: '媒体徽章显示',
@@ -1959,6 +2046,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.show_media_badges',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'buffer')
             SettingsSwitchRow(
               key: const ValueKey('settings_ignore_ssl_switch'),
               icon: Icons.lock_open_rounded,
@@ -1971,6 +2059,7 @@ class SettingsPageState extends State<SettingsPage> {
                 if (mounted) setState(() {});
               },
             ),
+            if (_playerSubgroup == 'picture')
             _boolSettingRow(
               icon: Icons.title_rounded,
               title: '标题与 Logo 显示',
@@ -1978,6 +2067,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.show_title_logo',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'buffer')
             SettingsRow(
               key: const ValueKey('settings_playback_cache_row'),
               icon: Icons.cleaning_services_outlined,
@@ -1988,6 +2078,7 @@ class SettingsPageState extends State<SettingsPage> {
                   : formatBytes(_playbackCacheBytes!),
               onTap: _clearPlaybackCache,
             ),
+            if (_playerSubgroup == 'kernel')
             _choiceSettingRow(
               icon: Icons.memory_rounded,
               title: '内核高级 · 解码模式',
@@ -2001,6 +2092,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: 'auto',
             ),
+            if (_playerSubgroup == 'kernel')
             _boolSettingRow(
               icon: Icons.cached_rounded,
               title: '内核高级 · 启用缓存',
@@ -2008,6 +2100,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.mpv_cache',
               defaultValue: true,
             ),
+            if (_playerSubgroup == 'kernel')
             _boolSettingRow(
               icon: Icons.folder_rounded,
               title: '内核高级 · 磁盘缓存',
@@ -2015,6 +2108,7 @@ class SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.mpv_disk_cache',
               defaultValue: false,
             ),
+            if (_playerSubgroup == 'kernel')
             _choiceSettingRow(
               icon: Icons.timer_outlined,
               title: '内核高级 · 网络超时',
@@ -2028,6 +2122,7 @@ class SettingsPageState extends State<SettingsPage> {
               },
               defaultValue: '20',
             ),
+            if (_playerSubgroup == 'kernel')
             _choiceSettingRow(
               icon: Icons.speed_rounded,
               title: '内核高级 · 掉帧策略',
@@ -2036,6 +2131,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'vo': '丢显示帧（推荐）', 'decoder': '丢解码帧', 'no': '不丢帧'},
               defaultValue: 'vo',
             ),
+            if (_playerSubgroup == 'kernel')
             _choiceSettingRow(
               icon: Icons.volume_up_rounded,
               title: '内核高级 · 音量上限',
@@ -2044,6 +2140,7 @@ class SettingsPageState extends State<SettingsPage> {
               options: const {'100': '100%', '130': '130%', '150': '150%'},
               defaultValue: '130',
             ),
+            if (_playerSubgroup == 'kernel')
             _storageChoiceRow(
               icon: Icons.speaker_rounded,
               title: '内核高级 · 音频声道',
@@ -2051,16 +2148,6 @@ class SettingsPageState extends State<SettingsPage> {
               current: initialized ? storage.audioChannelMode : 'auto-safe',
               options: const {'auto-safe': '自动', 'stereo': '强制立体声'},
               onPicked: storage.setAudioChannelMode,
-            ),
-            SettingsRow(
-              key: const ValueKey('settings_danmaku_row'),
-              icon: Icons.subtitles_rounded,
-              title: '弹幕设置',
-              subtitle: '自动加载猫源弹幕；也可填自定义弹幕 API',
-              value: initialized && storage.danmakuSettings.enabled
-                  ? '已开启'
-                  : '已关闭',
-              onTap: _showDanmakuSettings,
             ),
           ],
         ),
@@ -2869,25 +2956,154 @@ class SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// v1.3.3: settings live-source manager (was info-only dialog):
+  /// list/delete self-imported sources and add m3u/txt playlists,
+  /// validated by fetching channels before persisting (same path
+  /// as the live page import).
   Future<void> _showLiveSourcesDialog(dynamic storage) async {
-    final sources = storage.getLiveSources() as List;
-    await showDialog<void>(
+    final nameController = TextEditingController();
+    final urlController = TextEditingController();
+    var busy = false;
+    String? error;
+    await showCupoGlassDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('直播源'),
-        content: Text(
-          sources.isEmpty
-              ? '暂无自导入直播源。猫源自带直播会自动识别；也可在直播页导入 m3u/txt。'
-              : '已导入 ${sources.length} 个直播源，可在直播页切换与删除。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
+      title: '直播源管理',
+      subtitle: '猫源自带直播自动识别；也可添加 m3u/txt 播放列表',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final manual = storage.getLiveSources() as List;
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (manual.isEmpty)
+                  const Text(
+                    '暂无自导入直播源，在下方添加 m3u/txt 链接。',
+                    style: TextStyle(color: CupoColors.textSecondary),
+                  )
+                else
+                  for (final source in manual)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.live_tv_rounded,
+                        color: CupoColors.red,
+                        size: 20,
+                      ),
+                      title: Text('${source.name}'),
+                      subtitle: Text(
+                        '${source.url}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        key: ValueKey('live_source_delete_${source.url}'),
+                        tooltip: '删除直播源',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                await widget.sourceManager.removeLiveSource(
+                                  '${source.url}',
+                                );
+                                if (mounted) setState(() {});
+                                setLocal(() {});
+                              },
+                      ),
+                    ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: '名称（可选）',
+                    hintText: '如：我的直播',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const ValueKey('settings_live_import_url_field'),
+                  controller: urlController,
+                  decoration: const InputDecoration(
+                    labelText: 'm3u / txt 播放列表链接',
+                    hintText: 'https://example.com/live.m3u',
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error!,
+                    style: const TextStyle(color: CupoColors.red),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => Navigator.of(dialogContext).pop(),
+                      child: const Text('关闭'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const ValueKey('settings_live_import_confirm_btn'),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final url = urlController.text.trim();
+                              if (url.isEmpty) {
+                                setLocal(() => error = '请填写 m3u/txt 链接');
+                                return;
+                              }
+                              setLocal(() {
+                                busy = true;
+                                error = null;
+                              });
+                              try {
+                                final probe = LiveSourceConfig(
+                                  name: nameController.text.trim(),
+                                  url: url,
+                                );
+                                final channels = await widget.sourceManager
+                                    .fetchLiveChannels(probe);
+                                if (channels.isEmpty) {
+                                  setLocal(() {
+                                    busy = false;
+                                    error = '该链接未解析到频道，未导入。';
+                                  });
+                                  return;
+                                }
+                                await widget.sourceManager.addLiveSource(
+                                  nameController.text.trim(),
+                                  url,
+                                );
+                                if (mounted) setState(() {});
+                                nameController.clear();
+                                urlController.clear();
+                                setLocal(() => busy = false);
+                                _toast('已添加直播源（${channels.length} 个频道）');
+                              } catch (e) {
+                                setLocal(() {
+                                  busy = false;
+                                  error = '导入失败：$e';
+                                });
+                              }
+                            },
+                      child: Text(busy ? '校验中…' : '添加直播源'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
+    nameController.dispose();
+    urlController.dispose();
   }
 
   Future<void> _showKernelInfo() async {
@@ -3203,7 +3419,7 @@ class SettingsPageState extends State<SettingsPage> {
             onChanged: onChanged,
           );
 
-          return AlertDialog(
+          return CupoAlertDialog(
             title: const Text('弹幕设置'),
             content: SizedBox(
               width: 360,
@@ -4431,7 +4647,7 @@ class _CrashDiagnosticsDialogState extends State<_CrashDiagnosticsDialog> {
   Widget build(BuildContext context) {
     final url = server.crashUrl;
     final summary = snapshot?.summary;
-    return AlertDialog(
+    return CupoAlertDialog(
       backgroundColor: CupoColors.canvas,
       title: const Text('崩溃诊断日志'),
       scrollable: true,
@@ -4586,7 +4802,7 @@ class _QuarkQrLoginDialogState extends State<_QuarkQrLoginDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return CupoAlertDialog(
       title: const Text('夸克网盘官方扫码登录'),
       content: SizedBox(
         width: 300,
@@ -4756,7 +4972,7 @@ class _BaiduQrLoginDialogState extends State<_BaiduQrLoginDialog> {
         const SingleActivator(LogicalKeyboardKey.goBack): () =>
             Navigator.of(context).pop(),
       },
-      child: AlertDialog(
+      child: CupoAlertDialog(
         title: const Text('百度网盘官方扫码登录（零 AppKey）'),
         content: SizedBox(
           width: 300,
@@ -4851,7 +5067,7 @@ class _PasteCookieDialogState extends State<_PasteCookieDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return CupoAlertDialog(
       title: Text(widget.title),
       content: SizedBox(
         width: 360,
@@ -4961,7 +5177,7 @@ class _SiteListPageState extends State<_SiteListPage> {
     final controller = TextEditingController(text: site.name);
     final action = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => CupoAlertDialog(
         title: const Text('改名'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -5022,7 +5238,7 @@ class _SiteListPageState extends State<_SiteListPage> {
   Future<void> _deleteSite(SiteConfig site) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => CupoAlertDialog(
         title: const Text('删除站源'),
         content: Text(
           '确定删除「${site.name}」？\n刷新订阅也不会自动恢复；'

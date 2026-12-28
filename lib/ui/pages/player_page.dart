@@ -46,6 +46,7 @@ import '../widgets/episode_picker_widgets.dart';
 import '../widgets/media_badge_chip.dart';
 import '../widgets/player_touch_gesture_layer.dart';
 import '../widgets/tv_focusable.dart';
+import '../widgets/cupo_dialogs.dart';
 
 /// Native `media_kit` (`libmpv`) 4K hardware-accelerated cinema player for
 /// CatVod VOD playback (Quark/UC 4K direct resolution, history resume,
@@ -1493,7 +1494,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final resume = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('续播提示'),
         content: Text('上次看到 ${formatPlaybackTime(pendingMs)}，是否从上次位置继续？'),
         actions: [
@@ -3204,7 +3205,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _isModalSheetOpen = true;
     final exit = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('结束局域网中转？'),
         content: const Text('退出本页将中断电视播放。'),
         actions: [
@@ -3306,7 +3307,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!mounted || _isDisposing) return;
       final go = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => CupoAlertDialog(
           title: const Text('网盘尚未登录'),
           content: Text('$message\n\n前往源配置中心扫码登录后，回来点「重试」即可播放。'),
           actions: [
@@ -5424,7 +5425,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             var input = '';
                             final value = await showDialog<String>(
                               context: ctx,
-                              builder: (dialogCtx) => AlertDialog(
+                              builder: (dialogCtx) => CupoAlertDialog(
                                 title: const Text('添加外挂字幕'),
                                 content: TextField(
                                   autofocus: true,

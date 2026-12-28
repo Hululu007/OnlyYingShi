@@ -34,6 +34,7 @@ import '../pages/settings_page.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/multi_repo_switcher_dialog.dart';
 import '../widgets/tv_focusable.dart';
+import '../widgets/cupo_dialogs.dart';
 
 class _NavDestination {
   const _NavDestination({
@@ -722,7 +723,7 @@ class _CupoShellState extends State<CupoShell>
     if (widget.sourceManager.sites.isEmpty) {
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => CupoAlertDialog(
           title: const Text('尚未导入播放站源'),
           content: Text(
             '「${TitleCleaner.cleanTitle(item.title)}」需要播放站源才能聚合搜索。'
@@ -878,7 +879,7 @@ class _CupoShellState extends State<CupoShell>
         final timer = Timer(const Duration(seconds: 50), () {
           if (ctx.mounted) Navigator.of(ctx).pop(false);
         });
-        return AlertDialog(
+        return CupoAlertDialog(
           title: Text(title),
           content: Text(message),
           actions: [
@@ -1295,7 +1296,7 @@ class _CupoShellState extends State<CupoShell>
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => const AlertDialog(
+        builder: (_) => const CupoAlertDialog(
           content: Row(
             children: [
               CircularProgressIndicator(),
@@ -1359,7 +1360,7 @@ class _CupoShellState extends State<CupoShell>
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('切换当前片源'),
         content: SizedBox(
           width: 380,

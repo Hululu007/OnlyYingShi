@@ -8,6 +8,7 @@ import '../../core/sources/source_manager.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/tv_focusable.dart';
 import 'player_page.dart';
+import '../widgets/cupo_dialogs.dart';
 
 /// Live TV tab: playlists auto-detected from cat configs (`lives` / 直播站)
 /// plus user-imported M3U/TXT URLs (persisted locally). Channels play
@@ -140,7 +141,7 @@ class _LivePageState extends State<LivePage> {
     final urlController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('导入直播源'),
         content: SizedBox(
           width: 360,

@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/sources/lan_push_server.dart';
 import '../../core/sources/source_manager.dart';
 import '../theme/cupo_theme.dart';
+import 'cupo_dialogs.dart';
 
 /// Opens the ephemeral LAN QR push modal shared by [SettingsPage] and HomePage.
 Future<void> showLanPushQrDialog(
@@ -121,7 +122,7 @@ class _LanPushQrDialogState extends State<LanPushQrDialog> {
   Widget build(BuildContext context) {
     final url = _pushUrl;
 
-    return AlertDialog(
+    return CupoAlertDialog(
       backgroundColor: CupoColors.surface,
       title: Row(
         children: [

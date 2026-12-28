@@ -81,10 +81,10 @@ abstract final class CupoTheme {
       // obsidian + red-accent glass style (full audit in
       // docs/DIALOG-AUDIT-v1.2.8.md); no bare Material dialogs.
       dialogTheme: DialogThemeData(
-        // v1.3.2: dialogs narrow (max 400) with generous inset.
-        insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 32),
-        constraints: const BoxConstraints(maxWidth: 400),
-        backgroundColor: const Color(0xF214171F),
+        // v1.3.3: dialogs narrow (max 360), fully opaque (no 透字).
+        insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+        constraints: const BoxConstraints(maxWidth: 360),
+        backgroundColor: const Color(0xFF14171F),
         surfaceTintColor: Colors.transparent,
         barrierColor: Colors.black.withValues(alpha: 0.55),
         elevation: 24,
@@ -104,7 +104,7 @@ abstract final class CupoTheme {
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: const Color(0xF214171F),
+        backgroundColor: const Color(0xFF14171F),
         surfaceTintColor: Colors.transparent,
         modalBarrierColor: Colors.black.withValues(alpha: 0.55),
         elevation: 24,

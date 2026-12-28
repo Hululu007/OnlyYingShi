@@ -13,6 +13,7 @@ import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/tv_focusable.dart';
+import '../widgets/cupo_dialogs.dart';
 
 /// Library Page ("我的"): ReelFlow-style watch heatmap (last 70 days,
 /// aggregated by each history item's `updatedAt`), 待看/收藏 + 在看 dual
@@ -108,7 +109,7 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _confirmClearHistory() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => CupoAlertDialog(
         title: const Text('清空观影历史'),
         content: const Text('确认清空全部观影记录与断点进度吗？此操作不可撤销。'),
         actions: [
