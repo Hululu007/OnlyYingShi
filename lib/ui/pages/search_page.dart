@@ -827,7 +827,9 @@ class SearchPageState extends State<SearchPage> {
             ),
             child: ListView(
               controller: _siteRailController,
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+              // v1.2.7: 8px inset so the top 全部 tile border no longer
+              // sits flush/overlapping the rail's own rounded frame.
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               children: [
                 _buildSiteRailTile(
                   key: const ValueKey('search_site_all'),
@@ -910,7 +912,7 @@ class SearchPageState extends State<SearchPage> {
                 : (focused || hovered
                       ? Colors.white.withValues(alpha: 0.07)
                       : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: focused
                   ? Colors.white.withValues(alpha: 0.9)
@@ -1611,6 +1613,15 @@ class SearchPageState extends State<SearchPage> {
                               color: CupoColors.textSecondary,
                             ),
                           ),
+                          if (_isSearching) ...[
+                            const SizedBox(height: 8),
+                            const LinearProgressIndicator(
+                              key: ValueKey('search_progress_bar'),
+                              minHeight: 3,
+                              color: CupoColors.red,
+                              backgroundColor: CupoColors.surfaceElevated,
+                            ),
+                          ],
                           if (_buildRelevanceToggle() != null) ...[
                             const SizedBox(height: 14),
                             _buildRelevanceToggle()!,

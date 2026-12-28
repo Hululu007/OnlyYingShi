@@ -661,16 +661,25 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isValidImage != true) {
-      return widget.placeholder;
-    }
-    return Image(
+    // v1.2.7: fade the real poster in over the placeholder instead
+    // of a hard swap while scrolling the wall.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      switchInCurve: Curves.easeOutCubic,
+      child: _isValidImage != true
+          ? KeyedSubtree(
+              key: const ValueKey('poster_placeholder'),
+              child: widget.placeholder,
+            )
+          : Image(
+              key: const ValueKey('poster_image'),
       image: widget.imageProvider,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => widget.placeholder,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => widget.placeholder,
+            ),
     );
   }
 }

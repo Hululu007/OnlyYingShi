@@ -210,6 +210,7 @@ void main() {
         'quality',
         'speed',
         'danmaku',
+        'kernel',
         'dovi',
         'tracks',
         'aspect',
@@ -232,7 +233,7 @@ void main() {
       await t.pumpAndSettle();
       await _press(t, LogicalKeyboardKey.contextMenu);
       _focused('play_pause');
-      for (var i = 0; i < 8; i++) {
+      for (var i = 0; i < 9; i++) {
         await _press(t, right);
       }
       await _press(t, ok);

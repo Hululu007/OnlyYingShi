@@ -81,6 +81,7 @@ class BrowsePageState extends State<BrowsePage>
   /// measured pill rects while the strip scrolls in sync.
   final Map<String, List<VodItem>> _categoryCache = {};
   final Set<String> _prefetching = {};
+  final List<Timer> _prefetchTimers = [];
   final Map<String, GlobalKey> _catKeys = {};
   final GlobalKey _stripContentKey = GlobalKey();
   final Map<String, Rect> _pillRects = {};
@@ -138,6 +139,9 @@ class BrowsePageState extends State<BrowsePage>
   @override
   void dispose() {
     _settleTimer?.cancel();
+    for (final t in _prefetchTimers) {
+      t.cancel();
+    }
     _transientWindowTimer?.cancel();
     widget.sourceManager.removeListener(_onManagerChanged);
     _scrollController.removeListener(_onScroll);
@@ -229,26 +233,44 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   void _prefetchNeighbours() {
+    // v1.2.7: prefetch every category's first page (neighbours
+    // first, then the rest staggered) so tapping 热播剧集 etc. is
+    // an instant cache hit instead of a network wait.
     final categories = widget.sourceManager.homeData.categories;
-    for (final delta in const [-1, 1]) {
-      final idx = _categoryIndex + delta;
+    final order = <int>[
+      _categoryIndex - 1,
+      _categoryIndex + 1,
+      for (var i = 0; i < categories.length; i++) i,
+    ];
+    var delayMs = 0;
+    for (final idx in order) {
       if (idx < 0 || idx >= categories.length) continue;
       final typeId = categories[idx].typeId;
       if (_categoryCache.containsKey(typeId) || !_prefetching.add(typeId)) {
         continue;
       }
       final sourceId = widget.sourceManager.activeSourceId;
-      widget.sourceManager
-          .loadCategory(typeId, page: 1)
-          .then((items) {
-            if (items.isNotEmpty &&
-                widget.sourceManager.activeSourceId == sourceId) {
-              _categoryCache[typeId] = items;
-              if (mounted && _swipeOffset.value != 0) setState(() {});
-            }
-          })
-          .catchError((_) {})
-          .whenComplete(() => _prefetching.remove(typeId));
+      final delay = Duration(milliseconds: delayMs);
+      delayMs += 350;
+      _prefetchTimers.add(Timer(delay, () {
+        if (!mounted ||
+            widget.sourceManager.activeSourceId != sourceId ||
+            _categoryCache.containsKey(typeId)) {
+          _prefetching.remove(typeId);
+          return;
+        }
+        widget.sourceManager
+            .loadCategory(typeId, page: 1)
+            .then((items) {
+              if (items.isNotEmpty &&
+                  widget.sourceManager.activeSourceId == sourceId) {
+                _categoryCache[typeId] = items;
+                if (mounted && _swipeOffset.value != 0) setState(() {});
+              }
+            })
+            .catchError((_) {})
+            .whenComplete(() => _prefetching.remove(typeId));
+      }));
     }
   }
 
@@ -737,7 +759,9 @@ class BrowsePageState extends State<BrowsePage>
       _filterOpen = openByDefault;
       _filterGroups = initialGroups;
       _syncFilterRowNodes(initialGroups);
-      _items.clear();
+      // v1.2.7: keep the previous wall visible while an uncached
+      // category loads instead of blanking it (felt like a hang).
+      if (_categoryCache.containsKey(typeId)) _items.clear();
       // Seed first category with home snapshot items so the wall is
       // never blank while/if the category fetch fails.
       final home = widget.sourceManager.homeData;
@@ -754,7 +778,12 @@ class BrowsePageState extends State<BrowsePage>
     if (matchedCat != null) {
       _loadFiltersForCategory(matchedCat);
     }
-    await _loadNextPage();
+    // Cache hit: switch is instant, no network round-trip.
+    if (_categoryCache[typeId]?.isNotEmpty ?? false) {
+      _prefetchNeighbours();
+      return;
+    }
+    await _loadNextPage(replaceExisting: true);
   }
 
   Future<void> _loadFiltersForCategory(
@@ -873,11 +902,15 @@ class BrowsePageState extends State<BrowsePage>
         if (fetched.isEmpty) {
           _hasMore = false;
         } else {
+          final indexById = {
+            for (var i = 0; i < _items.length; i++) _items[i].id: i,
+          };
           for (final item in fetched) {
-            final idx = _items.indexWhere((e) => e.id == item.id);
-            if (idx >= 0) {
+            final idx = indexById[item.id];
+            if (idx != null) {
               _items[idx] = item;
             } else {
+              indexById[item.id] = _items.length;
               _items.add(item);
             }
           }

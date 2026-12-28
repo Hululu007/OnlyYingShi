@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:video_player/video_player.dart' as exo;
 import 'package:window_manager/window_manager.dart';
 
 import '../../core/cast/dlna_cast_service.dart';
@@ -38,6 +39,7 @@ import '../../core/utils/device_profile.dart';
 import '../../core/utils/doh_resolver.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_motion.dart';
 import '../widgets/danmaku_overlay.dart';
 import '../widgets/dlna_cast_widgets.dart';
 import '../widgets/episode_picker_widgets.dart';
@@ -268,6 +270,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     isLiveMode: false,
   );
   VideoController? _videoController;
+  // Android Media3 ExoPlayer kernel (v1.2.7, user approved):
+  // 'mpv' default, 'exoplayer' selectable on Android only.
+  String _kernel = 'mpv';
+  exo.VideoPlayerController? _exoController;
+  bool get _isExoActive =>
+      _kernel == 'exoplayer' && Platform.isAndroid && _exoController != null;
   final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
   // skipTraversal: the full-screen root node must not compete in D-Pad
   // directional traversal. On wide TV surfaces its center is closer to the
@@ -536,6 +544,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.vod.vodKey == widget.vod.vodKey) return;
     _loadPlayerSettings();
+    if (Platform.isAndroid &&
+        widget.sourceManager.storage.playerKernel == 'exoplayer') {
+      _kernel = 'exoplayer';
+    }
     _nextEpisodePrefetch.clear();
     _initEpisode();
     _position = _duration = Duration.zero;
@@ -2255,6 +2267,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       return;
     }
+    if (_isExoActive) {
+      final c = _exoController!;
+      c.value.isPlaying ? await c.pause() : await c.play();
+      return;
+    }
     await _player?.playOrPause();
   }
 
@@ -2278,6 +2295,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     _streamErrorSelfHeal.reanchor(target);
+    if (_isExoActive) {
+      await _exoController!.seekTo(target);
+      return;
+    }
     final platform = _player?.platform;
     if (exact && platform is NativePlayer) {
       if (platform.disposed) return;
@@ -2326,6 +2347,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       return;
     }
+    if (_isExoActive) {
+      await _exoController!.setPlaybackSpeed(rate);
+      return;
+    }
     await _player?.setRate(rate);
   }
 
@@ -2343,6 +2368,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       } catch (e) {
         debugPrint('[PlayerPage] EDR channel failed: ${e.runtimeType}');
       }
+      return;
+    }
+    if (_isExoActive) {
+      await _exoController!.setVolume((clamped / 100).clamp(0.0, 1.0));
       return;
     }
     await _player?.setVolume(clamped);
@@ -2774,6 +2803,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       unawaited(_disposeNativeEdrPlayer());
     }
     final player = _player;
+    unawaited(_disposeExoPlayer());
     _videoController = null;
     _chapters.dispose();
     _timeline.dispose();
@@ -3410,7 +3440,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (mounted && !_isDisposing) setState(() {});
   }
 
-  Future<void> _loadDanmakuForCurrent(
+  /// Returns loaded count, or -1 on failure (sheet stays open).
+  Future<int> _loadDanmakuForCurrent(
     PlayableStream stream, {
     bool manual = false,
     String? titleOverride,
@@ -3426,7 +3457,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           _danmakuSearchPageUrl = '';
         });
       }
-      return;
+      return 0;
     }
     final ep = _currentEpisode;
     String danmuSearchUrl = '';
@@ -3490,7 +3521,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         // 自动加载关闭时只有手动点弹幕按钮才加载。
         manual: manual,
       );
-      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return;
+      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
       // Consume the pushed danmu URL so the next episode does not
       // reuse this episode's danmaku.
       PlaybackRegistry.instance.pushDanmu('');
@@ -3501,13 +3532,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (result.items.isNotEmpty) {
         _showHudHint('弹幕已加载 ${result.items.length} 条');
       }
+      return result.items.length;
     } catch (_) {
       // Danmaku is best-effort: never disturb playback.
-      if (!mounted || seq != _danmakuLoadSeq) return;
+      if (!mounted || seq != _danmakuLoadSeq) return -1;
       setState(() {
         _danmakuItems = const [];
         _danmakuSearchPageUrl = '';
       });
+      return -1;
     }
   }
 
@@ -3544,10 +3577,289 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  /// 硬解/软解选择 (v1.2.7): the top-bar 硬解 label used to be
+  /// dead text. Selecting writes the same storage flag as the
+  /// settings switch and applies mpv `hwdec` live.
+  Future<void> _showHwdecSheet() async {
+    if (_isModalSheetOpen) return;
+    _isModalSheetOpen = true;
+    final storage = widget.sourceManager.storage;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: CupoColors.surface,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('解码方式',
+                    style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                const Text('切换立即生效；个别片源软解更稳，硬解更省电',
+                    style: TextStyle(
+                        color: CupoColors.textSecondary, fontSize: 12.5)),
+                const SizedBox(height: 12),
+                for (final hard in [true, false])
+                  ListTile(
+                    key: ValueKey(
+                        hard ? 'player_hwdec_hard' : 'player_hwdec_soft'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      hard
+                          ? Icons.memory_rounded
+                          : Icons.precision_manufacturing_rounded,
+                      color: CupoColors.red,
+                    ),
+                    title: Text(hard ? '硬解' : '软解',
+                        style: const TextStyle(
+                            color: CupoColors.textPrimary)),
+                    subtitle: Text(
+                      hard ? 'GPU 硬件解码（VideoToolbox / MediaCodec）' : 'CPU 软件解码',
+                      style: const TextStyle(
+                          color: CupoColors.textSecondary, fontSize: 12),
+                    ),
+                    trailing: storage.hardwareDecode == hard
+                        ? const Icon(Icons.check_rounded,
+                            color: CupoColors.red)
+                        : null,
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      await _applyHardwareDecode(hard);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _isModalSheetOpen = false;
+    }
+  }
+
+  Future<void> _applyHardwareDecode(bool hard) async {
+    final storage = widget.sourceManager.storage;
+    await storage.setHardwareDecode(hard);
+    if (!mounted || _isDisposing) return;
+    final platform = _player?.platform;
+    if (platform is NativePlayer) {
+      await _setMpvProperty(
+        platform,
+        'hwdec',
+        hard
+            ? _hwdecValue(storage)
+            : 'no',
+      );
+    }
+    if (!mounted) return;
+    setState(() => _hwdecBadge = hard ? '硬解' : '软解');
+    _showHudHint(hard ? '已切换硬解' : '已切换软解');
+    _wakeOsd();
+  }
+
+  Future<bool> _openInExoPlayer(
+    String url,
+    Map<String, String> headers,
+  ) async {
+    await _disposeExoPlayer();
+    await _player?.pause();
+    final controller = exo.VideoPlayerController.networkUrl(
+      Uri.parse(url),
+      httpHeaders: headers,
+      videoPlayerOptions: exo.VideoPlayerOptions(mixWithOthers: false),
+    );
+    _exoController = controller;
+    controller.addListener(_onExoValueChanged);
+    try {
+      await controller.initialize();
+      if (_isDisposing || !mounted) return false;
+      await controller.setVolume((_volume / 100).clamp(0.0, 1.0));
+      await controller.setPlaybackSpeed(_speed);
+      if (_pendingSeekMs > 0) {
+        await controller.seekTo(Duration(milliseconds: _pendingSeekMs));
+        _pendingSeekMs = 0;
+      }
+      await controller.play();
+      if (mounted) setState(() {});
+      return true;
+    } catch (e) {
+      debugPrint('[PlayerPage] ExoPlayer open failed: ${e.runtimeType}');
+      await _disposeExoPlayer();
+      return false;
+    }
+  }
+
+  void _onExoValueChanged() {
+    final c = _exoController;
+    if (c == null || _isDisposing || !mounted) return;
+    final v = c.value;
+    _position = v.position;
+    if (v.duration > Duration.zero) _duration = v.duration;
+    if (v.buffered.isNotEmpty) _bufferedPosition = v.buffered.last.end;
+    _isBuffering = v.isBuffering;
+    if (_playing.value != v.isPlaying) _playing.value = v.isPlaying;
+    _publishProgress();
+    _publishBufferStatus();
+    if (v.hasError && _errorMessage.isEmpty) {
+      setState(() {
+        _errorMessage = 'ExoPlayer 播放失败，可在内核选择里切回 MPV';
+        _showOsd = true;
+      });
+    }
+  }
+
+  Future<void> _disposeExoPlayer() async {
+    final c = _exoController;
+    _exoController = null;
+    if (c == null) return;
+    c.removeListener(_onExoValueChanged);
+    try {
+      await c.pause();
+      await c.dispose();
+    } catch (_) {}
+  }
+
+  Future<void> _switchKernel(String kernel) async {
+    if (_kernel == kernel) return;
+    final resumeMs = _position.inMilliseconds;
+    setState(() => _kernel = kernel);
+    await widget.sourceManager.storage.setPlayerKernel(kernel);
+    if (kernel != 'exoplayer') await _disposeExoPlayer();
+    if (resumeMs > 1500) _pendingSeekMs = resumeMs;
+    _showHudHint(kernel == 'exoplayer' ? '播放内核：ExoPlayer' : '播放内核：MPV');
+    await _loadCurrentMedia();
+  }
+
+  /// 播放内核选择 (v1.2.7): MPV (media_kit/libmpv) is the live
+  /// kernel; Apple native EDR is selectable on Apple platforms for
+  /// supported DoVi content; AetherEngine stays listed but disabled
+  /// until the user confirms raising the Apple minimum OS.
+  Future<void> _showKernelSheet() async {
+    if (_isModalSheetOpen) return;
+    _isModalSheetOpen = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: CupoColors.surface,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('播放内核',
+                    style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                ListTile(
+                  key: const ValueKey('player_kernel_mpv'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.play_circle_rounded,
+                      color: CupoColors.red),
+                  title: const Text('MPV（media_kit / libmpv）',
+                      style: TextStyle(color: CupoColors.textPrimary)),
+                  subtitle: const Text('当前内核，全格式硬解/软解、弹幕与字幕',
+                      style: TextStyle(
+                          color: CupoColors.textSecondary, fontSize: 12)),
+                  trailing: _kernel == 'mpv' &&
+                          _doviPref != DoviEnginePreference.nativeEdr
+                      ? const Icon(Icons.check_rounded,
+                          color: CupoColors.red)
+                      : null,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    if (_doviPref == DoviEnginePreference.nativeEdr) {
+                      setState(
+                          () => _doviPref = DoviEnginePreference.auto);
+                      _scheduleDoviSync();
+                    }
+                    unawaited(_switchKernel('mpv'));
+                  },
+                ),
+                if (Platform.isAndroid)
+                  ListTile(
+                    key: const ValueKey('player_kernel_exoplayer'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.smart_display_rounded,
+                        color: CupoColors.red),
+                    title: const Text('ExoPlayer（Media3）',
+                        style: TextStyle(color: CupoColors.textPrimary)),
+                    subtitle: const Text(
+                        '安卓系统硬解内核，与 MPV 双内核切换，失败自动回退 MPV',
+                        style: TextStyle(
+                            color: CupoColors.textSecondary, fontSize: 12)),
+                    trailing: _kernel == 'exoplayer'
+                        ? const Icon(Icons.check_rounded,
+                            color: CupoColors.red)
+                        : null,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(_switchKernel('exoplayer'));
+                    },
+                  ),
+                if (_isApple)
+                  ListTile(
+                    key: const ValueKey('player_kernel_edr'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.hdr_on_rounded,
+                        color: CupoColors.red),
+                    title: const Text('苹果原生 EDR（AVPlayer）',
+                        style: TextStyle(color: CupoColors.textPrimary)),
+                    subtitle: const Text(
+                        '杜比视界 P5 等支持内容走原生 1600nit EDR，其余回 MPV',
+                        style: TextStyle(
+                            color: CupoColors.textSecondary, fontSize: 12)),
+                    trailing: _doviPref == DoviEnginePreference.nativeEdr
+                        ? const Icon(Icons.check_rounded,
+                            color: CupoColors.red)
+                        : null,
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      setState(() =>
+                          _doviPref = DoviEnginePreference.nativeEdr);
+                      _scheduleDoviSync();
+                      _showHudHint('播放内核：苹果原生 EDR（支持内容）');
+                    },
+                  ),
+                if (_isApple)
+                  const ListTile(
+                  key: ValueKey('player_kernel_ae'),
+                  contentPadding: EdgeInsets.zero,
+                  enabled: false,
+                  leading: Icon(Icons.hourglass_top_rounded,
+                      color: CupoColors.textMuted),
+                  title: Text('AetherEngine（ae）',
+                      style: TextStyle(color: CupoColors.textMuted)),
+                  subtitle: Text(
+                      '下个版本接入：新系统（iOS 17.4 / macOS 14.4+）可用，老系统无 AE 自动回退 libmpv，不抬高最低系统',
+                      style: TextStyle(
+                          color: CupoColors.textMuted, fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _isModalSheetOpen = false;
+    }
+  }
+
   Future<void> _showDanmakuSettingsSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
     final storage = widget.sourceManager.storage;
+    var searching = false;
+    String? searchError;
     try {
       await showModalBottomSheet<void>(
         context: context,
@@ -3559,7 +3871,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             Future<void> apply(DanmakuSettings next) async {
               await storage.setDanmakuSettings(next);
               if (!mounted) return;
-              setSheetState(() {});
+              // Sheet may already be closing; setState on a disposed
+              // StatefulBuilder throws and greys the whole window.
+              if (ctx.mounted) setSheetState(() {});
               setState(() {});
               if (next.enabled && _danmakuItems.isEmpty) {
                 final stream = _activePlayableStream;
@@ -3660,7 +3974,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                       ),
                       value: s.enabled,
-                      activeThumbColor: CupoColors.red,
                       onChanged: (v) =>
                           unawaited(apply(s.copyWith(enabled: v))),
                     ),
@@ -3775,30 +4088,78 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         const SizedBox(width: 10),
                         FilledButton.icon(
                           key: const ValueKey('player_danmaku_search_btn'),
-                          onPressed: () {
-                            final stream = _activePlayableStream;
-                            if (stream == null) {
-                              _showHudHint('当前无可播放流');
-                              return;
-                            }
-                            Navigator.of(ctx).pop();
-                            unawaited(
-                              _loadDanmakuForCurrent(
-                                stream,
-                                manual: true,
-                                titleOverride:
-                                    _danmakuSearchTitleController.text,
-                                episodeOverride: int.tryParse(
-                                  _danmakuSearchEpisodeController.text.trim(),
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.search_rounded, size: 16),
-                          label: const Text('搜索加载'),
+                          onPressed: searching
+                              ? null
+                              : () async {
+                                  final stream = _activePlayableStream;
+                                  if (stream == null) {
+                                    _showHudHint('当前无可播放流');
+                                    return;
+                                  }
+                                  // v1.2.7: keep the sheet open with a
+                                  // loading state instead of popping
+                                  // first — popping then rebuilding
+                                  // left Mac on a dead grey window.
+                                  setSheetState(() {
+                                    searching = true;
+                                    searchError = null;
+                                  });
+                                  final count =
+                                      await _loadDanmakuForCurrent(
+                                    stream,
+                                    manual: true,
+                                    titleOverride:
+                                        _danmakuSearchTitleController.text,
+                                    episodeOverride: int.tryParse(
+                                      _danmakuSearchEpisodeController.text
+                                          .trim(),
+                                    ),
+                                  );
+                                  if (!ctx.mounted) return;
+                                  if (count > 0) {
+                                    Navigator.of(ctx).pop();
+                                  } else {
+                                    setSheetState(() {
+                                      searching = false;
+                                      searchError = count == 0
+                                          ? '未搜到弹幕，换片名或集数再试'
+                                          : '弹幕加载失败，请重试';
+                                    });
+                                  }
+                                },
+                          icon: searching
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.search_rounded, size: 16),
+                          label: Text(searching ? '搜索中…' : '搜索加载'),
                         ),
                       ],
                     ),
+                    if (searching)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 14),
+                        child: CupoLoadingCard(
+                          title: '正在搜索弹幕…',
+                          detail: '多源并发搜索中，请稍候',
+                        ),
+                      ),
+                    if (searchError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          searchError!,
+                          style: const TextStyle(
+                            color: CupoColors.warning,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
                     if (_danmakuItems.isEmpty &&
                         _danmakuSearchPageUrl.isNotEmpty)
                       Padding(
@@ -3971,6 +4332,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _persistWatchProgress();
       _scheduleOsdAutoHide();
       return;
+    }
+
+    if (_kernel == 'exoplayer' && Platform.isAndroid) {
+      final ok = await _openInExoPlayer(prepared.url, prepared.headers);
+      if (_isDisposing || !mounted || activeSeq != _loadSeq) return;
+      if (ok) {
+        if (preservePosition) _showHudHint('已切换至 ${variant.label}');
+        _persistWatchProgress();
+        _scheduleOsdAutoHide();
+        return;
+      }
+      _showHudHint('ExoPlayer 打开失败，已回退 MPV');
     }
 
     await _mpvTuningFuture;
@@ -5494,7 +5867,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               children: [
                 // Native libmpv 4K Video surface or Apple AVPlayerLayer 1600-nit EDR view
                 Center(
-                  child: _isNativeEdrActive
+                  child: _isExoActive
+                      ? AspectRatio(
+                          aspectRatio:
+                              _exoController!.value.aspectRatio == 0
+                                  ? 16 / 9
+                                  : _exoController!.value.aspectRatio,
+                          child: exo.VideoPlayer(_exoController!),
+                        )
+                      : _isNativeEdrActive
                       ? _buildNativeAppleEdrSurface()
                       : (_videoController != null
                             ? Video(
@@ -5701,7 +6082,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                   ),
 
-                  if (!errorVisible) _buildMediaBadgeRow(),
                   if (isMobileTouch && !errorVisible) _buildLockButton(),
                   _buildRightIconRail(),
                   if (_nextEpisodeCountdownSec > 0 && !errorVisible)
@@ -6147,47 +6527,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  /// Media badges (4K/HDR/杜比/码率/帧率） at top-right, shown and
-  /// hidden together with the control OSD on tap (v1.2.1: not
-  /// resident — v1.2.0 kept them always on screen). Same fade/slide
-  /// timing as the top/bottom bars; lock screen hides via _showOsd.
+  /// Media badges (4K/HDR/杜比/码率/帧率）: v1.2.7 moved from
+  /// under the title to just above the progress bar, far left.
+  /// Rendered inside the bottom bar, so it fades/slides with the
+  /// control OSD exactly like the progress bar itself.
   Widget _buildMediaBadgeRow() {
     if (!_showMediaBadges || _mediaBadges.isEmpty) {
       return const SizedBox.shrink();
     }
-    return IgnorePointer(
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            16,
-            62,
-            84,
-            0,
-          ), // far left under title, avoid right rail
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: AnimatedOpacity(
-              key: const ValueKey('player_media_badges_opacity'),
-              opacity: _showOsd ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              child: AnimatedSlide(
-                offset: _showOsd ? Offset.zero : const Offset(0, -0.35),
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOutCubic,
-                child: Wrap(
-                  key: const ValueKey('player_media_badges'),
-                  alignment: WrapAlignment.start,
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final badge in _mediaBadges)
-                      MediaBadgeChip(label: badge),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Wrap(
+          key: const ValueKey('player_media_badges'),
+          alignment: WrapAlignment.start,
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final badge in _mediaBadges) MediaBadgeChip(label: badge),
+          ],
         ),
       ),
     );
@@ -6289,10 +6648,32 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         if (_showMediaBadges && _hwdecBadge != null && !_isNativeEdrActive)
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(
-              _hwdecBadge!,
+            child: InkWell(
               key: const Key('player_hwdec_badge'),
-              style: const TextStyle(color: Colors.white, fontSize: 11),
+              onTap: () => unawaited(_showHwdecSheet()),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: CupoColors.hairline),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _hwdecBadge!,
+                      style:
+                          const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(Icons.keyboard_arrow_down_rounded,
+                        size: 13, color: Colors.white),
+                  ],
+                ),
+              ),
             ),
           ),
         if (_showMediaBadges && _qualityLabel.isNotEmpty)
@@ -6386,6 +6767,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              _buildMediaBadgeRow(),
               ValueListenableBuilder(
                 valueListenable: _timeline,
                 builder: (_, progress, _) {
@@ -6538,6 +6920,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   label: '弹幕设置',
                                   onTap: () =>
                                       unawaited(_showDanmakuSettingsSheet()),
+                                ),
+                                const SizedBox(width: 8),
+                                _OsdPillButton(
+                                  key: const ValueKey('player_osd_kernel_btn'),
+                                  label: '内核',
+                                  onTap: () =>
+                                      unawaited(_showKernelSheet()),
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/cupo_motion.dart';
 import 'dart:io' show Platform;
 import 'dart:ui';
 
@@ -1618,10 +1619,13 @@ class _CupoShellState extends State<CupoShell>
         ),
     ];
 
-    final bodyContent = IndexedStack(
-      key: _tabStackKey,
-      index: _selectedIndex,
-      children: pages,
+    final bodyContent = CupoTabEntrance(
+      replayKey: _selectedIndex,
+      child: IndexedStack(
+        key: _tabStackKey,
+        index: _selectedIndex,
+        children: pages,
+      ),
     );
 
     return PopScope(

@@ -20,6 +20,7 @@ abstract final class CupoFocusNavigationTracker {
 
   static bool _installed = false;
   static DateTime? _lastDirectionalAt;
+  static bool _directionalMode = false;
 
   static bool _isDirectionalKey(LogicalKeyboardKey key) =>
       key == LogicalKeyboardKey.arrowUp ||
@@ -45,6 +46,7 @@ abstract final class CupoFocusNavigationTracker {
     if ((event is KeyDownEvent || event is KeyRepeatEvent) &&
         _isDirectionalKey(event.logicalKey)) {
       _lastDirectionalAt = DateTime.now();
+      _directionalMode = true;
     }
   }
 
@@ -55,6 +57,13 @@ abstract final class CupoFocusNavigationTracker {
   static void reset() {
     _lastDirectionalAt = null;
   }
+
+  /// True while the user is navigating by D-Pad/keyboard; pointer
+  /// use turns it off so focus rings don't linger as white frames
+  /// on unselected pills after a mouse/touch tap (v1.2.7).
+  static bool get directionalMode => _directionalMode;
+
+  static void notePointerUse() => _directionalMode = false;
 
   static bool get isRecentDirectionalNavigation {
     final ts = _lastDirectionalAt;
@@ -254,7 +263,9 @@ class _CupoFocusPillState extends State<CupoFocusPill> {
             ? CupoColors.surfaceElevated
             : widget.backgroundColor);
 
-    final borderColor = _focused
+    final showFocusRing =
+        _focused && CupoFocusNavigationTracker.directionalMode;
+    final borderColor = showFocusRing
         ? Colors.white.withValues(alpha: 0.98)
         : (widget.selected
             ? widget.selectedColor
@@ -288,9 +299,10 @@ class _CupoFocusPillState extends State<CupoFocusPill> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => CupoFocusNavigationTracker.notePointerUse(),
           onTap: _activateNow,
           child: AnimatedScale(
-            scale: _focused ? 1.04 : 1.0,
+            scale: showFocusRing ? 1.04 : 1.0,
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             child: AnimatedContainer(
@@ -302,9 +314,9 @@ class _CupoFocusPillState extends State<CupoFocusPill> {
                 borderRadius: BorderRadius.circular(widget.borderRadius),
                 border: Border.all(
                   color: borderColor,
-                  width: _focused ? (widget.selected ? 2.4 : 2.0) : 1.0,
+                  width: showFocusRing ? (widget.selected ? 2.4 : 2.0) : 1.0,
                 ),
-                boxShadow: _focused
+                boxShadow: showFocusRing
                     ? [
                         BoxShadow(
                           color: Colors.white.withValues(alpha: 0.28),
@@ -394,6 +406,7 @@ class CupoFocusableBox extends StatefulWidget {
 class _CupoFocusableBoxState extends State<CupoFocusableBox> {
   bool _focused = false;
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   void initState() {
@@ -454,7 +467,27 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
           onLongPress: widget.onLongPress,
-          child: widget.builder(context, _focused, _hovered),
+          // v1.2.7 pressed feedback: touch/mouse users previously
+          // got no visual response until the action completed.
+          onTapDown: widget.onTap == null
+              ? null
+              : (_) => setState(() => _pressed = true),
+          onTapUp: widget.onTap == null
+              ? null
+              : (_) => setState(() => _pressed = false),
+          onTapCancel: widget.onTap == null
+              ? null
+              : () => setState(() => _pressed = false),
+          child: AnimatedScale(
+            scale: _pressed ? 0.97 : 1.0,
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: _pressed ? 0.82 : 1.0,
+              duration: const Duration(milliseconds: 110),
+              child: widget.builder(context, _focused, _hovered),
+            ),
+          ),
         ),
       ),
     );

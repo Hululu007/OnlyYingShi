@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/cupo_motion.dart';
+
 /// Unified CupO-X Obsidian Cinema design tokens and Material theme.
 abstract final class CupoColors {
   static const Color canvas = Color(0xFF0A0B0E);
@@ -48,6 +50,22 @@ abstract final class CupoTheme {
       canvasColor: CupoColors.canvas,
       cardColor: CupoColors.surface,
       dividerColor: CupoColors.hairline,
+      // v1.2.7: every route animates (desktop used to hard-cut).
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupoPageTransitionsBuilder(),
+          TargetPlatform.windows: CupoPageTransitionsBuilder(),
+          TargetPlatform.linux: CupoPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: CupoPageTransitionsBuilder(),
+        },
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: CupoColors.red,
+        linearTrackColor: CupoColors.surfaceElevated,
+        circularTrackColor: CupoColors.surfaceElevated,
+      ),
       splashColor: Colors.white.withValues(alpha: 0.06),
       highlightColor: Colors.white.withValues(alpha: 0.04),
       focusColor: Colors.white.withValues(alpha: 0.09),

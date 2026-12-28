@@ -45,6 +45,7 @@ class StorageService {
   static const String _kDoubanScrapeEnabled = 'cupox.douban_scrape_enabled';
   static const String _kTmdbToken = 'cupox.tmdb_token';
   static const String _kHardwareDecode = 'cupox.player.hardware_decode';
+  static const String _kPlayerKernel = 'cupox.player.kernel';
   static const _kVodSkipSettingsJson = 'cupox.player.vod_skip_settings_json';
   static const String _kDefaultSpeed = 'cupox.player.default_speed';
   static const String _kAspectRatioMode = 'cupox.player.aspect_ratio_mode';
@@ -869,6 +870,15 @@ class StorageService {
 
   Future<void> setHardwareDecode(bool enabled) async {
     await _requirePrefs.setBool(_kHardwareDecode, enabled);
+  }
+
+  /// Playback kernel: 'mpv' (default) or 'exoplayer' (Android
+  /// Media3, via video_player). Apple AE lands next version.
+  String get playerKernel =>
+      _requirePrefs.getString(_kPlayerKernel) ?? 'mpv';
+
+  Future<void> setPlayerKernel(String kernel) async {
+    await _requirePrefs.setString(_kPlayerKernel, kernel);
   }
 
   Map<String, dynamic> _vodSkipSettings() {

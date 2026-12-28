@@ -9,16 +9,23 @@ class MainFlutterWindow: NSWindow {
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
-    let windowFrame = self.frame
     self.contentViewController = flutterViewController
-    self.setFrame(windowFrame, display: true)
+    // v1.2.7: size once, before first display — the XIB used to open
+    // 800x600 and Dart resized to 1280x780 after the first frame,
+    // which flashed a small window then expanded.
+    self.minSize = NSSize(width: 960, height: 620)
+    self.setContentSize(NSSize(width: 1280, height: 780))
+    self.center()
     self.appearance = NSAppearance(named: .darkAqua)
-    self.backgroundColor = NSColor(
-      red: 0.039,
-      green: 0.043,
-      blue: 0.055,
-      alpha: 1.0
-    )
+    // v1.2.7: seamless title bar — transparent titlebar over the
+    // same obsidian canvas (#0A0B0E) as the Flutter UI, no visible
+    // seam between the black title bar and the black interface.
+    self.titlebarAppearsTransparent = true
+    self.titleVisibility = .hidden
+    // 定版纯黑，与界面黑底一致无缝。
+    self.backgroundColor = NSColor.black
+    self.contentView?.wantsLayer = true
+    self.contentView?.layer?.backgroundColor = self.backgroundColor.cgColor
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

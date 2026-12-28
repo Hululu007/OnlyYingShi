@@ -24,6 +24,34 @@ import 'ui/theme/cupo_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // v1.2.7: a build exception must never leave the whole window on
+  // Flutter's release-mode grey ErrorWidget with no way back
+  // (Mac danmaku search). Show a dark, readable fallback instead.
+  ErrorWidget.builder = (details) => Material(
+        color: CupoColors.canvas,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    color: CupoColors.red, size: 40),
+                const SizedBox(height: 12),
+                const Text('界面加载异常',
+                    style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                const Text('已记录错误，请返回上一页或重启软件重试',
+                    style: TextStyle(
+                        color: CupoColors.textSecondary, fontSize: 13)),
+              ],
+            ),
+          ),
+        ),
+      );
   MediaKit.ensureInitialized();
   await CupoDeviceProfile.init();
   final constrained = CupoDeviceProfile.isConstrainedTvOrLowMem;
@@ -150,8 +178,8 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
     win.minimumSize = const Size(960, 620).toNative();
     win.setSize(const Size(1280, 780).toNative(), false);
     win.setTitleBarColors(
-      CupoColors.canvas.toNative(),
-      CupoColors.textPrimary.toNative(),
+      Colors.black.toNative(),
+      Colors.white.toNative(),
     );
     win.center();
     _installDesktopExitHook(win);

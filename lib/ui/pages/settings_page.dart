@@ -28,6 +28,8 @@ import '../../host/local_package.dart';
 import '../../host/bundle_web_page.dart';
 import '../../host/pan_providers.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_dialogs.dart';
+import '../widgets/cupo_motion.dart';
 import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/settings_rows.dart';
 import '../widgets/tv_focusable.dart';
@@ -77,6 +79,10 @@ class SettingsPageState extends State<SettingsPage> {
 
   String _persistedSubscriptionUrl = '';
   int _selectedSettingsGroup = 0;
+
+  /// Wide (Mac/desktop) settings: right detail pane scrolls on its
+  /// own; the left group menu stays fixed (v1.2.7).
+  final ScrollController _settingsDetailScroll = ScrollController();
 
   /// Phone second-level menu: null = group list, else open group.
   int? _phoneGroupIndex;
@@ -131,6 +137,7 @@ class SettingsPageState extends State<SettingsPage> {
     widget.sourceManager.updateService.removeListener(_onManagerChanged);
     widget.sourceManager.removeListener(_onManagerChanged);
     _settingsRootFocus.dispose();
+    _settingsDetailScroll.dispose();
     _subUrlController.dispose();
     _tmdbController.dispose();
     super.dispose();
@@ -371,6 +378,45 @@ class SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// Runs a long import behind an animated, non-dismissible
+  /// loading dialog with stage text + elapsed seconds (v1.2.7:
+  /// imports used to show nothing for 10s+ then suddenly appear).
+  Future<T> _runImportLoading<T>(
+    String title,
+    Future<T> Function(void Function(String stage) setStage) action,
+  ) async {
+    final stage = ValueNotifier<String>('正在连接…');
+    var dialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: Dialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            child: ValueListenableBuilder<String>(
+              valueListenable: stage,
+              builder: (_, value, _) =>
+                  CupoLoadingCard(title: title, detail: value),
+            ),
+          ),
+        ),
+      ).whenComplete(() => dialogOpen = false),
+    );
+    // Let the dialog paint before the heavy work starts.
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    try {
+      return await action((value) => stage.value = value);
+    } finally {
+      if (dialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      stage.dispose();
+    }
+  }
+
   Future<void> _importSubscription() async {
     final persisted = _persistedSubscriptionUrl.isNotEmpty
         ? _persistedSubscriptionUrl
@@ -387,7 +433,12 @@ class SettingsPageState extends State<SettingsPage> {
     }
     setState(() => _isImporting = true);
     try {
-      final res = await widget.sourceManager.importSubscription(url);
+      final res = await _runImportLoading('正在导入猫源…', (setStage) async {
+        setStage('下载并解析订阅…');
+        final result = await widget.sourceManager.importSubscription(url);
+        setStage('启动站点并加载首页…');
+        return result;
+      });
       if (!mounted) return;
       final now = DateTime.now();
       await widget.sourceManager.storage.setStringSetting(
@@ -437,16 +488,24 @@ class SettingsPageState extends State<SettingsPage> {
     final path = picked?.path;
     if (path == null || path.isEmpty || !mounted) return;
     setState(() => _isImporting = true);
+    late final ({dynamic install, dynamic res}) imported;
     try {
-      final install = await LocalPackageService.install(
-        path,
-        replaceId: replaceEntryUrl == null
-            ? null
-            : LocalPackageService.idFromEntryUrl(replaceEntryUrl),
-      );
-      final res = await widget.sourceManager.importSubscription(
-        install.entryUrl,
-      );
+      imported = await _runImportLoading('正在导入本地包…', (setStage) async {
+        setStage('校验并安装本地包…');
+        final install = await LocalPackageService.install(
+          path,
+          replaceId: replaceEntryUrl == null
+              ? null
+              : LocalPackageService.idFromEntryUrl(replaceEntryUrl),
+        );
+        setStage('启动站点并加载首页…');
+        final res = await widget.sourceManager.importSubscription(
+          install.entryUrl,
+        );
+        return (install: install, res: res);
+      });
+      final install = imported.install;
+      final res = imported.res;
       if (!mounted) return;
       _syncSubscriptionUrlField(install.entryUrl);
       _toast(
@@ -1222,30 +1281,12 @@ class SettingsPageState extends State<SettingsPage> {
       subtitle: subtitle,
       value: options[current] ?? '$current',
       onTap: () async {
-        final picked = await showDialog<T>(
+        final picked = await showCupoChoiceDialog<T>(
           context: context,
-          builder: (context) => SimpleDialog(
-            title: Text(title),
-            children: [
-              for (final e in options.entries)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.of(context).pop(e.key),
-                  child: Row(
-                    children: [
-                      Icon(
-                        e.key == current
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 18,
-                        color: CupoColors.red,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(e.value),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          title: title,
+          subtitle: subtitle,
+          options: options,
+          current: current,
         );
         if (picked != null) {
           await storage.setDanmakuSettings(
@@ -1277,30 +1318,12 @@ class SettingsPageState extends State<SettingsPage> {
       subtitle: subtitle,
       value: options[current] ?? current,
       onTap: () async {
-        final picked = await showDialog<String>(
+        final picked = await showCupoChoiceDialog<String>(
           context: context,
-          builder: (context) => SimpleDialog(
-            title: Text(title),
-            children: [
-              for (final e in options.entries)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.of(context).pop(e.key),
-                  child: Row(
-                    children: [
-                      Icon(
-                        e.key == current
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 18,
-                        color: CupoColors.red,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(e.value),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          title: title,
+          subtitle: subtitle,
+          options: options,
+          current: current,
         );
         if (picked != null) {
           await storage.setStringSetting(settingKey, picked);
@@ -1327,30 +1350,12 @@ class SettingsPageState extends State<SettingsPage> {
       subtitle: subtitle,
       value: options[current] ?? current,
       onTap: () async {
-        final picked = await showDialog<String>(
+        final picked = await showCupoChoiceDialog<String>(
           context: context,
-          builder: (context) => SimpleDialog(
-            title: Text(title),
-            children: [
-              for (final e in options.entries)
-                SimpleDialogOption(
-                  onPressed: () => Navigator.of(context).pop(e.key),
-                  child: Row(
-                    children: [
-                      Icon(
-                        e.key == current
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 18,
-                        color: CupoColors.red,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(e.value),
-                    ],
-                  ),
-                ),
-            ],
-          ),
+          title: title,
+          subtitle: subtitle,
+          options: options,
+          current: current,
         );
         if (picked != null) {
           await onPicked(picked);
@@ -1520,10 +1525,14 @@ class SettingsPageState extends State<SettingsPage> {
               key: const ValueKey('settings_playback_kernel_row'),
               icon: Icons.memory_rounded,
               title: '播放内核',
-              subtitle: Platform.isIOS || Platform.isMacOS
-                  ? '当前 MPV；AetherEngine（ae）为 iOS/Mac 可选内核，接入评估中'
-                  : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
-              value: 'MPV',
+              subtitle: Platform.isAndroid
+                  ? 'MPV / ExoPlayer（Media3）双内核，播放界面「内核」切换'
+                  : Platform.isIOS || Platform.isMacOS
+                      ? '当前 MPV；AetherEngine（ae）下个版本接入，新系统可选、老系统自动回退 MPV'
+                      : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
+              value: Platform.isAndroid && storage.playerKernel == 'exoplayer'
+                  ? 'ExoPlayer'
+                  : 'MPV',
               onTap: _showKernelInfo,
             ),
             SettingsSwitchRow(
@@ -2073,8 +2082,14 @@ class SettingsPageState extends State<SettingsPage> {
                 onTap: sub.isCurrent
                     ? null
                     : () async {
-                        final ok = await widget.sourceManager
-                            .switchSavedSubscription(sub.url);
+                        final ok = await _runImportLoading(
+                          '正在切换订阅…',
+                          (setStage) async {
+                            setStage('启动站点并加载首页…');
+                            return widget.sourceManager
+                                .switchSavedSubscription(sub.url);
+                          },
+                        );
                         if (!mounted) return;
                         _syncSubscriptionUrlField(sub.url);
                         _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
@@ -2539,6 +2554,181 @@ class SettingsPageState extends State<SettingsPage> {
       settingsGroups.length - 1,
     );
 
+    if (isWide) {
+      // v1.2.7 Mac/desktop: header + left group menu fixed, only
+      // the right second-level content scrolls (independent area).
+      return Focus(
+        focusNode: _settingsRootFocus,
+        canRequestFocus: false,
+        skipTraversal: true,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            36,
+            22 + viewPadding.top,
+            36 + viewPadding.right,
+            24 + viewPadding.bottom,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '影院设置',
+                    style: TextStyle(
+                      color: CupoColors.textPrimary,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '播放器 · 订阅管理 · 直播 · 弹幕服务 · 网盘 · 备份与恢复 · 关于',
+                    style: TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  if (widget.sourceManager.updateService.hasUpdate &&
+                      widget.sourceManager.updateService.latestRelease !=
+                          null) ...[
+                    _buildTopUpdateBanner(),
+                    const SizedBox(height: 16),
+                  ],
+                  if (CupoDeviceProfile.isTvMode(context)) ...[
+                    _buildTvQuickActionsCard(
+                      quarkBound: quarkBound,
+                      quarkAccount: _quarkAccount,
+                    ),
+                    const SizedBox(height: 18),
+                  ],
+                  Expanded(
+                    child: Row(
+                      key: const ValueKey('settings_master_detail'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 216,
+                          child: SingleChildScrollView(
+                            key: const ValueKey('settings_group_nav_scroll'),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0;
+                                    i < settingsGroups.length;
+                                    i++)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: CupoFocusableBox(
+                                      key: ValueKey('settings_group_nav_$i'),
+                                      onTap: () {
+                                        setState(
+                                          () => _selectedSettingsGroup = i,
+                                        );
+                                        if (_settingsDetailScroll
+                                            .hasClients) {
+                                          _settingsDetailScroll.jumpTo(0);
+                                        }
+                                      },
+                                      builder: (_, focused, hovered) =>
+                                          AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 140,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: i == selectedGroup
+                                              ? CupoColors.red.withValues(
+                                                  alpha: 0.20,
+                                                )
+                                              : (focused || hovered
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.07,
+                                                      )
+                                                    : Colors.transparent),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: focused
+                                                ? Colors.white
+                                                : (i == selectedGroup
+                                                      ? CupoColors.red
+                                                            .withValues(
+                                                              alpha: 0.55,
+                                                            )
+                                                      : CupoColors.hairline),
+                                            width: focused ? 1.6 : 1,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              settingsGroups[i].icon,
+                                              size: 19,
+                                              color: i == selectedGroup
+                                                  ? CupoColors.red
+                                                  : CupoColors.textSecondary,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                settingsGroups[i].title,
+                                                style: TextStyle(
+                                                  color: i == selectedGroup
+                                                      ? Colors.white
+                                                      : CupoColors.textPrimary,
+                                                  fontSize: 14,
+                                                  fontWeight:
+                                                      i == selectedGroup
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w500,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            key: const ValueKey(
+                              'settings_detail_scroll',
+                            ),
+                            controller: _settingsDetailScroll,
+                            padding: const EdgeInsets.only(bottom: 24),
+                            child: CupoFadeSlideSwitcher(
+                              child: KeyedSubtree(
+                                key: ValueKey(
+                                  'settings_group_$selectedGroup',
+                                ),
+                                child: settingsGroups[selectedGroup].child,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Focus(
       focusNode: _settingsRootFocus,
       canRequestFocus: false,
@@ -2594,95 +2784,7 @@ class SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 18),
                 ],
 
-                if (isWide)
-                  Row(
-                    key: const ValueKey('settings_master_detail'),
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 216,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (var i = 0; i < settingsGroups.length; i++)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: CupoFocusableBox(
-                                  key: ValueKey('settings_group_nav_$i'),
-                                  onTap: () => setState(
-                                    () => _selectedSettingsGroup = i,
-                                  ),
-                                  builder: (_, focused, hovered) =>
-                                      AnimatedContainer(
-                                        duration: const Duration(
-                                          milliseconds: 140,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 12,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: i == selectedGroup
-                                              ? CupoColors.red.withValues(
-                                                  alpha: 0.20,
-                                                )
-                                              : (focused || hovered
-                                                    ? Colors.white.withValues(
-                                                        alpha: 0.07,
-                                                      )
-                                                    : Colors.transparent),
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          border: Border.all(
-                                            color: focused
-                                                ? Colors.white
-                                                : (i == selectedGroup
-                                                      ? CupoColors.red
-                                                            .withValues(
-                                                              alpha: 0.55,
-                                                            )
-                                                      : CupoColors.hairline),
-                                            width: focused ? 1.6 : 1,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              settingsGroups[i].icon,
-                                              size: 19,
-                                              color: i == selectedGroup
-                                                  ? CupoColors.red
-                                                  : CupoColors.textSecondary,
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Text(
-                                                settingsGroups[i].title,
-                                                style: TextStyle(
-                                                  color: i == selectedGroup
-                                                      ? Colors.white
-                                                      : CupoColors.textPrimary,
-                                                  fontSize: 14,
-                                                  fontWeight: i == selectedGroup
-                                                      ? FontWeight.w800
-                                                      : FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(child: settingsGroups[selectedGroup].child),
-                    ],
-                  )
-                else if (_phoneGroupIndex == null)
+                if (_phoneGroupIndex == null)
                   // Phone first level: group list only — tap into the
                   // second-level page instead of one endless scroll.
                   for (var i = 0; i < settingsGroups.length; i++)
@@ -2754,7 +2856,14 @@ class SettingsPageState extends State<SettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  settingsGroups[_phoneGroupIndex!].child,
+                  CupoFadeSlideSwitcher(
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        'settings_phone_group_$_phoneGroupIndex',
+                      ),
+                      child: settingsGroups[_phoneGroupIndex!].child,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -2794,7 +2903,7 @@ class SettingsPageState extends State<SettingsPage> {
         content: Text(
           apple
               ? '当前使用 MPV（libmpv）内核。\n\n'
-                    'AetherEngine（ae）是苹果平台 Swift 引擎（FFmpeg 解封装 + VideoToolbox 硬解 + AVPlayer 呈现，支持杜比视界/全景声/HDR），要求 iOS 17.4 / macOS 14.4 以上。接入需要抬高最低系统版本并做原生通道桥接，已列入下一版评估；确认后再在设置里提供 MPV / AetherEngine 切换。'
+                    'AetherEngine（ae）是苹果平台 Swift 引擎（FFmpeg 解封装 + VideoToolbox 硬解 + AVPlayer 呈现，支持杜比视界/全景声/HDR），要求 iOS 17.4 / macOS 14.4 以上。定版不抬高最低系统：下个版本条件接入，新系统可选 AE，老系统无 AE 自动回退 libmpv。'
               : '当前使用 MPV（libmpv）内核。\n\n'
                     'AetherEngine（ae）是苹果平台专属引擎（iOS/Mac），安卓 / Windows / TV 不支持，本平台继续使用 MPV。',
         ),

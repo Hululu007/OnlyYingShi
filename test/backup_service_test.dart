@@ -505,6 +505,10 @@ void main() {
         find.byKey(const ValueKey('settings_backup_import_row')),
         findsOneWidget,
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings_backup_export_row')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('settings_backup_export_row')),
       );
