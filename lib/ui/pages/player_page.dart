@@ -6676,45 +6676,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
             ),
           ),
-        if (_showMediaBadges && _qualityLabel.isNotEmpty)
-          InkWell(
-            onTap: _canSwitchQualityOrRoute ? _showQualityAndRouteSheet : null,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: _qualityLabel.contains('4K')
-                    ? CupoColors.red.withValues(alpha: 0.9)
-                    : Colors.white.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      _qualityLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (_canSwitchQualityOrRoute) ...[
-                    const SizedBox(width: 3),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 14,
-                      color: Colors.white,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+        // v1.2.8: top 直链 chip removed; bottom 线路 is the only entry.
       ],
     ];
     final compact =

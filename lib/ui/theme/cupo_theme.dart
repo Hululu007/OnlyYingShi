@@ -77,12 +77,18 @@ abstract final class CupoTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
       ),
+      // v1.2.8: every dialog/sheet in the app inherits this
+      // obsidian + red-accent glass style (full audit in
+      // docs/DIALOG-AUDIT-v1.2.8.md); no bare Material dialogs.
       dialogTheme: DialogThemeData(
-        backgroundColor: CupoColors.surface,
+        backgroundColor: const Color(0xF214171F),
         surfaceTintColor: Colors.transparent,
+        barrierColor: Colors.black.withValues(alpha: 0.55),
+        elevation: 24,
+        shadowColor: Colors.black.withValues(alpha: 0.5),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: CupoColors.hairline),
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
         ),
         titleTextStyle: const TextStyle(
           color: CupoColors.textPrimary,
@@ -94,12 +100,17 @@ abstract final class CupoTheme {
           fontSize: 14,
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: CupoColors.surface,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: const Color(0xF214171F),
         surfaceTintColor: Colors.transparent,
+        modalBarrierColor: Colors.black.withValues(alpha: 0.55),
+        elevation: 24,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
         ),
+        dragHandleColor: CupoColors.red,
+        showDragHandle: true,
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: CupoColors.surfaceElevated,

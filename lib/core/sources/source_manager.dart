@@ -1431,9 +1431,20 @@ class SourceManager extends ChangeNotifier {
             isPanPrioritySite(site) ||
             isWoggPrioritySite(siteName: site.name, siteKey: site.key);
         try {
-          final raw = await request
-              .run(() => _catvodJsEngine.search(site, kw), shared: true)
-              .timeout(const Duration(seconds: 12));
+          // v1.2.8: many sites never returned results — single
+          // 12s shot, no retry, slow Node sites always timed out.
+          // Retry once with a longer budget before giving up.
+          List<VodItem> raw;
+          try {
+            raw = await request
+                .run(() => _catvodJsEngine.search(site, kw), shared: true)
+                .timeout(const Duration(seconds: 12));
+          } catch (_) {
+            if (controller.isClosed) return;
+            raw = await request
+                .run(() => _catvodJsEngine.search(site, kw), shared: true)
+                .timeout(const Duration(seconds: 20));
+          }
           if (controller.isClosed) return;
           controller.add(
             SearchChunk(

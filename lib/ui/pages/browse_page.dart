@@ -71,8 +71,6 @@ class BrowsePageState extends State<BrowsePage>
   /// category fully highlighted, 1 = neighbour fully highlighted.
   /// Frozen during the commit slide-out, reset at the switch, and
   /// eased back with the content on rebound.
-  double _swipePillProgress = 0;
-  int _swipePillDelta = 0;
   bool _swipeCommitting = false;
 
   /// Coolapk-style paging (v1.2.4): neighbour category items are cached /
@@ -85,7 +83,6 @@ class BrowsePageState extends State<BrowsePage>
   final Map<String, GlobalKey> _catKeys = {};
   final GlobalKey _stripContentKey = GlobalKey();
   final Map<String, Rect> _pillRects = {};
-  double _stripScrollBase = 0;
   double _swipeWidth = 0;
 
   /// Actual browse-pane width (LayoutBuilder), not screen width:
@@ -212,24 +209,6 @@ class BrowsePageState extends State<BrowsePage>
     if (neighbour == null) return current;
     final t = (offset.abs() / _swipeWidth).clamp(0.0, 1.0);
     return Rect.lerp(current, neighbour, t);
-  }
-
-  void _syncStripScroll(double offset) {
-    if (!_categoryScrollController.hasClients || _swipeWidth <= 0) return;
-    final categories = widget.sourceManager.homeData.categories;
-    if (categories.isEmpty || offset == 0) return;
-    final delta = offset < 0 ? 1 : -1;
-    if (!_canSwipeTo(delta)) return;
-    final from = _pillRects[_selectedTypeId];
-    final to = _pillRects[categories[_categoryIndex + delta].typeId];
-    if (from == null || to == null) return;
-    final t = (offset.abs() / _swipeWidth).clamp(0.0, 1.0);
-    final pos = _categoryScrollController.position;
-    final target = (_stripScrollBase + (to.center.dx - from.center.dx) * t)
-        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-    if ((target - pos.pixels).abs() > 0.5) {
-      _categoryScrollController.jumpTo(target);
-    }
   }
 
   void _prefetchNeighbours() {
@@ -606,9 +585,6 @@ class BrowsePageState extends State<BrowsePage>
     _swipeWidth = _pageWidth > 0
         ? _pageWidth
         : MediaQuery.sizeOf(context).width;
-    _stripScrollBase = _categoryScrollController.hasClients
-        ? _categoryScrollController.position.pixels
-        : 0;
     _schedulePillMeasure();
     _prefetchNeighbours();
     _swipeAnim.stop();
@@ -623,13 +599,9 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   void _syncSwipePill(double offset) {
-    _swipePillDelta = offset < 0 ? 1 : -1;
-    // Progress is page-based (offset / page width), like a PageView:
-    // indicator + strip stay in lock-step with the finger all the way.
-    _swipePillProgress = _canSwipeTo(_swipePillDelta) && _swipeWidth > 0
-        ? (offset.abs() / _swipeWidth).clamp(0.0, 1.0)
-        : 0;
-    _syncStripScroll(offset);
+    // v1.2.8: strip stays fixed during drag; only red capsule
+    // slides. Scrolling strip + sliding capsule double-moved and
+    // clipped the capsule mid-swipe (割裂).
   }
 
   void _onSwipeDragUpdate(DragUpdateDetails details) {
@@ -705,7 +677,6 @@ class BrowsePageState extends State<BrowsePage>
           openFilterByDefault: false,
         );
         _swipeCommitting = false;
-        _swipePillProgress = 0;
         _swipeOffset.value = 0;
         _swipeRaw = 0;
         _schedulePillMeasure();
@@ -1330,21 +1301,7 @@ class BrowsePageState extends State<BrowsePage>
                                                         final selected =
                                                             cat.typeId ==
                                                             _selectedTypeId;
-                                                        final t =
-                                                            _swipePillProgress;
-                                                        final isNeighbour =
-                                                            idx ==
-                                                            _categoryIndex +
-                                                                _swipePillDelta;
-                                                        return Transform.scale(
-                                                          scale: selected
-                                                              ? 1 - 0.02 * t
-                                                              : (isNeighbour
-                                                                    ? 1 +
-                                                                          0.04 *
-                                                                              t
-                                                                    : 1),
-                                                          child: KeyedSubtree(
+                                                        return KeyedSubtree(
                                                             key:
                                                                 _keyForCategory(
                                                                   cat.typeId,
@@ -1405,7 +1362,6 @@ class BrowsePageState extends State<BrowsePage>
                                                                 }
                                                               },
                                                             ),
-                                                          ),
                                                         );
                                                       },
                                                     ),

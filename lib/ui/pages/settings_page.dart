@@ -1530,9 +1530,11 @@ class SettingsPageState extends State<SettingsPage> {
                   : Platform.isIOS || Platform.isMacOS
                       ? '当前 MPV；AetherEngine（ae）下个版本接入，新系统可选、老系统自动回退 MPV'
                       : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
-              value: Platform.isAndroid && storage.playerKernel == 'exoplayer'
+              value: storage.playerKernel == 'exoplayer'
                   ? 'ExoPlayer'
-                  : 'MPV',
+                  : storage.playerKernel == 'ae'
+                      ? 'AetherEngine'
+                      : 'MPV',
               onTap: _showKernelInfo,
             ),
             SettingsSwitchRow(
@@ -2895,26 +2897,31 @@ class SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _showKernelInfo() async {
-    final apple = Platform.isIOS || Platform.isMacOS;
-    await showDialog<void>(
+    // v1.2.8: real kernel selector (was info-only dialog).
+    final storage = widget.sourceManager.storage;
+    final options = <String, String>{
+      'mpv': 'MPV（libmpv）· 格式兼容最强',
+      if (Platform.isAndroid) 'exoplayer': 'ExoPlayer（Media3）· 省电流畅',
+      if (Platform.isIOS || Platform.isMacOS)
+        'ae': 'AetherEngine（ae）· 新系统可选，老系统自动回退 MPV',
+    };
+    final picked = await showCupoChoiceDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('播放内核'),
-        content: Text(
-          apple
-              ? '当前使用 MPV（libmpv）内核。\n\n'
-                    'AetherEngine（ae）是苹果平台 Swift 引擎（FFmpeg 解封装 + VideoToolbox 硬解 + AVPlayer 呈现，支持杜比视界/全景声/HDR），要求 iOS 17.4 / macOS 14.4 以上。定版不抬高最低系统：下个版本条件接入，新系统可选 AE，老系统无 AE 自动回退 libmpv。'
-              : '当前使用 MPV（libmpv）内核。\n\n'
-                    'AetherEngine（ae）是苹果平台专属引擎（iOS/Mac），安卓 / Windows / TV 不支持，本平台继续使用 MPV。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '播放内核',
+      subtitle: Platform.isAndroid
+          ? '切换后下次播放生效，失败自动回退 MPV'
+          : '切换后下次播放生效，不支持时自动回退 MPV',
+      options: options,
+      current: options.containsKey(storage.playerKernel)
+          ? storage.playerKernel
+          : 'mpv',
     );
+    if (picked == null || !mounted) return;
+    await storage.setPlayerKernel(picked);
+    if (mounted) {
+      setState(() {});
+      _toast('播放内核已切换为 ${options[picked]}');
+    }
   }
 
   Future<DanmakuApiSource?> _editDanmakuApi(DanmakuApiSource? existing) async {
