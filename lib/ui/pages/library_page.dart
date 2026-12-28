@@ -65,6 +65,26 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   int _segment = 0; // 0 = history, 1 = favorites
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _segmentAnchorKey = GlobalKey();
+
+  /// Tapping 待看/收藏 or 在看 switches the segment AND scrolls the
+  /// list into view (v1.2.0: previously only switched state below
+  /// the fold, so it looked like the cards did nothing).
+  void _openSegment(int segment) {
+    setState(() => _segment = segment);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _segmentAnchorKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.02,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -75,6 +95,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     widget.sourceManager.removeListener(_refresh);
     widget.sourceManager.storage.watchHistoryRevision.removeListener(_refresh);
     super.dispose();
@@ -133,6 +154,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final viewPadding = MediaQuery.paddingOf(context);
     final horizontal = isWide ? 32.0 : 16.0;
     return CustomScrollView(
+      controller: _scrollController,
       // Pre-build the poster grid just below the fold so segment switches
       // land on rendered posters instead of a blank lazy sliver.
       scrollCacheExtent: const ScrollCacheExtent.pixels(900),
@@ -180,7 +202,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             ? '在详情页点「收藏」加入追剧'
                             : '最近收藏：${TitleCleaner.cleanTitle(favorites.first.title)}',
                         selected: _segment == 1,
-                        onTap: () => setState(() => _segment = 1),
+                        onTap: () => _openSegment(1),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -197,7 +219,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             ? '开始看片后自动记录断点'
                             : '最近在看：${TitleCleaner.cleanTitle(history.first.title)}',
                         selected: _segment == 0,
-                        onTap: () => setState(() => _segment = 0),
+                        onTap: () => _openSegment(0),
                       ),
                     ),
                   ],
@@ -207,7 +229,10 @@ class _LibraryPageState extends State<LibraryPage> {
                   _buildContinueWatching(continueItems),
                 ],
                 const SizedBox(height: 22),
-                _buildSegmentRow(history, favorites, isWide),
+                KeyedSubtree(
+                  key: _segmentAnchorKey,
+                  child: _buildSegmentRow(history, favorites, isWide),
+                ),
                 const SizedBox(height: 16),
               ],
             ),
@@ -218,7 +243,7 @@ class _LibraryPageState extends State<LibraryPage> {
             horizontal,
             0,
             horizontal + viewPadding.right,
-            36 + viewPadding.bottom,
+            120 + viewPadding.bottom,
           ),
           sliver: _segment == 0
               ? _buildHistorySliver(history, columns, isWide)

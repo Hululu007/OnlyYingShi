@@ -247,10 +247,7 @@ void main() {
       expect(
         tester
             .widget<Switch>(
-              find.descendant(
-                of: switchFinder,
-                matching: find.byType(Switch),
-              ),
+              find.descendant(of: switchFinder, matching: find.byType(Switch)),
             )
             .value,
         isTrue,
@@ -265,8 +262,7 @@ void main() {
       await settle(tester, 350);
       await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
       await settle(tester, 350);
-      final scrollGesture =
-          await tester.startGesture(const Offset(195, 650));
+      final scrollGesture = await tester.startGesture(const Offset(195, 650));
       for (var i = 0; i < 8; i++) {
         await scrollGesture.moveBy(const Offset(0, -30));
         await tester.pump(const Duration(milliseconds: 16));
@@ -281,4 +277,144 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('settings second-level system Back returns to first-level menu, '
+      'danmaku API entry is prominent in 弹幕服务 group', (tester) async {
+    await pumpMobileShell(tester);
+    await tester.tap(find.byKey(const ValueKey('mobile_bottom_item_4')));
+    await settle(tester, 350);
+    expect(
+      find.byKey(const ValueKey('settings_group_entry_4')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_group_entry_4')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_group_entry_4')));
+    await settle(tester, 350);
+    // Second level: back arrow + prominent third-party danmaku API row.
+    expect(find.byKey(const ValueKey('settings_group_back')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_danmaku_api_add')),
+    );
+    expect(
+      find.byKey(const ValueKey('settings_danmaku_api_add')),
+      findsOneWidget,
+    );
+    expect(find.text('第三方弹幕 API'), findsOneWidget);
+
+    // System Back: must return to first-level settings menu, NOT Home.
+    await tester.binding.handlePopRoute();
+    await settle(tester, 350);
+    expectOffHome(tester);
+    expect(
+      find.byKey(const ValueKey('settings_group_entry_0')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('settings_group_back')), findsNothing);
+
+    // System Back again at first level: shell behaviour (back to Home).
+    await tester.binding.handlePopRoute();
+    await settle(tester, 350);
+    expectOnHome(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('subscription import is a + button opening online/local dialog, '
+      'no permanent URL field', (tester) async {
+    await pumpMobileShell(tester);
+    await tester.tap(find.byKey(const ValueKey('mobile_bottom_item_4')));
+    await settle(tester, 350);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_group_entry_1')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_group_entry_1')));
+    await settle(tester, 350);
+    expect(
+      find.byKey(const ValueKey('settings_subscription_add_btn')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('subscription_add_url_field')),
+      findsNothing,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_subscription_add_btn')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('settings_subscription_add_btn')),
+    );
+    await settle(tester, 350);
+    expect(find.text('添加订阅'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('subscription_add_online_chip')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('subscription_add_url_field')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('subscription_add_local_chip')));
+    await settle(tester, 200);
+    expect(
+      find.byKey(const ValueKey('subscription_add_url_field')),
+      findsNothing,
+    );
+    expect(find.text('选择本地包'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await settle(tester, 350);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('网盘 group lists 115/阿里/天翼/移动/123 bind cards', (tester) async {
+    await pumpMobileShell(tester);
+    await tester.tap(find.byKey(const ValueKey('mobile_bottom_item_4')));
+    await settle(tester, 350);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings_group_entry_2')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings_group_entry_2')));
+    await settle(tester, 350);
+    for (final id in ['ali', '115', 'tianyi', 'yidong', 'pan123']) {
+      final card = find.byKey(ValueKey('settings_pan_card_$id'));
+      await tester.scrollUntilVisible(
+        card,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await settle(tester, 150);
+      expect(card, findsOneWidget, reason: id);
+      expect(
+        find.byKey(ValueKey('settings_pan_login_$id')),
+        findsOneWidget,
+        reason: id,
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home category swipe follows finger and rebounds', (
+    tester,
+  ) async {
+    await pumpMobileShell(tester);
+    double swipeDx() => tester
+        .widget<Transform>(find.byKey(const ValueKey('browse_swipe_transform')))
+        .transform
+        .getTranslation()
+        .x;
+    expect(swipeDx(), 0);
+    final gesture = await tester.startGesture(const Offset(300, 420));
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(-25, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // Content tracks the finger mid-drag (edge resistance with no
+    // neighbour category still moves, just damped).
+    expect(swipeDx(), lessThan(-20));
+    await gesture.up();
+    await settle(tester, 600);
+    expect(swipeDx(), closeTo(0, 1));
+    expect(tester.takeException(), isNull);
+  });
 }

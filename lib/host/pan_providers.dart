@@ -90,6 +90,14 @@ const kPanProviders = <PanProvider>[
     hint: '粘贴账号密码（格式：账号|密码）',
   ),
   PanProvider(
+    id: 'yidong',
+    name: '移动云盘',
+    field: 'account',
+    endpoint: '/yidong/account',
+    qrEndpoint: '/website/yidong/qrcode',
+    hint: '粘贴账号密码（格式：账号|密码）；该源不支持时扫码/入库会明确提示',
+  ),
+  PanProvider(
     id: 'pan123',
     name: '123 云盘',
     field: 'account',
@@ -116,6 +124,7 @@ PanProvider? panProviderForError(String message) {
     'ali': ['阿里', 'ali'],
     '115': ['115'],
     'tianyi': ['天翼', 'tianyi'],
+    'yidong': ['移动', 'yidong'],
     'pan123': ['123'],
   };
   for (final p in kPanProviders) {

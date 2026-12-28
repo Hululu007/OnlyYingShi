@@ -790,13 +790,26 @@ module.exports = {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
-        // Wide Master-Detail: subscription field lives in 订阅管理 group.
+        // Wide Master-Detail: 订阅管理 group. v1.2.0 removed the
+        // permanent URL field (+ button dialog instead), so the
+        // persisted credential must not appear anywhere on screen,
+        // and the add dialog starts empty rather than echoing it.
         await tester.tap(find.byKey(const ValueKey('settings_group_nav_1')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
+        expect(find.textContaining('HiddenPass42'), findsNothing);
+        expect(find.textContaining('alice:'), findsNothing);
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('settings_subscription_add_btn')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('settings_subscription_add_btn')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         expect(
-          find.text('https://alice:***@demo.example.invalid/cat/index.js.md5'),
+          find.byKey(const ValueKey('subscription_add_url_field')),
           findsOneWidget,
         );
         expect(find.textContaining('HiddenPass42'), findsNothing);

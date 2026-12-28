@@ -118,6 +118,8 @@ class _CupoShellState extends State<CupoShell>
       GlobalKey<BrowsePageState>();
   final GlobalKey<SearchPageState> _searchPageKey =
       GlobalKey<SearchPageState>();
+  final GlobalKey<SettingsPageState> _settingsPageKey =
+      GlobalKey<SettingsPageState>();
   int _selectedIndex = 0;
   final _visited = <int>{0};
   late bool _hasUpdate;
@@ -643,6 +645,13 @@ class _CupoShellState extends State<CupoShell>
     // Layer 1.6: In TV SearchPage with optional system keyboard open, Back returns to built-in keyboard.
     if (_selectedIndex == 2 &&
         (_searchPageKey.currentState?.handleBackPressed() ?? false)) {
+      return;
+    }
+
+    // Layer 1.7: In Settings phone second-level group, Back returns to
+    // the first-level group list (in-page state, not a route).
+    if (_selectedIndex == 4 &&
+        (_settingsPageKey.currentState?.handleBackPressed() ?? false)) {
       return;
     }
 
@@ -1581,7 +1590,11 @@ class _CupoShellState extends State<CupoShell>
       if (!_visited.contains(4))
         const SizedBox.shrink()
       else
-        SettingsPage(sourceManager: widget.sourceManager, graft: widget.graft),
+        SettingsPage(
+          key: _settingsPageKey,
+          sourceManager: widget.sourceManager,
+          graft: widget.graft,
+        ),
     ];
 
     // Strictly isolate hidden IndexedStack tabs so their offstage FocusNodes

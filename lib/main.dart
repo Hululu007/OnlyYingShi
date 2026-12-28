@@ -54,6 +54,7 @@ Future<void> main() async {
 
   final storage = StorageService();
   await storage.init();
+  HttpClient.ignoreSslErrors = storage.boolSetting('player.ignore_ssl');
 
   final httpClient = HttpClient();
   final mediaMetaService = MediaMetaService(

@@ -112,6 +112,65 @@ class PlayerPage extends StatefulWidget {
     session._publishBufferStatus();
   }
 
+  /// Real media badges from decoder/track facts only. Resolution is
+  /// judged by long side as well as height so cropped movie frames
+  /// (1920x800, 1280x536) still class as 1080P/720P instead of
+  /// producing no badge at all (v1.2.0 root-cause fix).
+  @visibleForTesting
+  static List<String> mediaBadgesFor({
+    required int width,
+    required int height,
+    String gamma = '',
+    String primaries = '',
+    String qualityLabel = '',
+    bool dolbyVision = false,
+    double fps = 0,
+    int bitrateBps = 0,
+    String audioCodec = '',
+    int audioChannels = 0,
+  }) {
+    final badges = <String>[];
+    final longSide = width > height ? width : height;
+    if (height >= 2000 || longSide >= 3400) {
+      badges.add('4K');
+    } else if (height >= 1300 || longSide >= 2300) {
+      badges.add('2K');
+    } else if (height >= 950 || longSide >= 1700) {
+      badges.add('1080P');
+    } else if (height >= 650 || longSide >= 1100) {
+      badges.add('720P');
+    } else if (height >= 420 || longSide >= 700) {
+      badges.add('480P');
+    }
+    final label = qualityLabel.toLowerCase();
+    if (dolbyVision ||
+        label.contains('杜比视界') ||
+        label.contains('dolby vision') ||
+        label.contains('dovi')) {
+      badges.add('杜比视界');
+    } else if (gamma.toLowerCase().contains('pq') ||
+        gamma.toLowerCase().contains('hlg') ||
+        primaries.toLowerCase().contains('2020') ||
+        label.contains('hdr')) {
+      badges.add('HDR');
+    }
+    if (fps >= 20) badges.add('${fps.round()}fps');
+    if (bitrateBps > 0) {
+      badges.add('${(bitrateBps / 1000000).toStringAsFixed(1)}Mbps');
+    }
+    final codec = audioCodec.toLowerCase();
+    if (codec.contains('atmos') || label.contains('全景声')) {
+      badges.add('全景声');
+    } else if (codec.contains('eac3') || codec.contains('ac3')) {
+      badges.add(audioChannels >= 6 ? '杜比5.1' : '杜比音效');
+    } else if (codec.contains('dts')) {
+      badges.add('DTS');
+    } else if (audioChannels >= 6) {
+      badges.add('5.1声道');
+    }
+    return badges;
+  }
+
   /// Enter/exit transition: fade + slight scale/slide up on enter,
   /// reversed on exit (PageRouteBuilder reverseDuration).
   static PageRoute<void> route(Widget page) {
@@ -195,9 +254,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _wasCompleted = false;
   int _nextEpisodeCountdownSec = 0;
   Timer? _nextEpisodeCountdownTimer;
+  Timer? _sleepTimer;
+  int _sleepTimerMinutes = 0;
   final _chapters = ValueNotifier<List<MediaChapter>>(const []);
   String? _hwdecBadge;
   List<String> _mediaBadges = const [];
+  int _badgeVideoWidth = 0;
+  int _badgeVideoHeight = 0;
+  double _badgeFps = 0;
+  int _badgeBitrateBps = 0;
+  String _badgeAudioCodec = '';
+  int _badgeAudioChannels = 0;
   var _chapterQuery = (token: -1, retry: false);
   var _hwdecQuery = (token: -1, retry: false);
   final _nextEpisodePrefetch = NextEpisodePrefetchState<PlayableStream>();
@@ -1532,6 +1599,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _subs.add(
       player.stream.tracks.listen((tracks) {
         if (_isDisposing || !mounted) return;
+        _updateMediaBadges(_badgeVideoWidth, _badgeVideoHeight);
+        unawaited(_refreshMediaBadgesFromMpv());
         _handleSubtitleTracksUpdated(tracks.subtitle);
         if (_preferredAudioLang.isNotEmpty &&
             _autoSelectedAudioOpenToken != _openMediaToken) {
@@ -1653,6 +1722,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _mpvHwPixelFormat = vp.hwPixelformat;
         _scheduleDoviSync();
         _updateMediaBadges(vp.w ?? 0, vp.h ?? 0);
+        unawaited(_refreshMediaBadgesFromMpv());
       }),
     );
     _subs.add(
@@ -1678,53 +1748,63 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// Real media badges from decoder/track facts only: resolution,
   /// HDR/Dolby Vision, fps, bitrate, audio codec/channels （全景声）.
   void _updateMediaBadges(int w, int h) {
-    final badges = <String>[];
-    final longSide = w > h ? w : h;
-    if (h >= 2000 || longSide >= 3800) {
-      badges.add('4K');
-    } else if (h >= 1300 || longSide >= 2500) {
-      badges.add('2K');
-    } else if (h >= 1000) {
-      badges.add('1080P');
-    } else if (h >= 700) {
-      badges.add('720P');
-    }
-    final gamma = (_mpvGamma ?? '').toLowerCase();
-    final primaries = (_mpvPrimaries ?? '').toLowerCase();
-    final label = _qualityLabel.toLowerCase();
-    if (_activeDoviEngine != ActiveDoviEngine.none ||
-        label.contains('杜比视界') ||
-        label.contains('dolby vision') ||
-        label.contains('dovi')) {
-      badges.add('杜比视界');
-    } else if (gamma.contains('pq') ||
-        gamma.contains('hlg') ||
-        primaries.contains('2020') ||
-        label.contains('hdr')) {
-      badges.add('HDR');
+    if (w > 0 && h > 0) {
+      _badgeVideoWidth = w;
+      _badgeVideoHeight = h;
     }
     final video = _player?.state.track.video;
-    final fps = video?.fps ?? 0;
-    if (fps >= 20) badges.add('${fps.round()}fps');
-    final bitrate = video?.bitrate ?? 0;
-    if (bitrate > 0) {
-      badges.add('${(bitrate / 1000000).toStringAsFixed(1)}Mbps');
-    }
+    if ((video?.fps ?? 0) > 0) _badgeFps = video!.fps!;
+    if ((video?.bitrate ?? 0) > 0) _badgeBitrateBps = video!.bitrate!;
     final audio = _player?.state.track.audio;
-    final codec = (audio?.codec ?? '').toLowerCase();
-    final channels = audio?.channelscount ?? 0;
-    if (codec.contains('atmos') || label.contains('全景声')) {
-      badges.add('全景声');
-    } else if (codec.contains('eac3') || codec.contains('ac3')) {
-      badges.add(channels >= 6 ? '杜比5.1' : '杜比音效');
-    } else if (codec.contains('dts')) {
-      badges.add('DTS');
-    } else if (channels >= 6) {
-      badges.add('5.1声道');
+    if ((audio?.codec ?? '').isNotEmpty) _badgeAudioCodec = audio!.codec!;
+    if ((audio?.channelscount ?? 0) > 0) {
+      _badgeAudioChannels = audio!.channelscount!;
     }
+    final badges = PlayerPage.mediaBadgesFor(
+      width: _badgeVideoWidth,
+      height: _badgeVideoHeight,
+      gamma: _mpvGamma ?? '',
+      primaries: _mpvPrimaries ?? '',
+      qualityLabel: _qualityLabel,
+      dolbyVision: _activeDoviEngine != ActiveDoviEngine.none,
+      fps: _badgeFps,
+      bitrateBps: _badgeBitrateBps,
+      audioCodec: _badgeAudioCodec,
+      audioChannels: _badgeAudioChannels,
+    );
     if (badges.join('|') != _mediaBadges.join('|')) {
       setState(() => _mediaBadges = badges);
     }
+  }
+
+  /// Track fps/bitrate/codec often populate after videoParams fires,
+  /// so also read real mpv properties (estimated-vf-fps,
+  /// video-bitrate, audio-codec-name, channel count) and recompute.
+  Future<void> _refreshMediaBadgesFromMpv() async {
+    final platform = _player?.platform;
+    if (platform is! NativePlayer || platform.disposed) return;
+    Future<String?> prop(String name) async {
+      try {
+        return await platform.getProperty(name);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final fps = double.tryParse((await prop('estimated-vf-fps')) ?? '');
+    final bitrate = double.tryParse((await prop('video-bitrate')) ?? '');
+    final codec = await prop('audio-codec-name');
+    final channels = int.tryParse(
+      (await prop('audio-params/channel-count')) ?? '',
+    );
+    if (_isDisposing || !mounted || platform.disposed) return;
+    if (fps != null && fps > 0) _badgeFps = fps;
+    if (bitrate != null && bitrate > 0) _badgeBitrateBps = bitrate.round();
+    if (codec != null && codec.trim().isNotEmpty) {
+      _badgeAudioCodec = codec.trim();
+    }
+    if (channels != null && channels > 0) _badgeAudioChannels = channels;
+    _updateMediaBadges(_badgeVideoWidth, _badgeVideoHeight);
   }
 
   void _scheduleDoviSync() {
@@ -2580,6 +2660,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _nextEpisodePrefetch.clear();
     _nextEpisodeCountdownTimer?.cancel();
+    _sleepTimer?.cancel();
     _lockOverlayTimer?.cancel();
     if (_useAudioFocus) {
       _deviceControls.setAudioFocusLostHandler(null);
@@ -3069,6 +3150,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _prefetchedNextForCurrentEpisode = false;
     _chapters.value = const [];
     _hwdecBadge = null;
+    _mediaBadges = const [];
+    _badgeVideoWidth = 0;
+    _badgeVideoHeight = 0;
+    _badgeFps = 0;
+    _badgeBitrateBps = 0;
+    _badgeAudioCodec = '';
+    _badgeAudioChannels = 0;
     final seq = ++_loadSeq;
     _directLinkRefreshGuard.reset();
     _isRefreshingDirectLink = false;
@@ -3628,6 +3716,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _cancelNextEpisodeCountdown();
     _chapters.value = const [];
     _hwdecBadge = null;
+    _mediaBadges = const [];
+    _badgeVideoWidth = 0;
+    _badgeVideoHeight = 0;
+    _badgeFps = 0;
+    _badgeBitrateBps = 0;
+    _badgeAudioCodec = '';
+    _badgeAudioChannels = 0;
     final activeSeq = seq ?? ++_loadSeq;
     _statsTimer?.cancel();
     final variant = _variants[index];
@@ -5478,6 +5573,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                   ),
 
+                  if (!errorVisible) _buildMediaBadgeRow(),
                   if (isMobileTouch && !errorVisible) _buildLockButton(),
                   _buildRightIconRail(),
                   if (_nextEpisodeCountdownSec > 0 && !errorVisible)
@@ -5712,6 +5808,68 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  /// UZN-style 定时关闭: preset countdown, pauses playback on fire.
+  Future<void> _showSleepTimerSheet() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: CupoColors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                '定时关闭',
+                style: TextStyle(
+                  color: CupoColors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            for (final minutes in const [15, 30, 45, 60, 90])
+              ListTile(
+                key: ValueKey('player_sleep_$minutes'),
+                title: Text(
+                  '$minutes 分钟后暂停',
+                  style: const TextStyle(color: CupoColors.textPrimary),
+                ),
+                trailing: _sleepTimerMinutes == minutes
+                    ? const Icon(Icons.check_rounded, color: CupoColors.red)
+                    : null,
+                onTap: () => Navigator.of(context).pop(minutes),
+              ),
+            ListTile(
+              key: const ValueKey('player_sleep_off'),
+              title: const Text(
+                '关闭定时',
+                style: TextStyle(color: CupoColors.textPrimary),
+              ),
+              onTap: () => Navigator.of(context).pop(0),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _sleepTimer?.cancel();
+    setState(() => _sleepTimerMinutes = picked);
+    if (picked > 0) {
+      _sleepTimer = Timer(Duration(minutes: picked), () {
+        if (!mounted || _isDisposing) return;
+        setState(() => _sleepTimerMinutes = 0);
+        if (_playing.value) unawaited(_togglePlayOrPause());
+        _showHudHint('定时关闭：已暂停播放');
+        _wakeOsd();
+      });
+      _showHudHint('$picked 分钟后自动暂停');
+    } else {
+      _showHudHint('定时关闭已取消');
+    }
+  }
+
   /// Right-side vertical icon rail (reference layout): danmaku,
   /// subtitles, aspect, episodes — glass circles, our theme.
   Widget _buildRightIconRail() {
@@ -5752,12 +5910,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  railButton(
-                    'player_rail_danmaku_btn',
-                    Icons.subtitles_rounded,
-                    '弹幕设置',
-                    () => unawaited(_showDanmakuSettingsSheet()),
-                  ),
+                  // No danmaku button here: the bottom OSD pill
+                  // （弹幕设置） is the single entry (v1.2.0 de-dup).
                   railButton(
                     'player_rail_tracks_btn',
                     Icons.audiotrack_rounded,
@@ -5775,6 +5929,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     Icons.playlist_play_rounded,
                     '选集',
                     _showEpisodeDrawer,
+                  ),
+                  railButton(
+                    'player_rail_sleep_btn',
+                    Icons.bedtime_rounded,
+                    _sleepTimerMinutes > 0
+                        ? '定时关闭（$_sleepTimerMinutes 分钟）'
+                        : '定时关闭',
+                    _showSleepTimerSheet,
                   ),
                 ],
               ),
@@ -5851,6 +6013,55 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     style: TextStyle(color: Colors.white),
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Persistent media badges (4K/HDR/杜比/码率/帧率） at top-right,
+  /// visible even when the OSD auto-hides (v1.2.0: previously only
+  /// inside the top OSD bar, so users never saw them).
+  Widget _buildMediaBadgeRow() {
+    if (!_showMediaBadges || _mediaBadges.isEmpty || _isScreenLocked) {
+      return const SizedBox.shrink();
+    }
+    return IgnorePointer(
+      child: SafeArea(
+        child: AnimatedPadding(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.fromLTRB(12, _showOsd ? 72 : 12, 12, 0),
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Wrap(
+              key: const ValueKey('player_media_badges'),
+              alignment: WrapAlignment.end,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final badge in _mediaBadges)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: CupoColors.hairline),
+                    ),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -5952,27 +6163,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             );
           },
         ),
-        if (_showMediaBadges)
-          for (final badge in _mediaBadges)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: CupoColors.hairline),
-                ),
-                child: Text(
-                  badge,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
         if (_showMediaBadges && _hwdecBadge != null && !_isNativeEdrActive)
           Padding(
             padding: const EdgeInsets.only(right: 8),

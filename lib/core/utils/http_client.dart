@@ -27,15 +27,19 @@ class SearchRequest {
   Future<T> run<T>(Future<T> Function() load, {bool shared = false}) {
     // JS module initialization may serve unrelated callers. Cancel just
     // this consumer's wait, without binding its token to shared work.
-    final result =
-        shared ? load() : runZoned(load, zoneValues: {SearchRequest: this});
+    final result = shared
+        ? load()
+        : runZoned(load, zoneValues: {SearchRequest: this});
     return Future.any([
       result,
       _token.whenCancel.then<T>((error) => throw error),
-    ]).timeout(const Duration(seconds: 10), onTimeout: () {
-      cancel();
-      throw TimeoutException('搜索超时');
-    });
+    ]).timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        cancel();
+        throw TimeoutException('搜索超时');
+      },
+    );
   }
 }
 
@@ -44,13 +48,21 @@ class SearchRequest {
 /// decoding, and automatic direct-bypass routing (`findProxy = DIRECT` + DoH
 /// domestic IP + physical NIC `sourceAddress`) for domestic cloud-drive APIs.
 class HttpClient {
+  /// UZN-style 忽略 SSL 证书错误 (settings toggle, default off):
+  /// lets expired/self-signed HTTPS sources load. Set at startup
+  /// from storage and live from the settings switch.
+  static bool ignoreSslErrors = false;
+
   HttpClient({Dio? dio, DohResolver? dohResolver})
-      : dohResolver = dohResolver ?? DohResolver(),
-        _dio = dio ?? _buildDefaultDio(dohResolver) {
+    : dohResolver = dohResolver ?? DohResolver(),
+      _dio = dio ?? _buildDefaultDio(dohResolver) {
     if (dio == null) {
       _dio.httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = io.HttpClient();
+          if (ignoreSslErrors) {
+            client.badCertificateCallback = (_, _, _) => true;
+          }
           this.dohResolver.configureDirectHttpClient(client);
           return client;
         },
@@ -59,22 +71,22 @@ class HttpClient {
   }
 
   static Dio _buildDefaultDio(DohResolver? _) => Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 12),
-          receiveTimeout: const Duration(seconds: 18),
-          sendTimeout: const Duration(seconds: 12),
-          followRedirects: true,
-          maxRedirects: 6,
-          responseType: ResponseType.plain,
-          headers: const {
-            'User-Agent': desktopUserAgent,
-            'Accept': 'application/json, text/plain, text/html, */*',
-            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-          },
-          validateStatus: (status) =>
-              status != null && status >= 200 && status < 400,
-        ),
-      );
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 18),
+      sendTimeout: const Duration(seconds: 12),
+      followRedirects: true,
+      maxRedirects: 6,
+      responseType: ResponseType.plain,
+      headers: const {
+        'User-Agent': desktopUserAgent,
+        'Accept': 'application/json, text/plain, text/html, */*',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+      validateStatus: (status) =>
+          status != null && status >= 200 && status < 400,
+    ),
+  );
 
   static const String desktopUserAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -119,7 +131,7 @@ class HttpClient {
         if (c < n) delta++;
         if (c != n) continue;
         var q = delta;
-        for (var k = 36;; k += 36) {
+        for (var k = 36; ; k += 36) {
           final t = (k - bias).clamp(1, 26);
           if (q < t) break;
           digit(t + (q - t) % (36 - t));
@@ -156,9 +168,8 @@ class HttpClient {
       return (cleanUrl: trimmed, authHeaders: const {});
     }
     final cleanUri = uri.replace(userInfo: '');
-    final hasAuth = existingHeaders?.keys.any(
-          (k) => k.toLowerCase() == 'authorization',
-        ) ??
+    final hasAuth =
+        existingHeaders?.keys.any((k) => k.toLowerCase() == 'authorization') ??
         false;
     if (hasAuth) {
       return (cleanUrl: cleanUri.toString(), authHeaders: const {});
@@ -217,8 +228,9 @@ class HttpClient {
         final schemePrefix = m.group(1)!;
         final userInfo = m.group(2)!;
         final colon = userInfo.indexOf(':');
-        final masked =
-            colon >= 0 ? '${userInfo.substring(0, colon)}:***' : '***';
+        final masked = colon >= 0
+            ? '${userInfo.substring(0, colon)}:***'
+            : '***';
         return '$schemePrefix$masked@';
       });
     }
@@ -244,7 +256,7 @@ class HttpClient {
     final follow = options.followRedirects ?? _dio.options.followRedirects;
     final validate = options.validateStatus ?? _dio.options.validateStatus;
     final headers = options.headers!;
-    for (var hops = 0;; hops++) {
+    for (var hops = 0; ; hops++) {
       bool redirect(int? code) =>
           follow &&
           (method != 'POST' || code == 303) &&
@@ -272,7 +284,9 @@ class HttpClient {
       if (!redirect(response.statusCode) || location == null) return response;
       if (hops >= _dio.options.maxRedirects) {
         throw DioException(
-            requestOptions: response.requestOptions, message: '重定向次数过多');
+          requestOptions: response.requestOptions,
+          message: '重定向次数过多',
+        );
       }
       final from = response.requestOptions.uri;
       url = normalizeUrl(from.resolve(location).toString());
@@ -281,12 +295,14 @@ class HttpClient {
         throw const FormatException('不支持的重定向协议');
       }
       if (from.origin != to.origin) {
-        headers.removeWhere((k, _) => const {
-              'authorization',
-              'proxy-authorization',
-              'cookie',
-              'host'
-            }.contains(k.toLowerCase()));
+        headers.removeWhere(
+          (k, _) => const {
+            'authorization',
+            'proxy-authorization',
+            'cookie',
+            'host',
+          }.contains(k.toLowerCase()),
+        );
       }
       queryParameters = null;
       if (method == 'POST') {
@@ -379,12 +395,14 @@ class HttpClient {
     Duration? receiveTimeout,
     bool followRedirects = true,
   }) async {
-    final response = await getBytesResponse(url,
-        queryParameters: queryParameters,
-        headers: headers,
-        mobileUa: mobileUa,
-        receiveTimeout: receiveTimeout,
-        followRedirects: followRedirects);
+    final response = await getBytesResponse(
+      url,
+      queryParameters: queryParameters,
+      headers: headers,
+      mobileUa: mobileUa,
+      receiveTimeout: receiveTimeout,
+      followRedirects: followRedirects,
+    );
     final data = response.data;
     if (data == null || data.isEmpty) return Uint8List(0);
     return data is Uint8List ? data : Uint8List.fromList(data);
@@ -507,14 +525,16 @@ class HttpClient {
     bool forceBypass = false,
   }) {
     final auth = extractBasicAuth(url, existingHeaders: headers);
-    final mergedHeaders = <String, String>{
-      ...auth.authHeaders,
-      ...?headers,
-    };
+    final mergedHeaders = <String, String>{...auth.authHeaders, ...?headers};
     final request = SearchRequest.current;
     if (request != null) {
       return _searchText(
-          request, auth.cleanUrl, mergedHeaders, receiveTimeout, forceBypass);
+        request,
+        auth.cleanUrl,
+        mergedHeaders,
+        receiveTimeout,
+        forceBypass,
+      );
     }
     return dohResolver.getTextWithBypass(
       auth.cleanUrl,
@@ -526,16 +546,24 @@ class HttpClient {
 
   // The shared resolver has no per-consumer cancellation API. Keep DNS
   // shared, and bind each actual transfer (including redirects) to the site.
-  Future<String> _searchText(SearchRequest request, String url,
-      Map<String, String> headers, Duration? timeout, bool forceBypass) async {
+  Future<String> _searchText(
+    SearchRequest request,
+    String url,
+    Map<String, String> headers,
+    Duration? timeout,
+    bool forceBypass,
+  ) async {
     request.check();
     if (!headers.keys.any((key) => key.toLowerCase() == 'user-agent')) {
       headers['User-Agent'] = DohResolver.compatUserAgent;
     }
     if (!forceBypass) {
       try {
-        final text =
-            await getText(url, headers: headers, receiveTimeout: timeout);
+        final text = await getText(
+          url,
+          headers: headers,
+          receiveTimeout: timeout,
+        );
         request.check();
         if (!DohResolver.isBlockedResponse(statusCode: 200, body: text)) {
           return text;
@@ -566,7 +594,10 @@ class HttpClient {
   // Pin one hop only. _request handles the redirect limit and removes
   // sensitive headers before resolving the next origin.
   Future<Response<T>> _searchDirectHop<T>(
-      SearchRequest request, String url, Options hop) async {
+    SearchRequest request,
+    String url,
+    Options hop,
+  ) async {
     final host = Uri.parse(url).host;
     final useDns =
         host != 'localhost' && io.InternetAddress.tryParse(host) == null;
@@ -581,7 +612,10 @@ class HttpClient {
       for (final address in [?source, null]) {
         request.check();
         final direct = DohResolver.createSniIpDio(
-            host: host, ip: ip, sourceAddress: address);
+          host: host,
+          ip: ip,
+          sourceAddress: address,
+        );
         try {
           final response = await direct.request<T>(
             url,
@@ -592,11 +626,14 @@ class HttpClient {
           final body = response.data;
           if (body is String &&
               DohResolver.isBlockedResponse(
-                  statusCode: response.statusCode, body: body)) {
+                statusCode: response.statusCode,
+                body: body,
+              )) {
             throw DioException(
-                requestOptions: response.requestOptions,
-                response: response,
-                message: '站点拒绝访问');
+              requestOptions: response.requestOptions,
+              response: response,
+              message: '站点拒绝访问',
+            );
           }
           return response;
         } on DioException catch (e) {
@@ -611,7 +648,9 @@ class HttpClient {
     }
     throw lastError ??
         DioException(
-            requestOptions: RequestOptions(path: url), message: 'DNS 无结果');
+          requestOptions: RequestOptions(path: url),
+          message: 'DNS 无结果',
+        );
   }
 
   Future<dynamic> getJson(
@@ -648,7 +687,8 @@ class HttpClient {
       ...auth.authHeaders,
       ...?headers,
     };
-    final body = (contentType == Headers.jsonContentType &&
+    final body =
+        (contentType == Headers.jsonContentType &&
             data != null &&
             data is! String)
         ? jsonEncode(data)
@@ -745,8 +785,8 @@ class HttpClient {
     if (setCookies != null) {
       for (final header in setCookies) {
         final firstSemi = header.indexOf(';');
-        final pair =
-            (firstSemi >= 0 ? header.substring(0, firstSemi) : header).trim();
+        final pair = (firstSemi >= 0 ? header.substring(0, firstSemi) : header)
+            .trim();
         final idx = pair.indexOf('=');
         if (idx > 0) {
           final k = pair.substring(0, idx).trim();

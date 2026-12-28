@@ -670,4 +670,35 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
+
+  group('media badges (v1.2.0)', () {
+    test('cropped frames still class by long side', () {
+      expect(
+        PlayerPage.mediaBadgesFor(width: 1920, height: 800),
+        contains('1080P'),
+      );
+      expect(
+        PlayerPage.mediaBadgesFor(width: 1280, height: 536),
+        contains('720P'),
+      );
+      expect(
+        PlayerPage.mediaBadgesFor(width: 3840, height: 1600),
+        contains('4K'),
+      );
+    });
+
+    test('HDR/Dolby/fps/bitrate/audio from real facts only', () {
+      final badges = PlayerPage.mediaBadgesFor(
+        width: 3840,
+        height: 2160,
+        gamma: 'pq',
+        fps: 23.976,
+        bitrateBps: 25000000,
+        audioCodec: 'eac3',
+        audioChannels: 6,
+      );
+      expect(badges, containsAll(['4K', 'HDR', '24fps', '25.0Mbps', '杜比5.1']));
+      expect(PlayerPage.mediaBadgesFor(width: 0, height: 0), isEmpty);
+    });
+  });
 }

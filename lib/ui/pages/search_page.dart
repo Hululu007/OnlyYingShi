@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -788,51 +789,79 @@ class SearchPageState extends State<SearchPage> {
     final counts = _visibleCountBySite;
     final sites = _searchableSites;
     final totalVisible = counts.values.fold(0, (a, b) => a + b);
+    // Obsidian frosted-glass rail: blur + translucent gradient +
+    // hairline edge + soft shadow, red accent selection (v1.2.0).
     return Container(
       key: const ValueKey('search_site_rail'),
       width: width,
       decoration: BoxDecoration(
-        color: const Color(0xCC12151D),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        children: [
-          _buildSiteRailTile(
-            key: const ValueKey('search_site_all'),
-            focusNode: _firstSiteFilterFocusNode,
-            narrow: narrow,
-            icon: Icons.grid_view_rounded,
-            name: '全部',
-            countText: '${_searchedSiteKeys.length}/${sites.length}站',
-            subCountText: '$totalVisible',
-            selected: _selectedSiteFilter.isEmpty,
-            searched: true,
-            onTap: () => setState(() => _selectedSiteFilter = ''),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: Divider(height: 1, color: CupoColors.hairline),
-          ),
-          for (final site in sites)
-            _buildSiteRailTile(
-              key: ValueKey('search_site_${site.key}'),
-              narrow: narrow,
-              icon: (widget.sourceManager.isPanSiteKey(site.key) ?? false)
-                  ? Icons.cloud_done_rounded
-                  : Icons.play_circle_outline_rounded,
-              name: TitleCleaner.cleanSiteName(site.name).isEmpty
-                  ? site.name
-                  : TitleCleaner.cleanSiteName(site.name),
-              countText: _searchedSiteKeys.contains(site.key)
-                  ? '${counts[site.key] ?? 0}'
-                  : '···',
-              selected: _selectedSiteFilter == site.key,
-              searched: _searchedSiteKeys.contains(site.key),
-              onTap: () => setState(() => _selectedSiteFilter = site.key),
-            ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.07),
+                  const Color(0xB312151D),
+                  const Color(0xCC0A0B0E),
+                ],
+                stops: const [0, 0.35, 1],
+              ),
+            ),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+              children: [
+                _buildSiteRailTile(
+                  key: const ValueKey('search_site_all'),
+                  focusNode: _firstSiteFilterFocusNode,
+                  narrow: narrow,
+                  icon: Icons.grid_view_rounded,
+                  name: '全部',
+                  countText: '${_searchedSiteKeys.length}/${sites.length}站',
+                  subCountText: '$totalVisible',
+                  selected: _selectedSiteFilter.isEmpty,
+                  searched: true,
+                  onTap: () => setState(() => _selectedSiteFilter = ''),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  child: Divider(height: 1, color: CupoColors.hairline),
+                ),
+                for (final site in sites)
+                  _buildSiteRailTile(
+                    key: ValueKey('search_site_${site.key}'),
+                    narrow: narrow,
+                    icon: (widget.sourceManager.isPanSiteKey(site.key) ?? false)
+                        ? Icons.cloud_done_rounded
+                        : Icons.play_circle_outline_rounded,
+                    name: TitleCleaner.cleanSiteName(site.name).isEmpty
+                        ? site.name
+                        : TitleCleaner.cleanSiteName(site.name),
+                    countText: _searchedSiteKeys.contains(site.key)
+                        ? '${counts[site.key] ?? 0}'
+                        : '···',
+                    selected: _selectedSiteFilter == site.key,
+                    searched: _searchedSiteKeys.contains(site.key),
+                    onTap: () => setState(() => _selectedSiteFilter = site.key),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -850,7 +879,7 @@ class SearchPageState extends State<SearchPage> {
     FocusNode? focusNode,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 1),
+      padding: const EdgeInsets.only(bottom: 0),
       child: CupoFocusableBox(
         key: key,
         focusNode: focusNode,
@@ -858,16 +887,24 @@ class SearchPageState extends State<SearchPage> {
         builder: (_, focused, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 140),
           padding: EdgeInsets.symmetric(
-            horizontal: narrow ? 3 : 8,
-            vertical: narrow ? 3 : 5,
+            horizontal: narrow ? 4 : 7,
+            vertical: narrow ? 2 : 3,
           ),
           decoration: BoxDecoration(
+            gradient: selected
+                ? LinearGradient(
+                    colors: [
+                      CupoColors.red.withValues(alpha: 0.34),
+                      CupoColors.red.withValues(alpha: 0.12),
+                    ],
+                  )
+                : null,
             color: selected
-                ? CupoColors.red.withValues(alpha: 0.20)
+                ? null
                 : (focused || hovered
                       ? Colors.white.withValues(alpha: 0.07)
                       : Colors.transparent),
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: focused
                   ? Colors.white.withValues(alpha: 0.9)
@@ -878,58 +915,16 @@ class SearchPageState extends State<SearchPage> {
             ),
           ),
           child: narrow
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
+              ? Row(
                   children: [
                     Icon(
                       icon,
-                      size: 13,
+                      size: 12,
                       color: selected
                           ? CupoColors.red
                           : CupoColors.textSecondary,
                     ),
-                    const SizedBox(height: 1),
-                    Text(
-                      name,
-                      maxLines: 1,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected ? Colors.white : CupoColors.textPrimary,
-                        fontSize: 10.5,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 0),
-                    Text(
-                      subCountText == null
-                          ? countText
-                          : '$countText · $subCountText条',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: searched && countText != '0'
-                            ? _orangeCount
-                            : CupoColors.textMuted,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Icon(
-                      icon,
-                      size: 17,
-                      color: selected
-                          ? CupoColors.red
-                          : CupoColors.textSecondary,
-                    ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 3),
                     Expanded(
                       child: Text(
                         name,
@@ -939,7 +934,50 @@ class SearchPageState extends State<SearchPage> {
                           color: selected
                               ? Colors.white
                               : CupoColors.textPrimary,
-                          fontSize: 13,
+                          fontSize: 10.5,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      subCountText == null
+                          ? countText
+                          : '$countText·$subCountText',
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: searched && countText != '0'
+                            ? _orangeCount
+                            : CupoColors.textMuted,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        height: 1.0,
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 15,
+                      color: selected
+                          ? CupoColors.red
+                          : CupoColors.textSecondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? Colors.white
+                              : CupoColors.textPrimary,
+                          fontSize: 12.5,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w500,

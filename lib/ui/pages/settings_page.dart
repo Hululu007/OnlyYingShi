@@ -24,6 +24,7 @@ import '../../core/utils/http_client.dart';
 import '../../host/bundle_host_graft.dart';
 import '../../host/local_package.dart';
 import '../../host/bundle_web_page.dart';
+import '../../host/pan_providers.dart';
 import '../theme/cupo_theme.dart';
 import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/settings_rows.dart';
@@ -64,10 +65,10 @@ class SettingsPage extends StatefulWidget {
   }
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  State<SettingsPage> createState() => SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class SettingsPageState extends State<SettingsPage> {
   final TextEditingController _subUrlController = TextEditingController();
   final TextEditingController _tmdbController = TextEditingController();
   final FocusNode _settingsRootFocus = FocusNode(debugLabel: 'SettingsRoot');
@@ -77,6 +78,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Phone second-level menu: null = group list, else open group.
   int? _phoneGroupIndex;
+
+  /// Called by `CupoShell._handleBackAction` so system Back (Android
+  /// back key / gesture, TV remote, Esc) from a phone second-level
+  /// settings group returns to the first-level group list instead of
+  /// falling through to the shell's "non-Home tab returns Home" layer.
+  /// The second level is in-page state, not a Navigator route, so
+  /// without this hook nothing intercepts the pop. Returns false at
+  /// the first level so the shell keeps its normal back behaviour.
+  bool handleBackPressed() {
+    if (!mounted || _phoneGroupIndex == null) return false;
+    setState(() => _phoneGroupIndex = null);
+    return true;
+  }
+
   bool _isImporting = false;
   CloudAccountInfo? _quarkAccount;
   CloudAccountInfo? _ucAccount;
@@ -84,6 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _checkingQuark = false;
   bool _checkingUc = false;
   bool _checkingBaidu = false;
+  Set<String> _panBoundIds = const {};
   int _metaCacheCount = 0;
   int? _playbackCacheBytes;
 
@@ -160,6 +176,32 @@ class _SettingsPageState extends State<SettingsPage> {
     unawaited(_verifyQuarkStatus());
     unawaited(_verifyUcStatus());
     unawaited(_verifyBaiduStatus());
+    unawaited(_loadPanBoundIds());
+  }
+
+  /// Bound status for bundle pan providers beyond the shell-native
+  /// 夸克/UC/百度 cards (115/阿里/天翼/移动/123): credential presence
+  /// in secure storage only, values never read into UI state.
+  Future<void> _loadPanBoundIds() async {
+    final graft = widget.graft;
+    if (graft == null) return;
+    final bound = <String>{};
+    for (final provider in kPanProviders) {
+      try {
+        final v = await graft.credentials.read(provider.storageKey);
+        if (v != null && v.trim().isNotEmpty) bound.add(provider.id);
+      } catch (_) {}
+    }
+    if (mounted) setState(() => _panBoundIds = bound);
+  }
+
+  Future<void> _unbindPanProvider(PanProvider provider) async {
+    final graft = widget.graft;
+    if (graft == null) return;
+    await graft.credentials.delete(provider.storageKey);
+    if (!mounted) return;
+    setState(() => _panBoundIds = {..._panBoundIds}..remove(provider.id));
+    _toast('已解绑${provider.name}（已运行整包重启源后失效）');
   }
 
   Future<void> _loadCacheStats() async {
@@ -240,6 +282,92 @@ class _SettingsPageState extends State<SettingsPage> {
   // ---------------------------------------------------------------------------
   // Subscription & Site Management Actions
   // ---------------------------------------------------------------------------
+
+  /// Add-subscription dialog (v1.2.0): the subscription group no
+  /// longer keeps a permanent URL text field; tap + and choose
+  /// 在线订阅 (paste cat-source link) or 本地包 (pick file).
+  Future<void> _showAddSubscriptionDialog() async {
+    final controller = TextEditingController();
+    var online = true;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('添加订阅'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('subscription_add_online_chip'),
+                      label: const Text('在线订阅'),
+                      selected: online,
+                      onSelected: (_) => setLocal(() => online = true),
+                    ),
+                    ChoiceChip(
+                      key: const ValueKey('subscription_add_local_chip'),
+                      label: const Text('本地包'),
+                      selected: !online,
+                      onSelected: (_) => setLocal(() => online = false),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (online)
+                  CupoTvTextField(
+                    key: const ValueKey('subscription_add_url_field'),
+                    controller: controller,
+                    decoration: const InputDecoration(
+                      hintText: '猫源链接（index.js.md5 / .js / JSON）',
+                      prefixIcon: Icon(
+                        Icons.link_rounded,
+                        color: CupoColors.textSecondary,
+                      ),
+                    ),
+                    onSubmitted: (_) => Navigator.of(context).pop('online'),
+                  )
+                else
+                  const Text(
+                    '选择 zip（含 index.js）/ index.js / json 本地包，校验后安装启动',
+                    style: TextStyle(color: CupoColors.textSecondary),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton.icon(
+              key: const ValueKey('subscription_add_confirm_btn'),
+              onPressed: () =>
+                  Navigator.of(context).pop(online ? 'online' : 'local'),
+              icon: Icon(
+                online ? Icons.download_rounded : Icons.folder_zip_rounded,
+                size: 18,
+              ),
+              label: Text(online ? '导入' : '选择本地包'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final input = controller.text;
+    controller.dispose();
+    if (!mounted || action == null) return;
+    if (action == 'local') {
+      await _importLocalPackage();
+    } else {
+      _subUrlController.text = input;
+      await _importSubscription();
+    }
+  }
 
   Future<void> _importSubscription() async {
     final persisted = _persistedSubscriptionUrl.isNotEmpty
@@ -631,6 +759,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _toast('源配置中心打开失败：${HttpClient.redactCredentialsInText('$e')}');
     } finally {
       _openingConfigCenter = false;
+      unawaited(_loadPanBoundIds());
     }
   }
 
@@ -1423,6 +1552,18 @@ class _SettingsPageState extends State<SettingsPage> {
               settingKey: 'player.show_media_badges',
               defaultValue: true,
             ),
+            SettingsSwitchRow(
+              key: const ValueKey('settings_ignore_ssl_switch'),
+              icon: Icons.lock_open_rounded,
+              title: '忽略 SSL 证书错误',
+              subtitle: '证书过期/自签名的 HTTPS 源也能加载（UZN 同款，默认关，开启有安全风险）',
+              value: initialized && storage.boolSetting('player.ignore_ssl'),
+              onChanged: (v) async {
+                HttpClient.ignoreSslErrors = v;
+                await storage.setBoolSetting('player.ignore_ssl', v);
+                if (mounted) setState(() {});
+              },
+            ),
             _boolSettingRow(
               icon: Icons.title_rounded,
               title: '标题与 Logo 显示',
@@ -1544,48 +1685,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         setState(() {});
                       },
               ),
-            SettingsCustomRow(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: CupoTvTextField(
-                      controller: _subUrlController,
-                      decoration: const InputDecoration(
-                        hintText: '在线订阅 URL（index.js.md5 / .js / JSON）',
-                        prefixIcon: Icon(
-                          Icons.link_rounded,
-                          color: CupoColors.textSecondary,
-                        ),
-                      ),
-                      onSubmitted: (_) => _importSubscription(),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: _isImporting ? null : _importSubscription,
-                    icon: _isImporting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('在线导入'),
-                  ),
-                ],
-              ),
-            ),
             SettingsRow(
-              key: const ValueKey('settings_local_package_btn'),
-              icon: Icons.folder_zip_rounded,
-              title: '导入本地包',
-              subtitle: 'zip（含 index.js）/ index.js / json，校验后安装启动',
-              accent: CupoColors.gold,
-              value: '本地',
-              onTap: _isImporting ? null : () => _importLocalPackage(),
+              key: const ValueKey('settings_subscription_add_btn'),
+              icon: Icons.add_circle_rounded,
+              title: '添加订阅',
+              subtitle: '点加号弹窗输入猫源链接（在线订阅）或选择本地包',
+              value: '添加',
+              onTap: _isImporting ? null : _showAddSubscriptionDialog,
             ),
             for (final sub in widget.sourceManager.savedSubscriptions.where(
               (s) => s.url.startsWith('file://'),
@@ -1660,7 +1766,7 @@ class _SettingsPageState extends State<SettingsPage> {
         icon: Icons.cloud_outlined,
         child: SettingsGroupCard(
           title: '网盘',
-          subtitle: '夸克 / UC / 百度 · 原画转存',
+          subtitle: '夸克 / UC / 百度 / 115 / 阿里 / 天翼 / 移动 / 123 · 原画转存',
           children: [
             SettingsCustomRow(
               child: _CloudBindCard(
@@ -1748,6 +1854,34 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            for (final provider in kPanProviders.where(
+              (p) => !const {'quark', 'uc', 'baidu'}.contains(p.id),
+            ))
+              SettingsCustomRow(
+                child: _CloudBindCard(
+                  key: ValueKey('settings_pan_card_${provider.id}'),
+                  title: provider.name,
+                  statusText: _panBoundIds.contains(provider.id)
+                      ? '已绑定（凭据在安全存储，整包播放时自动注入）'
+                      : '未绑定 · ${provider.hint.isEmpty ? '扫码或粘贴凭据登录' : provider.hint}',
+                  bound: _panBoundIds.contains(provider.id),
+                  actions: [
+                    FilledButton.icon(
+                      key: ValueKey('settings_pan_login_${provider.id}'),
+                      onPressed: _openBundleConfigCenter,
+                      icon: const Icon(Icons.qr_code_rounded, size: 18),
+                      label: Text(
+                        provider.qrEndpoint != null ? '扫码 / 粘贴登录' : '账号密码登录',
+                      ),
+                    ),
+                    if (_panBoundIds.contains(provider.id))
+                      OutlinedButton(
+                        onPressed: () => _unbindPanProvider(provider),
+                        child: const Text('解绑'),
+                      ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -1819,6 +1953,16 @@ class _SettingsPageState extends State<SettingsPage> {
               options: {
                 for (final mode in DanmakuSourceMode.values) mode: mode.label,
               },
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_danmaku_api_add'),
+              icon: Icons.add_link_rounded,
+              title: '第三方弹幕 API',
+              subtitle:
+                  '点此添加多个弹幕 API，搜索时多源并发；已添加 ${initialized ? storage.danmakuSettings.customApis.length : 0} 个，启停/编辑/排序在弹幕详细设置',
+              value:
+                  '${initialized ? storage.danmakuSettings.customApis.length : 0} 个',
+              onTap: _addDanmakuApi,
             ),
             SettingsRow(
               icon: Icons.tune_rounded,
@@ -2293,6 +2437,19 @@ class _SettingsPageState extends State<SettingsPage> {
     nameController.dispose();
     urlController.dispose();
     return result;
+  }
+
+  /// Prominent second-level entry (v1.2.0): adding a third-party
+  /// danmaku API used to be buried inside the 弹幕详细设置 dialog.
+  Future<void> _addDanmakuApi() async {
+    final added = await _editDanmakuApi(null);
+    if (added == null || !mounted) return;
+    final storage = widget.sourceManager.storage;
+    final settings = storage.danmakuSettings;
+    await storage.setDanmakuSettings(
+      settings.copyWith(customApis: [...settings.customApis, added]),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _showDanmakuSettings() async {

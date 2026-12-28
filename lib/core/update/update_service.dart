@@ -10,8 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Current compiled app version metadata (kept in sync with `pubspec.yaml`).
-const String kAppVersion = '1.1.9';
-const int kAppBuildNumber = 20;
+const String kAppVersion = '1.2.0';
+const int kAppBuildNumber = 21;
 
 /// Public community GitHub acceleration mirror or direct origin node.
 class UpdateMirrorNode {
@@ -313,12 +313,11 @@ class CupoSha256 {
 }
 
 typedef UpdateTextFetcher = Future<String> Function(String url);
-typedef UpdateFileDownloader =
-    Future<void> Function(
-      String url,
-      String savePath,
-      void Function(int received, int total) onProgress,
-    );
+typedef UpdateFileDownloader = Future<void> Function(
+  String url,
+  String savePath,
+  void Function(int received, int total) onProgress,
+);
 
 /// Cross-platform release checker and Android/TV in-app APK updater with
 /// multi-mirror China acceleration failover (`latest.json` first, `api.github.com`
