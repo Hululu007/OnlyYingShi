@@ -942,10 +942,12 @@ class SearchPageState extends State<SearchPage> {
                         ),
                       ),
                     ),
+                    // Narrow rail: searched/total only. Appending the
+                    // total-visible sub-count overflowed the 92px rail
+                    // (icon + name + "82/96站·619" > available width);
+                    // wide rail below still shows both numbers.
                     Text(
-                      subCountText == null
-                          ? countText
-                          : '$countText·$subCountText',
+                      countText,
                       maxLines: 1,
                       style: TextStyle(
                         color: searched && countText != '0'
@@ -1695,7 +1697,7 @@ class SearchPageState extends State<SearchPage> {
         ? 188.0
         : screenWidth >= 600
         ? 168.0
-        : 92.0;
+        : 98.0;
     final gridAvail = screenWidth - (showRail ? railWidth + 24 : 0);
     final columns = gridAvail >= 1050
         ? 6
