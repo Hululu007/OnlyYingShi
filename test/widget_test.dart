@@ -96,7 +96,7 @@ _createSeededTvEnv(WidgetTester tester) async {
       10,
       (i) => VodItem(
         id: 'db_$i',
-        siteKey: DoubanDiscoveryEngine.siteKey,
+        siteKey: 'test_cms',
         siteName: '豆瓣热播',
         title: '豆瓣热片 ${i + 1}',
         remarks: 'HD',
@@ -104,16 +104,26 @@ _createSeededTvEnv(WidgetTester tester) async {
         year: '2025',
       ),
     );
+    const cats = [
+      VodCategory(typeId: 'movie', typeName: '热播电影'),
+      VodCategory(typeId: 'tv', typeName: '热播剧集'),
+      VodCategory(typeId: 'anime', typeName: '热门动漫'),
+    ];
     await storage.writeHomeSnapshot(
       DoubanDiscoveryEngine.siteKey,
-      HomePageData(
-        categories: const [
-          VodCategory(typeId: 'movie', typeName: '热播电影'),
-          VodCategory(typeId: 'tv', typeName: '热播剧集'),
-          VodCategory(typeId: 'anime', typeName: '热门动漫'),
-        ],
-        items: sampleItems,
-      ),
+      HomePageData(categories: cats, items: sampleItems),
+    );
+    // v1.1.9: with a cat source imported, home defaults to the cat
+    // source's own recommendation page (test_cms), so seed its snapshot.
+    await storage.writeHomeSnapshot(
+      'test_cms',
+      HomePageData(categories: cats, items: sampleItems),
+      sourceId: const SiteConfig(
+        key: 'test_cms',
+        name: '测试极速站',
+        type: SiteType.catvodJs,
+        apiUrl: 'https://example.invalid/api.php/provide/vod/',
+      ).sourceId,
     );
 
     final manager = SourceManager(

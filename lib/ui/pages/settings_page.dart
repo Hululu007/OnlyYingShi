@@ -4440,7 +4440,12 @@ class _SiteListPageState extends State<_SiteListPage> {
               ],
             ),
           ),
-          if (isCurrent)
+          if (site.isConfigCenterSite)
+            TextButton(
+              onPressed: widget.onOpenConfigCenter,
+              child: const Text('打开配置中心'),
+            )
+          else if (isCurrent)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
@@ -4455,11 +4460,6 @@ class _SiteListPageState extends State<_SiteListPage> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-            )
-          else if (site.isConfigCenterSite)
-            TextButton(
-              onPressed: widget.onOpenConfigCenter,
-              child: const Text('打开配置中心'),
             )
           else if (site.isContentSite && site.enabled)
             IconButton(

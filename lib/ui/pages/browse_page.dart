@@ -498,6 +498,14 @@ class BrowsePageState extends State<BrowsePage> {
       _filterGroups = initialGroups;
       _syncFilterRowNodes(initialGroups);
       _items.clear();
+      // Seed first category with home snapshot items so the wall is
+      // never blank while/if the category fetch fails.
+      final home = widget.sourceManager.homeData;
+      if (home.categories.isNotEmpty &&
+          home.categories.first.typeId == typeId) {
+        _items.addAll(home.items);
+        if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
+      }
     });
     if (matchedCat != null) {
       _loadFiltersForCategory(matchedCat);
@@ -621,9 +629,11 @@ class BrowsePageState extends State<BrowsePage> {
         if (fetched.isEmpty) {
           _hasMore = false;
         } else {
-          final existing = _items.map((e) => e.id).toSet();
           for (final item in fetched) {
-            if (existing.add(item.id)) {
+            final idx = _items.indexWhere((e) => e.id == item.id);
+            if (idx >= 0) {
+              _items[idx] = item;
+            } else {
               _items.add(item);
             }
           }

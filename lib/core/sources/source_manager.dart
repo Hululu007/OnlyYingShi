@@ -1717,13 +1717,22 @@ class SourceManager extends ChangeNotifier {
         url: '${r['url'] ?? ''}',
         name: '${r['name'] ?? ''}',
         siteCount: (r['sites'] as List?)?.length ?? 0,
-        isCurrent: '${r['url'] ?? ''}' == _subscriptionUrl,
+        isCurrent:
+            '${r['url'] ?? ''}' ==
+            ((Uri.tryParse(_subscriptionUrl)?.userInfo.isNotEmpty ?? false)
+                ? Uri.parse(_subscriptionUrl).replace(userInfo: '').toString()
+                : _subscriptionUrl),
       ),
   ];
 
   Future<void> _recordSavedSubscription() async {
-    final url = _subscriptionUrl;
-    if (url.isEmpty || _sites.isEmpty) return;
+    final rawUrl = _subscriptionUrl;
+    if (rawUrl.isEmpty || _sites.isEmpty) return;
+    // Never persist URL credentials: strip userInfo before saving.
+    final parsed = Uri.tryParse(rawUrl);
+    final url = (parsed != null && parsed.userInfo.isNotEmpty)
+        ? parsed.replace(userInfo: '').toString()
+        : rawUrl;
     final records = _savedSubscriptionRecords()
       ..removeWhere((r) => '${r['url'] ?? ''}' == url);
     final host = Uri.tryParse(url)?.host ?? '';

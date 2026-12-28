@@ -789,29 +789,10 @@ module.exports = {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
 
-        // Wide Master-Detail: multi-repo card lives in 站源与订阅 group.
-        await tester.tap(find.byKey(const ValueKey('settings_group_nav_1')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-        // Settings shows multi-repo card with current route and switch CTA
-        expect(
-          find.byKey(const ValueKey('settings_multi_repo_card')),
-          findsOneWidget,
-        );
-        expect(find.textContaining('影视主仓 · 默认线A'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('settings_switch_repo_btn')),
-          findsOneWidget,
-        );
-
-        // Open multi-repo switcher dialog
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('settings_switch_repo_btn')),
-        );
-        await tester.pump();
-        await tester.tap(
-          find.byKey(const ValueKey('settings_switch_repo_btn')),
-        );
+        // Settings multi-repo card removed (v1.1.9 站源重排); switcher
+        // dialog is opened from shell/topbar. Open it directly here.
+        final ctx = tester.element(find.byType(SettingsPage));
+        showMultiRepoSwitcherDialog(ctx, sourceManager: manager);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 

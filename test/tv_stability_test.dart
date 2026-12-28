@@ -154,9 +154,13 @@ void main() {
     button.onPressed!();
     expect(observer.pushed, hasLength(1));
     // Inspect the actual route before the frame that mounts the native player.
-    final route = observer.pushed.single as MaterialPageRoute<void>;
+    final route = observer.pushed.single as PageRouteBuilder<void>;
     expect(
-      route.builder(tester.element(find.byType(DetailPage))),
+      route.pageBuilder(
+        tester.element(find.byType(DetailPage)),
+        const AlwaysStoppedAnimation(1),
+        const AlwaysStoppedAnimation(0),
+      ),
       isA<PlayerPage>(),
     );
     await tester.pumpWidget(const SizedBox.shrink());
