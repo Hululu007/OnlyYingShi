@@ -2260,6 +2260,19 @@ abstract final class DanmakuSources {
 
   /// Resolves [url] against [baseUrl]; leaves absolute/data URLs alone.
   static String resolveUrl(String url, {String? baseUrl}) {
+    // Bundle advertises nominal loopback port; running bundle may
+    // listen elsewhere — rewrite to the live base port or the
+    // danmaku search hits connection refused.
+    final u = Uri.tryParse(url.trim());
+    final b = Uri.tryParse(baseUrl ?? '');
+    if (u != null &&
+        b != null &&
+        (u.host == '127.0.0.1' || u.host == 'localhost') &&
+        (b.host == '127.0.0.1' || b.host == 'localhost') &&
+        b.hasPort &&
+        u.port != b.port) {
+      return u.replace(host: b.host, port: b.port).toString();
+    }
     final trimmed = url.trim();
     if (trimmed.isEmpty) return trimmed;
     final uri = Uri.tryParse(trimmed);
@@ -2591,15 +2604,30 @@ class DanmakuLoader {
   final int maxSearchDepth;
   final int maxItems;
 
-  Future<String> _fetch(Uri url, Map<String, String> headers) {
-    final fetcher = _fetcher;
-    if (fetcher != null) return fetcher(url, headers).timeout(requestTimeout);
-    final http = _http ?? cupo_http.HttpClient();
-    return http.getTextSmartEncoding(
-      url.toString(),
-      headers: headers.isEmpty ? null : headers,
-      receiveTimeout: requestTimeout,
-    );
+  Future<String> _fetch(Uri url, Map<String, String> headers) async {
+    Future<String> once() {
+      final fetcher = _fetcher;
+      if (fetcher != null) {
+        return fetcher(url, headers).timeout(requestTimeout);
+      }
+      final http = _http ?? cupo_http.HttpClient();
+      return http.getTextSmartEncoding(
+        url.toString(),
+        headers: headers.isEmpty ? null : headers,
+        receiveTimeout: requestTimeout,
+      );
+    }
+
+    try {
+      return await once();
+    } catch (e) {
+      // Bundle may still be waking: one retry on connection refused.
+      if ('$e'.toLowerCase().contains('connection refused')) {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+        return once();
+      }
+      rethrow;
+    }
   }
 
   /// Loads danmaku for one playback. Never throws: failures are

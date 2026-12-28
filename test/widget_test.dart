@@ -316,7 +316,7 @@ void main() {
   });
 
   testWidgets(
-    'home swipe: neighbour pane follows finger, indicator slides, strip in sync',
+    'home swipe: PageView single driver, strip slight shift, zero overlap',
     (WidgetTester tester) async {
       final env = await _createSeededTvEnv(tester);
       addTearDown(() => env.tempDir.deleteSync(recursive: true));
@@ -327,70 +327,47 @@ void main() {
       await tester.pumpWidget(CupoXApp(sourceManager: env.manager));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        find.byKey(const ValueKey('browse_category_strip_transform')),
-        findsOneWidget,
+      expect(find.byKey(const ValueKey('browse_page_view')), findsOneWidget);
+      final gesture = await tester.startGesture(const Offset(300, 500));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(-25, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // Mid-frame: current page moved left, snapshot abuts it exactly,
+      // zero overlap, strip only shifts slightly (<=18px).
+      final currentRect = tester.getRect(
+        find.byKey(const ValueKey('browse_current_clip')),
       );
-      double dxOf(String key) => tester
-          .widget<Transform>(find.byKey(ValueKey(key)))
+      expect(currentRect.left, lessThan(-50));
+      final snapshotFinder = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key as ValueKey<String>).value.startsWith(
+              'browse_snapshot_clip_',
+            ),
+      );
+      expect(snapshotFinder, findsWidgets);
+      final snapshotRect = tester.getRect(snapshotFinder.first);
+      expect(snapshotRect.left, closeTo(currentRect.right, 1.0));
+      expect(
+        currentRect.intersect(snapshotRect).width,
+        lessThanOrEqualTo(1.0),
+      );
+      final stripDx = tester
+          .widget<Transform>(
+            find.byKey(const ValueKey('browse_category_strip_transform')),
+          )
           .transform
           .getTranslation()
           .x;
-      final gesture = await tester.startGesture(const Offset(300, 500));
-      for (var i = 0; i < 4; i++) {
-        await gesture.moveBy(const Offset(-10, 0));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      // Content moved with the finger; strip counter-transform cancels
-      // it exactly. Neighbour pane sits one page-width to the right of
-      // the current pane (no black edge), indicator has slid right
-      // from the first pill toward the neighbour.
-      expect(dxOf('browse_swipe_transform'), lessThan(-10));
-      expect(
-        dxOf('browse_category_strip_transform'),
-        closeTo(-dxOf('browse_swipe_transform'), 0.01),
-      );
-      expect(
-        dxOf('browse_neighbour_transform'),
-        closeTo(dxOf('browse_swipe_transform') + 390, 0.01),
-      );
+      expect(stripDx.abs(), lessThanOrEqualTo(18.01));
       expect(
         find.byKey(const ValueKey('browse_category_indicator')),
         findsOneWidget,
       );
-      // v1.2.5 mid-frame: whole-page track — both panes clipped and
-      // fully opaque, abutting edge-to-edge with zero overlap, so
-      // titles/posters can never show through each other.
-      expect(find.byKey(const ValueKey('browse_current_clip')), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('browse_neighbour_clip')),
-        findsOneWidget,
-      );
-      final currentOpaque = tester.widget<ColoredBox>(
-        find.byKey(const ValueKey('browse_current_opaque')),
-      );
-      final neighbourOpaque = tester.widget<ColoredBox>(
-        find.byKey(const ValueKey('browse_neighbour_opaque')),
-      );
-      expect(currentOpaque.color.a, 1.0);
-      expect(neighbourOpaque.color.a, 1.0);
-      final currentRect = tester.getRect(
-        find.byKey(const ValueKey('browse_current_clip')),
-      );
-      final neighbourRect = tester.getRect(
-        find.byKey(const ValueKey('browse_neighbour_clip')),
-      );
-      expect(currentRect.width, closeTo(390, 0.5));
-      expect(neighbourRect.width, closeTo(390, 0.5));
-      expect(neighbourRect.left, closeTo(currentRect.right, 0.5));
-      expect(
-        currentRect.intersect(neighbourRect).width,
-        lessThanOrEqualTo(0.5),
-      );
       await gesture.up();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(dxOf('browse_swipe_transform'), closeTo(0, 1));
+      await tester.pump(const Duration(milliseconds: 800));
       expect(tester.takeException(), isNull);
     },
   );
@@ -552,8 +529,8 @@ void main() {
       expect(_railWidth(tester), closeTo(72.0, 1.0));
       expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
 
-      // Cover tap on Home （豆瓣） -> aggregate Search (2); Back returns to
-      // the origin tab Home (0).
+      // Cover tap with a selected site -> detail directly (v1.2.9);
+      // Back returns to Home (0). Douban covers aggregate-search.
       await tester.tap(
         find
             .descendant(
@@ -564,7 +541,8 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 2);
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
+      expect(find.textContaining('豆瓣热片'), findsWidgets);
 
       await tester.binding.handlePopRoute();
       await tester.pump();

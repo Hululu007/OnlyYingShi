@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import '../widgets/cupo_motion.dart';
+
 import 'dart:io' show Platform;
 import 'dart:ui';
 
@@ -1361,21 +1363,23 @@ class _CupoShellState extends State<CupoShell>
         title: const Text('切换当前片源'),
         content: SizedBox(
           width: 380,
-          height: (sites.length * 48.0).clamp(96.0, 340.0),
-          child: ListView.separated(
+          height: ((sites.length + 1) * 64.0).clamp(128.0, 384.0),
+          child: ListView.builder(
             // +1: pinned 源配置中心 entry (not a content site; opens the
             // config-center web page for pan QR login instead of browsing).
             itemCount: sites.length + 1,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
             itemBuilder: (_, idx) {
               if (idx == 0) {
                 return CupoFocusableBox(
+                  ensureVisibleOnFocus: false,
                   key: const ValueKey('site_dialog_config_center_btn'),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     unawaited(_openBundleConfigCenter());
                   },
                   builder: (_, focused, hovered) => Container(
+                    height: 56,
+                    margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 6,
@@ -1437,12 +1441,15 @@ class _CupoShellState extends State<CupoShell>
               final isCurrent = s.key == activeKey;
               final isDouban = DoubanDiscoveryEngine.isDoubanSiteKey(s.key);
               return CupoFocusableBox(
+                ensureVisibleOnFocus: false,
                 autofocus: isCurrent,
                 onTap: () {
                   Navigator.of(ctx).pop();
                   widget.sourceManager.setActiveSite(s.key);
                 },
                 builder: (_, focused, hovered) => Container(
+                  height: 56,
+                  margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 6,

@@ -47,116 +47,121 @@ Future<T?> showCupoChoiceDialog<T>({
         ),
       );
     },
-    pageBuilder: (context, _, _) => Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-              child: Container(
-                key: const ValueKey('cupo_choice_dialog'),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Colors.white.withValues(alpha: 0.09),
-                      const Color(0xE614171F),
-                      const Color(0xF20A0B0E),
-                    ],
-                    stops: const [0, 0.4, 1],
-                  ),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.12),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 32,
-                      offset: const Offset(0, 12),
+    pageBuilder: (context, _, _) => SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 400,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Container(
+                  key: const ValueKey('cupo_choice_dialog'),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.09),
+                        const Color(0xE614171F),
+                        const Color(0xF20A0B0E),
+                      ],
+                      stops: const [0, 0.4, 1],
                     ),
-                  ],
-                ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 18,
-                              decoration: BoxDecoration(
-                                color: CupoColors.red,
-                                borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.5),
+                        blurRadius: 32,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 4,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: CupoColors.red,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: CupoColors.textPrimary,
+                                    fontSize: 16.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: '关闭',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 19,
+                                  color: CupoColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (subtitle != null && subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 14),
                               child: Text(
-                                title,
+                                subtitle,
                                 style: const TextStyle(
-                                  color: CupoColors.textPrimary,
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w800,
+                                  color: CupoColors.textSecondary,
+                                  fontSize: 12.5,
                                 ),
                               ),
                             ),
-                            IconButton(
-                              tooltip: '关闭',
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                size: 19,
-                                color: CupoColors.textSecondary,
-                              ),
-                            ),
                           ],
-                        ),
-                        if (subtitle != null && subtitle.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 14),
-                            child: Text(
-                              subtitle,
-                              style: const TextStyle(
-                                color: CupoColors.textSecondary,
-                                fontSize: 12.5,
+                          const SizedBox(height: 12),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final entry in options.entries)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: _CupoChoiceTile<T>(
+                                        label: entry.value,
+                                        selected: entry.key == current,
+                                        onTap: () =>
+                                            Navigator.of(context)
+                                                .pop(entry.key),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ),
                         ],
-                        const SizedBox(height: 12),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final entry in options.entries)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    child: _CupoChoiceTile<T>(
-                                      label: entry.value,
-                                      selected: entry.key == current,
-                                      onTap: () => Navigator.of(
-                                        context,
-                                      ).pop(entry.key),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -223,9 +228,7 @@ class _CupoChoiceTile<T> extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: selected ? CupoColors.red : Colors.transparent,
                 border: Border.all(
-                  color: selected
-                      ? CupoColors.red
-                      : CupoColors.textMuted,
+                  color: selected ? CupoColors.red : CupoColors.textMuted,
                   width: 1.6,
                 ),
               ),
@@ -242,9 +245,7 @@ class _CupoChoiceTile<T> extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: selected
-                      ? Colors.white
-                      : CupoColors.textPrimary,
+                  color: selected ? Colors.white : CupoColors.textPrimary,
                   fontSize: 14.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),

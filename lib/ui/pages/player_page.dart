@@ -2856,8 +2856,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final subs = List.of(_subs);
     _subs.clear();
     await Future.wait([
-      for (final sub in subs)
-        sub.cancel().catchError((Object _) {}),
+      for (final sub in subs) sub.cancel().catchError((Object _) {}),
     ]).timeout(const Duration(seconds: 1), onTimeout: () => []);
     if (_isApple && !widget.testDisableNativePlayer) {
       _nativeEdrChannel.setMethodCallHandler(null);
@@ -3517,6 +3516,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         danmuSearchUrl: danmuSearchUrl,
         pendingDanmuUrl: PlaybackRegistry.instance.pendingDanmuUrl,
         customApiUrl: settings.customApiUrl,
+        baseUrl: widget.sourceManager.activeBundleUrl,
         headers: stream.danmakuHeaders,
         // 自动加载关闭时只有手动点弹幕按钮才加载。
         manual: manual,
@@ -3588,6 +3588,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await showModalBottomSheet<void>(
         context: context,
         backgroundColor: CupoColors.surface,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3595,20 +3597,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('解码方式',
-                    style: TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700)),
+                const Text(
+                  '解码方式',
+                  style: TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 6),
-                const Text('切换立即生效；个别片源软解更稳，硬解更省电',
-                    style: TextStyle(
-                        color: CupoColors.textSecondary, fontSize: 12.5)),
+                const Text(
+                  '切换立即生效；个别片源软解更稳，硬解更省电',
+                  style: TextStyle(
+                    color: CupoColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 for (final hard in [true, false])
                   ListTile(
                     key: ValueKey(
-                        hard ? 'player_hwdec_hard' : 'player_hwdec_soft'),
+                      hard ? 'player_hwdec_hard' : 'player_hwdec_soft',
+                    ),
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
                       hard
@@ -3616,17 +3626,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           : Icons.precision_manufacturing_rounded,
                       color: CupoColors.red,
                     ),
-                    title: Text(hard ? '硬解' : '软解',
-                        style: const TextStyle(
-                            color: CupoColors.textPrimary)),
+                    title: Text(
+                      hard ? '硬解' : '软解',
+                      style: const TextStyle(color: CupoColors.textPrimary),
+                    ),
                     subtitle: Text(
                       hard ? 'GPU 硬件解码（VideoToolbox / MediaCodec）' : 'CPU 软件解码',
                       style: const TextStyle(
-                          color: CupoColors.textSecondary, fontSize: 12),
+                        color: CupoColors.textSecondary,
+                        fontSize: 12,
+                      ),
                     ),
                     trailing: storage.hardwareDecode == hard
-                        ? const Icon(Icons.check_rounded,
-                            color: CupoColors.red)
+                        ? const Icon(Icons.check_rounded, color: CupoColors.red)
                         : null,
                     onTap: () async {
                       Navigator.of(ctx).pop();
@@ -3652,9 +3664,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await _setMpvProperty(
         platform,
         'hwdec',
-        hard
-            ? _hwdecValue(storage)
-            : 'no',
+        hard ? _hwdecValue(storage) : 'no',
       );
     }
     if (!mounted) return;
@@ -3663,10 +3673,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _wakeOsd();
   }
 
-  Future<bool> _openInExoPlayer(
-    String url,
-    Map<String, String> headers,
-  ) async {
+  Future<bool> _openInExoPlayer(String url, Map<String, String> headers) async {
     await _disposeExoPlayer();
     await _player?.pause();
     final controller = exo.VideoPlayerController.networkUrl(
@@ -3747,6 +3754,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await showModalBottomSheet<void>(
         context: context,
         backgroundColor: CupoColors.surface,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -3754,32 +3763,42 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('播放内核',
-                    style: TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700)),
+                const Text(
+                  '播放内核',
+                  style: TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 ListTile(
                   key: const ValueKey('player_kernel_mpv'),
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.play_circle_rounded,
-                      color: CupoColors.red),
-                  title: const Text('MPV（media_kit / libmpv）',
-                      style: TextStyle(color: CupoColors.textPrimary)),
-                  subtitle: const Text('当前内核，全格式硬解/软解、弹幕与字幕',
-                      style: TextStyle(
-                          color: CupoColors.textSecondary, fontSize: 12)),
-                  trailing: _kernel == 'mpv' &&
+                  leading: const Icon(
+                    Icons.play_circle_rounded,
+                    color: CupoColors.red,
+                  ),
+                  title: const Text(
+                    'MPV（media_kit / libmpv）',
+                    style: TextStyle(color: CupoColors.textPrimary),
+                  ),
+                  subtitle: const Text(
+                    '当前内核，全格式硬解/软解、弹幕与字幕',
+                    style: TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing:
+                      _kernel == 'mpv' &&
                           _doviPref != DoviEnginePreference.nativeEdr
-                      ? const Icon(Icons.check_rounded,
-                          color: CupoColors.red)
+                      ? const Icon(Icons.check_rounded, color: CupoColors.red)
                       : null,
                   onTap: () {
                     Navigator.of(ctx).pop();
                     if (_doviPref == DoviEnginePreference.nativeEdr) {
-                      setState(
-                          () => _doviPref = DoviEnginePreference.auto);
+                      setState(() => _doviPref = DoviEnginePreference.auto);
                       _scheduleDoviSync();
                     }
                     unawaited(_switchKernel('mpv'));
@@ -3789,17 +3808,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ListTile(
                     key: const ValueKey('player_kernel_exoplayer'),
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.smart_display_rounded,
-                        color: CupoColors.red),
-                    title: const Text('ExoPlayer（Media3）',
-                        style: TextStyle(color: CupoColors.textPrimary)),
+                    leading: const Icon(
+                      Icons.smart_display_rounded,
+                      color: CupoColors.red,
+                    ),
+                    title: const Text(
+                      'ExoPlayer（Media3）',
+                      style: TextStyle(color: CupoColors.textPrimary),
+                    ),
                     subtitle: const Text(
-                        '安卓系统硬解内核，与 MPV 双内核切换，失败自动回退 MPV',
-                        style: TextStyle(
-                            color: CupoColors.textSecondary, fontSize: 12)),
+                      '安卓系统硬解内核，与 MPV 双内核切换，失败自动回退 MPV',
+                      style: TextStyle(
+                        color: CupoColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
                     trailing: _kernel == 'exoplayer'
-                        ? const Icon(Icons.check_rounded,
-                            color: CupoColors.red)
+                        ? const Icon(Icons.check_rounded, color: CupoColors.red)
                         : null,
                     onTap: () {
                       Navigator.of(ctx).pop();
@@ -3810,40 +3835,54 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ListTile(
                     key: const ValueKey('player_kernel_edr'),
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.hdr_on_rounded,
-                        color: CupoColors.red),
-                    title: const Text('苹果原生 EDR（AVPlayer）',
-                        style: TextStyle(color: CupoColors.textPrimary)),
+                    leading: const Icon(
+                      Icons.hdr_on_rounded,
+                      color: CupoColors.red,
+                    ),
+                    title: const Text(
+                      '苹果原生 EDR（AVPlayer）',
+                      style: TextStyle(color: CupoColors.textPrimary),
+                    ),
                     subtitle: const Text(
-                        '杜比视界 P5 等支持内容走原生 1600nit EDR，其余回 MPV',
-                        style: TextStyle(
-                            color: CupoColors.textSecondary, fontSize: 12)),
+                      '杜比视界 P5 等支持内容走原生 1600nit EDR，其余回 MPV',
+                      style: TextStyle(
+                        color: CupoColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
                     trailing: _doviPref == DoviEnginePreference.nativeEdr
-                        ? const Icon(Icons.check_rounded,
-                            color: CupoColors.red)
+                        ? const Icon(Icons.check_rounded, color: CupoColors.red)
                         : null,
                     onTap: () {
                       Navigator.of(ctx).pop();
-                      setState(() =>
-                          _doviPref = DoviEnginePreference.nativeEdr);
+                      setState(
+                        () => _doviPref = DoviEnginePreference.nativeEdr,
+                      );
                       _scheduleDoviSync();
                       _showHudHint('播放内核：苹果原生 EDR（支持内容）');
                     },
                   ),
                 if (_isApple)
                   const ListTile(
-                  key: ValueKey('player_kernel_ae'),
-                  contentPadding: EdgeInsets.zero,
-                  enabled: false,
-                  leading: Icon(Icons.hourglass_top_rounded,
-                      color: CupoColors.textMuted),
-                  title: Text('AetherEngine（ae）',
-                      style: TextStyle(color: CupoColors.textMuted)),
-                  subtitle: Text(
+                    key: ValueKey('player_kernel_ae'),
+                    contentPadding: EdgeInsets.zero,
+                    enabled: false,
+                    leading: Icon(
+                      Icons.hourglass_top_rounded,
+                      color: CupoColors.textMuted,
+                    ),
+                    title: Text(
+                      'AetherEngine（ae）',
+                      style: TextStyle(color: CupoColors.textMuted),
+                    ),
+                    subtitle: Text(
                       '下个版本接入：新系统（iOS 17.4 / macOS 14.4+）可用，老系统无 AE 自动回退 libmpv，不抬高最低系统',
                       style: TextStyle(
-                          color: CupoColors.textMuted, fontSize: 12)),
-                ),
+                        color: CupoColors.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -4104,8 +4143,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     searching = true;
                                     searchError = null;
                                   });
-                                  final count =
-                                      await _loadDanmakuForCurrent(
+                                  final count = await _loadDanmakuForCurrent(
                                     stream,
                                     manual: true,
                                     titleOverride:
@@ -5121,6 +5159,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await showModalBottomSheet<void>(
         context: context,
         backgroundColor: CupoColors.surface,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (_) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             Widget row(String label, List<Widget> controls) => Padding(
@@ -5556,6 +5596,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await showModalBottomSheet<void>(
         context: context,
         backgroundColor: CupoColors.surface,
+        isScrollControlled: true,
+        useSafeArea: true,
         builder: (ctx) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -5869,10 +5911,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 Center(
                   child: _isExoActive
                       ? AspectRatio(
-                          aspectRatio:
-                              _exoController!.value.aspectRatio == 0
-                                  ? 16 / 9
-                                  : _exoController!.value.aspectRatio,
+                          aspectRatio: _exoController!.value.aspectRatio == 0
+                              ? 16 / 9
+                              : _exoController!.value.aspectRatio,
                           child: exo.VideoPlayer(_exoController!),
                         )
                       : _isNativeEdrActive
@@ -6321,6 +6362,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final picked = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: CupoColors.surface,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -6653,8 +6696,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               onTap: () => unawaited(_showHwdecSheet()),
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
@@ -6665,12 +6707,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   children: [
                     Text(
                       _hwdecBadge!,
-                      style:
-                          const TextStyle(color: Colors.white, fontSize: 11),
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
                     ),
                     const SizedBox(width: 2),
-                    const Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 13, color: Colors.white),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 13,
+                      color: Colors.white,
+                    ),
                   ],
                 ),
               ),
@@ -6887,8 +6931,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 _OsdPillButton(
                                   key: const ValueKey('player_osd_kernel_btn'),
                                   label: '内核',
-                                  onTap: () =>
-                                      unawaited(_showKernelSheet()),
+                                  onTap: () => unawaited(_showKernelSheet()),
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(
