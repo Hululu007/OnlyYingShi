@@ -3,6 +3,10 @@
 # Usage: bundle_desktop_node.sh <windows|macos> <x64|arm64> <app-output-dir>
 #   windows: <dir>/node/node.exe   (dir = build/windows/x64/runner/Release)
 #   macos:   <dir>/node/node       (dir = .../OnlyYingShi.app/Contents/MacOS)
+#            LICENSE -> ../Resources/NODE-LICENSE.txt (NOT MacOS/: codesign
+#            treats any file under MacOS/ as a subcomponent that must be
+#            signed, and a text file fails ad-hoc re-sign with
+#            "code object is not signed at all" — Mac CI 2026-12-28).
 # Dart resolves <exeDir>/node/node[.exe] first and falls back to PATH /
 # ONLY_NODE_BINARY for development (lib/main.dart _makeHost).
 # Only the single binary + LICENSE are extracted; npm/corepack are dropped.
@@ -115,18 +119,24 @@ if [ "$PLATFORM" = windows ]; then
   mv "$DEST/node/LICENSE" "$DEST/node/NODE-LICENSE.txt"
   ls -lh "$DEST/node/node.exe"
 else
-  # Do not use --strip-components here: "$BASE/bin/node" and
-  # "$BASE/LICENSE" are at different depths, so one strip count
-  # cannot flatten both (strip=2 drops LICENSE). Extract to a temp
-  # dir, verify both files, then move them into place.
-  tmp="$(mktemp -d)"
-  tar -xzf "$CACHE/$FILE" -C "$tmp" "$BASE/bin/node" "$BASE/LICENSE"
-  test -f "$tmp/$BASE/bin/node"
-  test -f "$tmp/$BASE/LICENSE"
-  mv "$tmp/$BASE/bin/node" "$DEST/node/node"
-  mv "$tmp/$BASE/LICENSE" "$DEST/node/NODE-LICENSE.txt"
-  rm -rf "$tmp"
+  # Do NOT use --strip-components here: "$BASE/bin/node" has 3 path
+  # components but "$BASE/LICENSE" has only 2, so --strip-components=2
+  # silently drops LICENSE and the mv below fails (Mac CI 2026-12-28).
+  # Extract both members unstripped into a staging dir, then move flat.
+  staging="$(mktemp -d)"
+  tar -xzf "$CACHE/$FILE" -C "$staging" "$BASE/bin/node" "$BASE/LICENSE"
+  test -f "$staging/$BASE/bin/node" || { echo "missing $BASE/bin/node in $FILE" >&2; rm -rf "$staging"; exit 1; }
+  test -f "$staging/$BASE/LICENSE" || { echo "missing $BASE/LICENSE in $FILE" >&2; rm -rf "$staging"; exit 1; }
+  mv "$staging/$BASE/bin/node" "$DEST/node/node"
+  # LICENSE goes to Contents/Resources, never Contents/MacOS (see header:
+  # codesign --verify --deep --strict rejects unsigned text under MacOS/).
+  RESOURCES="$(dirname "$DEST")/Resources"
+  mkdir -p "$RESOURCES"
+  mv "$staging/$BASE/LICENSE" "$RESOURCES/NODE-LICENSE.txt"
+  # Drop a stale copy from pre-fix bundles so re-runs stay signable.
+  rm -f "$DEST/node/NODE-LICENSE.txt"
+  rm -rf "$staging"
   chmod +x "$DEST/node/node"
-  ls -lh "$DEST/node/node"
+  ls -lh "$DEST/node/node" "$RESOURCES/NODE-LICENSE.txt"
 fi
 echo "Bundled Node $VERSION ($PLATFORM-$ARCH) into $DEST/node"

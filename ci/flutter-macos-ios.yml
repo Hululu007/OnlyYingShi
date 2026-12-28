@@ -93,6 +93,17 @@ jobs:
       - name: Re-sign ad-hoc after bundling Node
         run: |
           set -euo pipefail
+          # LICENSE must not live under Contents/MacOS: codesign treats
+          # every file there as a subcomponent to sign and a text file
+          # fails with "code object is not signed at all" (run
+          # 52248229212). bundle_desktop_node.sh now puts it in
+          # Resources; move any stale copy defensively before signing.
+          mkdir -p "$APP/Contents/Resources"
+          if [ -f "$APP/Contents/MacOS/node/NODE-LICENSE.txt" ]; then
+            mv "$APP/Contents/MacOS/node/NODE-LICENSE.txt" \
+              "$APP/Contents/Resources/NODE-LICENSE.txt"
+          fi
+          test -f "$APP/Contents/Resources/NODE-LICENSE.txt"
           codesign --force --sign - "$APP/Contents/MacOS/node/node"
           codesign --force --sign - \
             --preserve-metadata=entitlements,requirements,flags,runtime \
