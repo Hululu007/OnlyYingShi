@@ -185,7 +185,9 @@ class _LivePageState extends State<LivePage> {
     final name = nameController.text.trim();
     nameController.dispose();
     urlController.dispose();
-    if (confirmed != true || url.isEmpty || !mounted) return;
+    if (confirmed != true || !mounted) return;
+    if (url.isEmpty) { setState(()=>_error='链接为空，未导入。请粘贴 m3u/txt 直播列表链接。'); return; }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) { setState(()=>_error='链接格式不对，未导入。需以 http:// 或 https:// 开头。'); return; }
     // Validate by fetching once before persisting.
     setState(() {
       _loading = true;
@@ -265,7 +267,7 @@ class _LivePageState extends State<LivePage> {
                     Expanded(
                       child: Text(
                         sources.isEmpty
-                            ? '猫源自带直播源会自动出现在这里'
+                            ? '暂无直播源，点下方导入'
                             : '${sources.length} 个直播源 · ${_channels.length} 个频道',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -275,12 +277,6 @@ class _LivePageState extends State<LivePage> {
                         ),
                       ),
                     ),
-                    FilledButton.icon(
-                      key: const ValueKey('live_import_btn'),
-                      onPressed: _showImportDialog,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('导入直播源'),
-                    ),
                   ],
                 ),
                 if (sources.isNotEmpty) ...[
@@ -289,6 +285,8 @@ class _LivePageState extends State<LivePage> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
+                        CupoFocusPill(key:const ValueKey('live_add_source_pill'), label:'＋ 导入', selected:false, autoSelectOnFocus:false, fontSize:13, onSelect:_showImportDialog),
+                        const SizedBox(width: 8),
                         for (final source in sources) ...[
                           CupoFocusPill(
                             key: ValueKey('live_source_${source.url}'),
@@ -375,7 +373,11 @@ class _LivePageState extends State<LivePage> {
             ),
           ),
         ),
-        if (sources.isEmpty)
+        if (_loading)
+          const SliverFillRemaining(hasScrollBody:false, child: Center(child: Column(mainAxisSize:MainAxisSize.min, children:[CircularProgressIndicator(color:CupoColors.red), SizedBox(height:12), Text('正在导入/加载直播源…', style:TextStyle(color:CupoColors.textSecondary))])))
+        else if (_error.isNotEmpty && sources.isEmpty)
+          SliverFillRemaining(hasScrollBody:false, child: Center(child: Padding(padding:EdgeInsets.all(hPad), child: Column(mainAxisSize:MainAxisSize.min, children:[Text(_error, textAlign:TextAlign.center, style:const TextStyle(color:CupoColors.red, fontSize:14)), const SizedBox(height:16), FilledButton.icon(key:const ValueKey('live_empty_import_btn'), onPressed:_showImportDialog, icon:const Icon(Icons.add_rounded,size:18), label:const Text('导入 m3u 直播源'))]))))
+        else if (sources.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
@@ -400,7 +402,7 @@ class _LivePageState extends State<LivePage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      '导入猫源整包/订阅后，自带的直播源（lives）会自动识别；\n也可以自己导入 m3u/txt 直播列表链接。',
+                      '导入 m3u/txt 直播列表链接即可观看。',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: CupoColors.textSecondary,

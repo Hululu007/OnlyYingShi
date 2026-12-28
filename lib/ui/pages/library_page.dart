@@ -60,12 +60,30 @@ class LibraryPage extends StatefulWidget {
     return counts;
   }
 
+  /// 观影时光: sum of resume positions (real recorded progress).
+  @visibleForTesting
+  static int totalWatchMs(List<WatchHistoryItem> h) =>
+      h.fold(0, (a, e) => a + (e.positionMs > 0 ? e.positionMs : 0));
+  @visibleForTesting
+  static Map<int, List<WatchHistoryItem>> calendarByDay(
+      List<WatchHistoryItem> h, DateTime month) {
+    final out = <int, List<WatchHistoryItem>>{};
+    for (final e in h) {
+      if (e.updatedAt <= 0) continue;
+      final d = DateTime.fromMillisecondsSinceEpoch(e.updatedAt);
+      if (d.year == month.year && d.month == month.month) {
+        out.putIfAbsent(d.day, () => []).add(e);
+      }
+    }
+    return out;
+  }
+
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  int _segment = 0; // 0 = history, 1 = favorites
+  int _segment = 0; // 0=在看 1=待看 2=收藏 3=历史
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _segmentAnchorKey = GlobalKey();
 
@@ -188,7 +206,11 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                _WatchTimeCard(history: history, favorites: favorites),
+                const SizedBox(height: 14),
                 _WatchHeatmapCard(history: history),
+                const SizedBox(height: 14),
+                _TrackingCalendarCard(history: history, onResume: widget.onResumeHistory),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -197,8 +219,8 @@ class _LibraryPageState extends State<LibraryPage> {
                         key: const ValueKey('library_card_favorites'),
                         icon: Icons.bookmark_rounded,
                         accent: CupoColors.gold,
-                        title: '待看 / 收藏',
-                        count: favorites.length,
+                        title: '待看',
+                        count: favorites.where((f)=>!history.any((h)=>h.vodKey==f.vodKey)).length,
                         subtitle: favorites.isEmpty
                             ? '在详情页点「收藏」加入追剧'
                             : '最近收藏：${TitleCleaner.cleanTitle(favorites.first.title)}',
@@ -246,9 +268,14 @@ class _LibraryPageState extends State<LibraryPage> {
             horizontal + viewPadding.right,
             120 + viewPadding.bottom,
           ),
-          sliver: _segment == 0
-              ? _buildHistorySliver(history, columns, isWide)
-              : _buildFavoritesSliver(favorites, columns, isWide),
+          sliver: switch (_segment) {
+            0 => _buildHistorySliver(unfinished, columns, isWide),
+            1 => _buildFavoritesSliver(
+                favorites.where((f) => !history.any((h) => h.vodKey == f.vodKey)).toList(),
+                columns, isWide),
+            2 => _buildFavoritesSliver(favorites, columns, isWide),
+            _ => _buildHistorySliver(history, columns, isWide),
+          },
         ),
       ],
     );
@@ -269,7 +296,7 @@ class _LibraryPageState extends State<LibraryPage> {
               children: [
                 CupoFocusPill(
                   key: const ValueKey('library_seg_history'),
-                  label: '观影历史 (${history.length})',
+                  label: '在看 (${history.where((e)=>e.progress>0&&e.progress<0.98).length})',
                   selected: _segment == 0,
                   autoSelectOnFocus: true,
                   fontSize: 13.5,
@@ -282,7 +309,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 const SizedBox(width: 10),
                 CupoFocusPill(
                   key: const ValueKey('library_seg_favorites'),
-                  label: '我的收藏 (${favorites.length})',
+                  label: '待看 (${favorites.where((f)=>!history.any((h)=>h.vodKey==f.vodKey)).length})',
                   selected: _segment == 1,
                   autoSelectOnFocus: true,
                   fontSize: 13.5,
@@ -292,11 +319,16 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                   onSelect: () => setState(() => _segment = 1),
                 ),
+                const SizedBox(width: 10),
+                CupoFocusPill(key:const ValueKey('library_seg_fav_all'), label:'收藏 (${favorites.length})', selected:_segment==2, autoSelectOnFocus:true, fontSize:13.5, padding:const EdgeInsets.symmetric(horizontal:16,vertical:9), onSelect:()=>setState(()=>_segment=2)),
+                const SizedBox(width: 10),
+                CupoFocusPill(key:const ValueKey('library_seg_history_all'), label:'历史 (${history.length})', selected:_segment==3, autoSelectOnFocus:true, fontSize:13.5, padding:const EdgeInsets.symmetric(horizontal:16,vertical:9), onSelect:()=>setState(()=>_segment=3)),
               ],
             ),
           ),
         ),
-        if (_segment == 0 && history.isNotEmpty) ...[
+        // 收藏/历史 pills are in the scroll row above via extra segment buttons below
+        if (_segment == 3 && history.isNotEmpty) ...[
           const SizedBox(width: 6),
           TextButton.icon(
             onPressed: _confirmClearHistory,
@@ -494,6 +526,52 @@ class _LibraryPageState extends State<LibraryPage> {
 }
 
 /// Frosted obsidian card shared by the heatmap / continue-watching blocks.
+
+class _WatchTimeCard extends StatelessWidget {
+  const _WatchTimeCard({required this.history, required this.favorites});
+  final List<WatchHistoryItem> history; final List<FavoriteItem> favorites;
+  @override Widget build(BuildContext context) {
+    final ms = LibraryPage.totalWatchMs(history);
+    final hours = ms / 3600000;
+    final now = DateTime.now();
+    final month = history.where((e){ if(e.updatedAt<=0) return false; final d=DateTime.fromMillisecondsSinceEpoch(e.updatedAt); return d.year==now.year&&d.month==now.month;}).toList();
+    final done = history.where((e)=>e.progress>=0.98).length;
+    return _GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      const Row(children:[Icon(Icons.schedule_rounded,size:18,color:CupoColors.red),SizedBox(width:7),Text('观影时光',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800))]),
+      const SizedBox(height:10),
+      Text('${hours.toStringAsFixed(1)} 小时', style:const TextStyle(color:CupoColors.red,fontSize:28,fontWeight:FontWeight.w900)),
+      const SizedBox(height:6),
+      Text('本月 ${month.length} 部 · 累计 ${history.length} 部 · 看完 $done 部 · 收藏 ${favorites.length} 部（按断点进度统计）', style:const TextStyle(color:CupoColors.textSecondary,fontSize:12.5)),
+    ]));
+  }
+}
+class _TrackingCalendarCard extends StatefulWidget {
+  const _TrackingCalendarCard({required this.history, required this.onResume});
+  final List<WatchHistoryItem> history; final ValueChanged<WatchHistoryItem> onResume;
+  @override State<_TrackingCalendarCard> createState()=>_TrackingCalendarCardState();
+}
+class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
+  late DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+  @override Widget build(BuildContext context) {
+    final byDay = LibraryPage.calendarByDay(widget.history, _month);
+    final days = DateTime(_month.year, _month.month+1, 0).day;
+    final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
+    return _GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
+        IconButton(icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
+        Text('${_month.year}年${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontWeight:FontWeight.w700)),
+        IconButton(icon:const Icon(Icons.chevron_right_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month+1)))]),
+      const SizedBox(height:8),
+      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:4, crossAxisSpacing:4), itemCount:firstWeekday+days, itemBuilder:(_,i){
+        if(i<firstWeekday) return const SizedBox.shrink();
+        final day=i-firstWeekday+1; final items=byDay[day]??const <WatchHistoryItem>[];
+        final isToday=_month.year==DateTime.now().year&&_month.month==DateTime.now().month&&day==DateTime.now().day;
+        return GestureDetector(onTap: items.isEmpty?null:() async { final picked=await showDialog<WatchHistoryItem>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(final e in items) ListTile(title:Text(TitleCleaner.cleanTitle(e.title),maxLines:1,overflow:TextOverflow.ellipsis), subtitle:Text(e.episodeName), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(e))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))])); if(picked!=null) widget.onResume(picked); },
+          child: Container(decoration:BoxDecoration(color:items.isEmpty?Colors.white.withValues(alpha:0.04):CupoColors.red.withValues(alpha:0.25), borderRadius:BorderRadius.circular(8), border:Border.all(color:isToday?CupoColors.red:CupoColors.hairline)), child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Text('$day',style:const TextStyle(color:CupoColors.textPrimary,fontSize:12,fontWeight:FontWeight.w700)), if(items.isNotEmpty) Text('${items.length}部',style:const TextStyle(color:CupoColors.red,fontSize:9))])));}),
+    ]));
+  }
+}
+
 class _GlassCard extends StatelessWidget {
   const _GlassCard({
     required this.child,

@@ -376,6 +376,8 @@ class CatVodJsEngine {
       if (filters?.genreClass.isNotEmpty == true) 'class': filters!.genreClass,
       if (filters?.area.isNotEmpty == true) 'area': filters!.area,
       if (filters?.year.isNotEmpty == true) 'year': filters!.year,
+      for (final e in filters?.extra.entries ?? const <MapEntry<String,String>>[])
+        if (e.value.isNotEmpty) e.key: e.value,
     };
     final bundleSite = CatPawBundleHost.parseBundleSiteUrl(site.apiUrl);
     final dynamic raw;

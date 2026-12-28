@@ -22,6 +22,7 @@ void main() {
   });
   test('v1.2.8 dialog theme unified', () {
     final s = File('lib/ui/theme/cupo_theme.dart').readAsStringSync();
-    expect(s.contains('0xF214171F'), isTrue);
+    expect(s.contains('0xFF14171F'), isTrue);
+    expect(s.contains('maxWidth: 360'), isTrue);
   });
 }

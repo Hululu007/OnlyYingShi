@@ -262,9 +262,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('星际穿越'), findsAtLeastNWidgets(1));
 
-    await tester.ensureVisible(find.text('我的收藏 (1)'));
+    await tester.ensureVisible(find.text('收藏 (1)'));
     await tester.pump();
-    await tester.tap(find.text('我的收藏 (1)'));
+    await tester.tap(find.text('收藏 (1)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('盗梦空间'), findsAtLeastNWidgets(1));

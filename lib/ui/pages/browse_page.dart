@@ -855,6 +855,7 @@ class BrowsePageState extends State<BrowsePage>
           _items.clear();
         }
         if (fetched.isEmpty) {
+          if (replaceExisting) _previewItem = null;
           _hasMore = false;
         } else {
           final indexById = {
@@ -1278,9 +1279,8 @@ class BrowsePageState extends State<BrowsePage>
                                   onSelect: _showMultiRepoSwitcher,
                                 ),
                               ),
-                            if (isWide) const SizedBox(width: 4),
-                            if (isWide)
-                              Padding(
+                            const SizedBox(width: 4),
+                            Padding(
                                 padding: EdgeInsets.only(right: rightPad),
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(

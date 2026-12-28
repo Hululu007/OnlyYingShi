@@ -317,6 +317,7 @@ class BrowseFilterSelection {
     this.genreClass = '',
     this.area = '',
     this.year = '',
+    this.extra = const {},
   });
 
   final String channel;
@@ -324,13 +325,16 @@ class BrowseFilterSelection {
   final String genreClass;
   final String area;
   final String year;
+  /// Arbitrary cat-source filter keys: previously dropped, pills did nothing.
+  final Map<String, String> extra;
 
   bool get isEmpty =>
       channel.isEmpty &&
       sortBy.isEmpty &&
       genreClass.isEmpty &&
       area.isEmpty &&
-      year.isEmpty;
+      year.isEmpty &&
+      extra.values.every((e) => e.isEmpty);
 
   int get activeCount => [
     channel,
@@ -338,6 +342,7 @@ class BrowseFilterSelection {
     genreClass,
     area,
     year,
+    ...extra.values,
   ].where((e) => e.isNotEmpty).length;
 
   String valueForKey(String key) => switch (key) {
@@ -346,7 +351,7 @@ class BrowseFilterSelection {
     'class' => genreClass,
     'area' => area,
     'year' => year,
-    _ => '',
+    _ => extra[key] ?? '',
   };
 
   BrowseFilterSelection withKeyValue(String key, String value) => switch (key) {
@@ -355,7 +360,7 @@ class BrowseFilterSelection {
     'class' => copyWith(genreClass: value),
     'area' => copyWith(area: value),
     'year' => copyWith(year: value),
-    _ => this,
+    _ => copyWith(extra: {...extra, key: value}),
   };
 
   BrowseFilterSelection copyWith({
@@ -364,6 +369,7 @@ class BrowseFilterSelection {
     String? genreClass,
     String? area,
     String? year,
+    Map<String, String>? extra,
   }) {
     return BrowseFilterSelection(
       channel: channel ?? this.channel,
@@ -371,6 +377,7 @@ class BrowseFilterSelection {
       genreClass: genreClass ?? this.genreClass,
       area: area ?? this.area,
       year: year ?? this.year,
+      extra: extra ?? this.extra,
     );
   }
 
@@ -406,6 +413,11 @@ class BrowseFilterSelection {
           '${item.typeName} ${item.remarks} ${item.content} ${item.title}'
               .toLowerCase();
       if (!hay.contains(target)) return false;
+    }
+    for (final e in extra.entries) {
+      if (e.value.isEmpty) continue;
+      final hay = '${item.typeName} ${item.remarks} ${item.content} ${item.title} ${item.area} ${item.year}'.toLowerCase();
+      if (!hay.contains(e.value.toLowerCase())) return false;
     }
     return true;
   }
