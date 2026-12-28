@@ -115,9 +115,17 @@ if [ "$PLATFORM" = windows ]; then
   mv "$DEST/node/LICENSE" "$DEST/node/NODE-LICENSE.txt"
   ls -lh "$DEST/node/node.exe"
 else
-  tar -xzf "$CACHE/$FILE" -C "$DEST/node" --strip-components=2 \
-    "$BASE/bin/node" "$BASE/LICENSE"
-  mv "$DEST/node/LICENSE" "$DEST/node/NODE-LICENSE.txt"
+  # Do not use --strip-components here: "$BASE/bin/node" and
+  # "$BASE/LICENSE" are at different depths, so one strip count
+  # cannot flatten both (strip=2 drops LICENSE). Extract to a temp
+  # dir, verify both files, then move them into place.
+  tmp="$(mktemp -d)"
+  tar -xzf "$CACHE/$FILE" -C "$tmp" "$BASE/bin/node" "$BASE/LICENSE"
+  test -f "$tmp/$BASE/bin/node"
+  test -f "$tmp/$BASE/LICENSE"
+  mv "$tmp/$BASE/bin/node" "$DEST/node/node"
+  mv "$tmp/$BASE/LICENSE" "$DEST/node/NODE-LICENSE.txt"
+  rm -rf "$tmp"
   chmod +x "$DEST/node/node"
   ls -lh "$DEST/node/node"
 fi
