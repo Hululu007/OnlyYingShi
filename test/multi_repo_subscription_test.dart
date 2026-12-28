@@ -859,9 +859,8 @@ module.exports = {
         expect(manager.sites.single.key, 'tv_site_c');
 
         // Re-open dialog -> auto-focuses route 2; tap storeHouse 1 ("备用仓库") to expand its routes, then Escape closes cleanly
-        await tester.tap(
-          find.byKey(const ValueKey('settings_switch_repo_btn')),
-        );
+        // Settings multi-repo card removed (v1.1.9); reopen directly.
+        showMultiRepoSwitcherDialog(ctx, sourceManager: manager);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(
