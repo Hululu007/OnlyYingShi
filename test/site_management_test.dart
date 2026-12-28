@@ -17,7 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 SiteConfig _site(String key, String name, int order) => SiteConfig(
   key: key,
   name: name,
-  type: SiteType.catvodJs,
   apiUrl: 'https://example.com/$key.js',
   order: order,
 );

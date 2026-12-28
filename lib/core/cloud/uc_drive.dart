@@ -18,7 +18,7 @@ class UcDriveException implements Exception {
 }
 
 /// UC Cloud Drive (`drive.uc.cn` / `pc-api.uc.cn`) Cookie verification,
-/// recursive share video enumeration, `/CupO-X_Temp` auto-cleanup & save,
+/// recursive share video enumeration, `/Only_Temp` auto-cleanup & save,
 /// and 4K lossless direct stream engine.
 class UcDriveEngine {
   UcDriveEngine({
@@ -26,7 +26,8 @@ class UcDriveEngine {
     this.transcodeRetryDelay = const Duration(milliseconds: 600),
   }) : _http = httpClient ?? HttpClient();
 
-  static const String tempFolderName = 'CupO-X_Temp';
+  static const String tempFolderName = 'Only_Temp';
+  static const String legacyTempFolderName = 'CupO-X_Temp';
   static const int _maxTempFiles = 8;
   static const int _maxDirDepth = 6;
   static const int _maxVisitedDirs = 40;
@@ -62,10 +63,10 @@ class UcDriveEngine {
   }
 
   static Map<String, String> playbackHeadersFor(String cookie) => {
-        'Cookie': cookie,
-        'Referer': _referer,
-        'User-Agent': _pcUserAgent,
-      };
+    'Cookie': cookie,
+    'Referer': _referer,
+    'User-Agent': _pcUserAgent,
+  };
 
   // ---------------------------------------------------------------------------
   // 1. Cookie Verification
@@ -89,7 +90,9 @@ class UcDriveEngine {
       realNick = _readNestedString(infoJson, ['data', 'nickname']);
     }
 
-    if (memberJson == null || !_isApiOk(memberJson) || memberJson['data'] is! Map) {
+    if (memberJson == null ||
+        !_isApiOk(memberJson) ||
+        memberJson['data'] is! Map) {
       return realNick.isNotEmpty ? CloudAccountInfo(nickname: realNick) : null;
     }
 
@@ -139,7 +142,10 @@ class UcDriveEngine {
         // Handled by parseVerifyResponse.
       }
 
-      final parsed = parseVerifyResponse(infoJson: infoJson, memberJson: memberJson);
+      final parsed = parseVerifyResponse(
+        infoJson: infoJson,
+        memberJson: memberJson,
+      );
       if (parsed != null && parsed.vipResolved) {
         _vipCache[QuarkDriveEngine.vipCacheKeyFor(trimmed)] = (
           isVip: parsed.isVip,
@@ -164,10 +170,8 @@ class UcDriveEngine {
       return cached.isVip;
     }
     try {
-      final info = await verifyCookie(trimmed).timeout(
-        const Duration(seconds: 4),
-        onTimeout: () => null,
-      );
+      final info = await verifyCookie(trimmed)
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
       if (info != null && info.vipResolved) {
         return info.isVip;
       }
@@ -192,10 +196,7 @@ class UcDriveEngine {
     final json = await _http.postJson(
       'https://pc-api.uc.cn/1/clouddrive/share/sharepage/token?pr=UCBrowser&fr=pc',
       headers: headers,
-      data: {
-        'pwd_id': pwdId,
-        'passcode': passcode,
-      },
+      data: {'pwd_id': pwdId, 'passcode': passcode},
     );
     if (json is! Map) {
       throw const UcDriveException('获取 UC 分享 stoken 响应格式异常');
@@ -211,11 +212,7 @@ class UcDriveEngine {
   final Map<String, List<CloudShareFile>> _recentShareSubtitles = {};
 
   Future<({List<CloudShareFile> videos, List<CloudShareFile> subtitles})>
-      listShareMedia(
-    String pwdId,
-    String stoken, {
-    String cookie = '',
-  }) async {
+  listShareMedia(String pwdId, String stoken, {String cookie = ''}) async {
     final key = '$pwdId\n$stoken';
     _recentShareSubtitles.remove(key);
     final videos = await listShareVideos(pwdId, stoken, cookie: cookie);
@@ -351,7 +348,7 @@ class UcDriveEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. `/CupO-X_Temp` Management, Save & 4K Direct Stream
+  // 3. `/Only_Temp` Management, Save & 4K Direct Stream
   // ---------------------------------------------------------------------------
 
   Future<PlayableStream> resolveDirectStream({
@@ -434,8 +431,11 @@ class UcDriveEngine {
             effectiveStoken,
             cookie: activeCookie,
           );
-          final matched =
-              _matchShareFile(refreshedFiles, effectiveFid, fileName);
+          final matched = _matchShareFile(
+            refreshedFiles,
+            effectiveFid,
+            fileName,
+          );
           if (matched != null) {
             effectiveFid = matched.fid;
             effectiveFidToken = matched.shareFidToken;
@@ -510,7 +510,10 @@ class UcDriveEngine {
     if (siblingSubtitles.isEmpty) return const [];
     try {
       var activeCookie = cookie;
-      final existingByName = await _listTempDirFileMap(tempDirFid, activeCookie);
+      final existingByName = await _listTempDirFileMap(
+        tempDirFid,
+        activeCookie,
+      );
 
       final savedByName = <String, String>{};
       final missing = <CloudShareFile>[];
@@ -581,9 +584,7 @@ class UcDriveEngine {
           final res = await _http.postResponse(
             endpoint,
             headers: playbackHeadersFor(activeCookie),
-            data: {
-              'fids': orderedSubs.map((e) => e.savedFid).toList(),
-            },
+            data: {'fids': orderedSubs.map((e) => e.savedFid).toList()},
           );
           await onSetCookies(res.headers['set-cookie']);
           final mergedCookie = HttpClient.mergeSetCookieHeaders(
@@ -602,8 +603,10 @@ class UcDriveEngine {
             final dlUrl = (item['download_url'] ?? '').toString().trim();
             if (dlUrl.isEmpty) continue;
             final itemFid = (item['fid'] ?? '').toString().trim();
-            final itemName =
-                (item['file_name'] ?? '').toString().trim().toLowerCase();
+            final itemName = (item['file_name'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
             if (itemFid.isNotEmpty) urlByFid[itemFid] = dlUrl;
             if (itemName.isNotEmpty) urlByName[itemName] = dlUrl;
             if (itemFid.isEmpty && i < orderedSubs.length) {
@@ -616,7 +619,8 @@ class UcDriveEngine {
           );
           final tracks = <SubtitleTrack>[];
           for (final entry in orderedSubs) {
-            final dlUrl = urlByFid[entry.savedFid] ??
+            final dlUrl =
+                urlByFid[entry.savedFid] ??
                 urlByName[entry.sub.fileName.trim().toLowerCase()];
             if (dlUrl == null || dlUrl.isEmpty) continue;
             tracks.add(
@@ -659,8 +663,10 @@ class UcDriveEngine {
         if (list is List) {
           for (final item in list) {
             if (item is Map && item['dir'] != true) {
-              final name =
-                  (item['file_name'] ?? '').toString().trim().toLowerCase();
+              final name = (item['file_name'] ?? '')
+                  .toString()
+                  .trim()
+                  .toLowerCase();
               final fid = (item['fid'] ?? '').toString().trim();
               if (name.isNotEmpty && fid.isNotEmpty) {
                 map.putIfAbsent(name, () => fid);
@@ -751,7 +757,7 @@ class UcDriveEngine {
     return files.first;
   }
 
-  /// Deletes all files inside `/CupO-X_Temp` and returns the deleted count.
+  /// Deletes all files inside `/Only_Temp` and returns the deleted count.
   Future<int> clearTempFolder(String cookie) async {
     final trimmed = cookie.trim();
     if (trimmed.isEmpty) {
@@ -763,43 +769,44 @@ class UcDriveEngine {
       '?pr=UCBrowser&fr=pc&pdir_fid=0&_page=1&_size=100&_sort=file_type:asc,updated_at:desc',
       headers: headers,
     );
-    var tempFid = '';
+    final tempFids = <String>[];
     if (sortJson is Map && sortJson['data'] is Map) {
       final list = (sortJson['data'] as Map)['list'];
       if (list is List) {
         for (final item in list) {
           if (item is Map &&
               item['dir'] == true &&
-              (item['file_name'] ?? '').toString() == tempFolderName) {
-            tempFid = (item['fid'] ?? '').toString();
-            break;
+              ((item['file_name'] ?? '').toString() == tempFolderName ||
+                  (item['file_name'] ?? '').toString() ==
+                      legacyTempFolderName)) {
+            tempFids.add((item['fid'] ?? '').toString());
           }
         }
       }
     }
-    if (tempFid.isEmpty || tempFid == '0') return 0;
-
-    final listJson = await _http.getJson(
-      'https://pc-api.uc.cn/1/clouddrive/file/sort'
-      '?pr=UCBrowser&fr=pc&pdir_fid=${Uri.encodeQueryComponent(tempFid)}'
-      '&_page=1&_size=100&_sort=updated_at:desc',
-      headers: headers,
-    );
-    if (listJson is! Map || !_isApiOk(listJson) || listJson['data'] is! Map) {
-      return 0;
-    }
-    final list = (listJson['data'] as Map)['list'];
-    if (list is! List || list.isEmpty) return 0;
-
     final fids = <String>[];
-    for (final item in list) {
-      if (item is Map) {
-        final fid = (item['fid'] ?? '').toString().trim();
-        final pdir = (item['pdir_fid'] ?? '').toString().trim();
-        if (fid.isNotEmpty &&
-            fid != tempFid &&
-            (pdir.isEmpty || pdir == tempFid)) {
-          fids.add(fid);
+    for (final tempFid in tempFids) {
+      if (tempFid.isEmpty || tempFid == '0') continue;
+      final listJson = await _http.getJson(
+        'https://pc-api.uc.cn/1/clouddrive/file/sort'
+        '?pr=UCBrowser&fr=pc&pdir_fid=${Uri.encodeQueryComponent(tempFid)}'
+        '&_page=1&_size=100&_sort=updated_at:desc',
+        headers: headers,
+      );
+      if (listJson is! Map || !_isApiOk(listJson) || listJson['data'] is! Map) {
+        continue;
+      }
+      final list = (listJson['data'] as Map)['list'];
+      if (list is! List || list.isEmpty) continue;
+      for (final item in list) {
+        if (item is Map) {
+          final fid = (item['fid'] ?? '').toString().trim();
+          final pdir = (item['pdir_fid'] ?? '').toString().trim();
+          if (fid.isNotEmpty &&
+              fid != tempFid &&
+              (pdir.isEmpty || pdir == tempFid)) {
+            fids.add(fid);
+          }
         }
       }
     }
@@ -855,7 +862,7 @@ class UcDriveEngine {
         tempFid = _readNestedString(createJson, ['data', 'fid']);
       }
       if (tempFid.isEmpty) {
-        throw const UcDriveException('创建 UC 临时转存目录 /CupO-X_Temp 失败');
+        throw const UcDriveException('创建 UC 临时转存目录 /Only_Temp 失败');
       }
       return tempFid;
     }
@@ -1069,11 +1076,10 @@ class UcDriveEngine {
   }) async {
     var activeCookie = cookie;
 
-    Future<({List<StreamVariant> variants, bool shouldRetry, bool isTranscodingInit})>
-        requestOnce({
-      required String endpoint,
-      required String supports,
-    }) async {
+    Future<
+      ({List<StreamVariant> variants, bool shouldRetry, bool isTranscodingInit})
+    >
+    requestOnce({required String endpoint, required String supports}) async {
       try {
         final res = await _http.postResponse(
           endpoint,
@@ -1154,7 +1160,8 @@ class UcDriveEngine {
         }
         return (
           variants: variants,
-          shouldRetry: variants.isEmpty && (isTranscodingInit || _isApiOk(json)),
+          shouldRetry:
+              variants.isEmpty && (isTranscodingInit || _isApiOk(json)),
           isTranscodingInit: isTranscodingInit,
         );
       } catch (_) {
@@ -1172,10 +1179,7 @@ class UcDriveEngine {
         'https://pc-api.uc.cn/1/clouddrive/file/v2/play/project?pr=UCBrowser&fr=pc&uc_param_str=';
 
     if (hasOriginalDirect) {
-      final first = await requestOnce(
-        endpoint: playUrl,
-        supports: 'fmp4,m3u8',
-      );
+      final first = await requestOnce(endpoint: playUrl, supports: 'fmp4,m3u8');
       if (first.variants.isNotEmpty || isVip == true) {
         return first.variants;
       }
@@ -1199,13 +1203,11 @@ class UcDriveEngine {
 
     for (var attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0 && transcodeRetryDelay > Duration.zero) {
-        final delayMs = transcodeRetryDelay.inMilliseconds + (attempt - 1) * 200;
+        final delayMs =
+            transcodeRetryDelay.inMilliseconds + (attempt - 1) * 200;
         await Future<void>.delayed(Duration(milliseconds: delayMs));
       }
-      final res = await requestOnce(
-        endpoint: playUrl,
-        supports: 'fmp4,m3u8',
-      );
+      final res = await requestOnce(endpoint: playUrl, supports: 'fmp4,m3u8');
       if (res.variants.isNotEmpty) return res.variants;
       if (!res.shouldRetry) break;
     }
@@ -1217,7 +1219,10 @@ class UcDriveEngine {
     return projectRes.variants;
   }
 
-  static String _readNestedString(Map<dynamic, dynamic> root, List<String> path) {
+  static String _readNestedString(
+    Map<dynamic, dynamic> root,
+    List<String> path,
+  ) {
     dynamic cur = root;
     for (final key in path) {
       if (cur is Map && cur.containsKey(key)) {

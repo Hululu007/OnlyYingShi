@@ -879,16 +879,18 @@ class SearchPageState extends State<SearchPage> {
     FocusNode? focusNode,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 0),
+      padding: const EdgeInsets.only(bottom: 2),
       child: CupoFocusableBox(
         key: key,
         focusNode: focusNode,
         onTap: onTap,
         builder: (_, focused, hovered) => AnimatedContainer(
           duration: const Duration(milliseconds: 140),
+          // Moderate touch target (v1.2.1): v1.2.0 compact rail was
+          // ~17px rows / 10.5px text, too small to tap accurately.
           padding: EdgeInsets.symmetric(
-            horizontal: narrow ? 4 : 7,
-            vertical: narrow ? 2 : 3,
+            horizontal: narrow ? 6 : 8,
+            vertical: narrow ? 9 : 7,
           ),
           decoration: BoxDecoration(
             gradient: selected
@@ -919,12 +921,12 @@ class SearchPageState extends State<SearchPage> {
                   children: [
                     Icon(
                       icon,
-                      size: 12,
+                      size: 14,
                       color: selected
                           ? CupoColors.red
                           : CupoColors.textSecondary,
                     ),
-                    const SizedBox(width: 3),
+                    const SizedBox(width: 4),
                     Expanded(
                       child: Text(
                         name,
@@ -934,7 +936,7 @@ class SearchPageState extends State<SearchPage> {
                           color: selected
                               ? Colors.white
                               : CupoColors.textPrimary,
-                          fontSize: 10.5,
+                          fontSize: 12.5,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w500,
@@ -953,7 +955,7 @@ class SearchPageState extends State<SearchPage> {
                         color: searched && countText != '0'
                             ? _orangeCount
                             : CupoColors.textMuted,
-                        fontSize: 9.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         height: 1.0,
                       ),
@@ -979,7 +981,7 @@ class SearchPageState extends State<SearchPage> {
                           color: selected
                               ? Colors.white
                               : CupoColors.textPrimary,
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w500,
@@ -1697,7 +1699,7 @@ class SearchPageState extends State<SearchPage> {
         ? 188.0
         : screenWidth >= 600
         ? 168.0
-        : 98.0;
+        : 112.0;
     final gridAvail = screenWidth - (showRail ? railWidth + 24 : 0);
     final columns = gridAvail >= 1050
         ? 6

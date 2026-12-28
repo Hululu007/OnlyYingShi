@@ -49,10 +49,7 @@ class MediaMetaService {
 
   /// Fetches metadata (landscape still, rating, year, overview, optional logo)
   /// for [rawTitle]. Returns `null` when unavailable or scraping is disabled.
-  Future<MediaMeta?> fetchMeta(
-    String rawTitle, {
-    String rawYear = '',
-  }) async {
+  Future<MediaMeta?> fetchMeta(String rawTitle, {String rawYear = ''}) async {
     final parsed = TitleCleaner.parse(rawTitle, rawYear);
     if (parsed.cleanTitle.isEmpty || parsed.cacheKey.isEmpty) return null;
 
@@ -74,10 +71,6 @@ class MediaMetaService {
     } finally {
       _inflight.remove(parsed.cacheKey);
     }
-  }
-
-  void clearMemoryCache() {
-    _memLru.clear();
   }
 
   Future<void> clearAllCache() async {
@@ -172,10 +165,9 @@ class MediaMetaService {
             final best = _pickBestDoubanRexxar(items, parsed);
             if (best != null) {
               doubanId = (best['id'] ?? '').toString().trim();
-              kind =
-                  (best['_kind'] ?? '').toString().toLowerCase() == 'tv'
-                      ? 'tv'
-                      : 'movie';
+              kind = (best['_kind'] ?? '').toString().toLowerCase() == 'tv'
+                  ? 'tv'
+                  : 'movie';
               final yr = (best['year'] ?? '').toString().trim();
               if (yr.isNotEmpty) bestYear = yr;
               bestPoster = _extractDoubanPoster(best);
@@ -201,10 +193,9 @@ class MediaMetaService {
             final best = _pickBestDoubanSuggest(decoded, parsed);
             if (best != null) {
               doubanId = (best['id'] ?? '').toString().trim();
-              kind =
-                  (best['type'] ?? '').toString().toLowerCase() == 'tv'
-                      ? 'tv'
-                      : 'movie';
+              kind = (best['type'] ?? '').toString().toLowerCase() == 'tv'
+                  ? 'tv'
+                  : 'movie';
               final yr = (best['year'] ?? '').toString().trim();
               if (yr.isNotEmpty) bestYear = yr;
               final img = (best['img'] ?? '').toString().trim();
@@ -380,8 +371,8 @@ class MediaMetaService {
       final candidate = image['large'] is Map
           ? Map<String, dynamic>.from(image['large'] as Map)
           : (image['normal'] is Map
-              ? Map<String, dynamic>.from(image['normal'] as Map)
-              : null);
+                ? Map<String, dynamic>.from(image['normal'] as Map)
+                : null);
       if (candidate == null) continue;
 
       final url = (candidate['url'] ?? '').toString().trim();
@@ -421,8 +412,9 @@ class MediaMetaService {
     try {
       final q = Uri.encodeQueryComponent(parsed.cleanTitle);
       final isBearer = token.length > 40 || token.contains('.');
-      final authSuffix =
-          isBearer ? '' : '&api_key=${Uri.encodeQueryComponent(token)}';
+      final authSuffix = isBearer
+          ? ''
+          : '&api_key=${Uri.encodeQueryComponent(token)}';
       final headers = <String, String>{
         if (isBearer) 'Authorization': 'Bearer $token',
       };
@@ -461,7 +453,9 @@ class MediaMetaService {
       final rating = detail['vote_average'] is num
           ? (detail['vote_average'] as num).toDouble()
           : 0.0;
-      final dateField = mediaType == 'movie' ? 'release_date' : 'first_air_date';
+      final dateField = mediaType == 'movie'
+          ? 'release_date'
+          : 'first_air_date';
       final dateStr = (detail[dateField] ?? '').toString();
       final year = dateStr.length >= 4 ? dateStr.substring(0, 4) : parsed.year;
 
@@ -538,7 +532,13 @@ class MediaMetaService {
       final title = (target['title'] ?? '').toString();
       final subTitle = (target['card_subtitle'] ?? '').toString();
       final year = (target['year'] ?? '').toString();
-      var score = _scoreCandidate(targetNorm, parsed.year, title, subTitle, year);
+      var score = _scoreCandidate(
+        targetNorm,
+        parsed.year,
+        title,
+        subTitle,
+        year,
+      );
       if (parsed.season.isNotEmpty && title.contains(parsed.season)) {
         score += 18;
       }
@@ -565,7 +565,13 @@ class MediaMetaService {
       final title = (el['title'] ?? '').toString();
       final subTitle = (el['sub_title'] ?? '').toString();
       final year = (el['year'] ?? '').toString();
-      var score = _scoreCandidate(targetNorm, parsed.year, title, subTitle, year);
+      var score = _scoreCandidate(
+        targetNorm,
+        parsed.year,
+        title,
+        subTitle,
+        year,
+      );
       if (parsed.season.isNotEmpty && title.contains(parsed.season)) {
         score += 18;
       }
@@ -593,9 +599,8 @@ class MediaMetaService {
       final orig =
           (el[mt == 'movie' ? 'original_title' : 'original_name'] ?? '')
               .toString();
-      final date =
-          (el[mt == 'movie' ? 'release_date' : 'first_air_date'] ?? '')
-              .toString();
+      final date = (el[mt == 'movie' ? 'release_date' : 'first_air_date'] ?? '')
+          .toString();
       final y = date.length >= 4 ? date.substring(0, 4) : '';
       var score = _scoreCandidate(targetNorm, parsed.year, title, orig, y);
       if ((el['backdrop_path'] ?? '').toString().isNotEmpty) score += 10;
@@ -635,7 +640,8 @@ class MediaMetaService {
     if (targetNorm == normTitle || targetNorm == normAlt) {
       score += 100;
     } else if (normTitle.isNotEmpty &&
-        (normTitle.startsWith(targetNorm) || targetNorm.startsWith(normTitle))) {
+        (normTitle.startsWith(targetNorm) ||
+            targetNorm.startsWith(normTitle))) {
       score += 65;
     } else if (normTitle.isNotEmpty &&
         (normTitle.contains(targetNorm) || targetNorm.contains(normTitle))) {

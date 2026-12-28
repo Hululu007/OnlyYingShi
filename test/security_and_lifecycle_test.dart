@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:only_yingshi/core/models/site_config.dart';
 import 'package:only_yingshi/core/sources/catpaw_bundle_host.dart';
 import 'package:only_yingshi/core/sources/catvod_js_engine.dart';
 import 'package:only_yingshi/core/sources/lan_push_server.dart';
@@ -908,7 +907,6 @@ module.exports = {
           'http://127.0.0.1:${server.port}/cat/movie_spider.js',
         );
         expect(singleRes.sites, hasLength(1));
-        expect(singleRes.sites.single.type, SiteType.catvodJs);
 
         // 4. Small single-site `.js.md5` spider is NOT falsely blocked!
         final tinyRes = await mobileLoader.loadFromUrl(
@@ -916,7 +914,6 @@ module.exports = {
         );
         expect(tinySpiderGetCount, 1);
         expect(tinyRes.sites, hasLength(1));
-        expect(tinyRes.sites.single.type, SiteType.catvodJs);
       } finally {
         await mobileHost.disposeAll();
         await server.close(force: true);

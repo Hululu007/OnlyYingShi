@@ -12,18 +12,18 @@ class PanSubtitleRef {
   final String path;
 
   Map<String, dynamic> toJson() => {
-        'fid': fid,
-        'fileName': fileName,
-        'shareFidToken': shareFidToken,
-        'path': path,
-      };
+    'fid': fid,
+    'fileName': fileName,
+    'shareFidToken': shareFidToken,
+    'path': path,
+  };
 
   factory PanSubtitleRef.fromJson(Map<String, dynamic> json) => PanSubtitleRef(
-        fid: (json['fid'] ?? '').toString(),
-        fileName: (json['fileName'] ?? '').toString(),
-        shareFidToken: (json['shareFidToken'] ?? '').toString(),
-        path: (json['path'] ?? '').toString(),
-      );
+    fid: (json['fid'] ?? '').toString(),
+    fileName: (json['fileName'] ?? '').toString(),
+    shareFidToken: (json['shareFidToken'] ?? '').toString(),
+    path: (json['path'] ?? '').toString(),
+  );
 }
 
 class PlayEpisode {
@@ -102,18 +102,19 @@ class PlayEpisode {
   }
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'url': url,
-        'passcode': passcode,
-        'panProvider': panProvider,
-        'panFid': panFid,
-        'panFileToken': panFileToken,
-        'panFileName': panFileName,
-        'panStoken': panStoken,
-        if (siteKey.isNotEmpty) 'siteKey': siteKey,
-        if (playFlag.isNotEmpty) 'playFlag': playFlag,
-        if (panSubtitles.isNotEmpty) 'panSubtitles': panSubtitles.map((s) => s.toJson()).toList(),
-      };
+    'name': name,
+    'url': url,
+    'passcode': passcode,
+    'panProvider': panProvider,
+    'panFid': panFid,
+    'panFileToken': panFileToken,
+    'panFileName': panFileName,
+    'panStoken': panStoken,
+    if (siteKey.isNotEmpty) 'siteKey': siteKey,
+    if (playFlag.isNotEmpty) 'playFlag': playFlag,
+    if (panSubtitles.isNotEmpty)
+      'panSubtitles': panSubtitles.map((s) => s.toJson()).toList(),
+  };
 
   factory PlayEpisode.fromJson(Map<String, dynamic> json) {
     return PlayEpisode(
@@ -127,24 +128,25 @@ class PlayEpisode {
       panStoken: (json['panStoken'] ?? '').toString(),
       siteKey: (json['siteKey'] ?? '').toString(),
       playFlag: (json['playFlag'] ?? '').toString(),
-      panSubtitles: json['panSubtitles'] is List ? (json['panSubtitles'] as List).whereType<Map>().map((e) => PanSubtitleRef.fromJson(Map<String, dynamic>.from(e))).toList() : const [],
+      panSubtitles: json['panSubtitles'] is List
+          ? (json['panSubtitles'] as List)
+                .whereType<Map>()
+                .map(
+                  (e) => PanSubtitleRef.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
+          : const [],
     );
   }
 }
 
 class PlaySource {
-  const PlaySource({
-    required this.name,
-    this.episodes = const [],
-  });
+  const PlaySource({required this.name, this.episodes = const []});
 
   final String name;
   final List<PlayEpisode> episodes;
 
-  PlaySource copyWith({
-    String? name,
-    List<PlayEpisode>? episodes,
-  }) {
+  PlaySource copyWith({String? name, List<PlayEpisode>? episodes}) {
     return PlaySource(
       name: name ?? this.name,
       episodes: episodes ?? this.episodes,
@@ -152,9 +154,9 @@ class PlaySource {
   }
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'episodes': episodes.map((e) => e.toJson()).toList(),
-      };
+    'name': name,
+    'episodes': episodes.map((e) => e.toJson()).toList(),
+  };
 
   factory PlaySource.fromJson(Map<String, dynamic> json) {
     final rawEpisodes = json['episodes'];
@@ -168,10 +170,7 @@ class PlaySource {
         }
       }
     }
-    return PlaySource(
-      name: (json['name'] ?? '').toString(),
-      episodes: list,
-    );
+    return PlaySource(name: (json['name'] ?? '').toString(), episodes: list);
   }
 }
 
@@ -245,21 +244,21 @@ class VodItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'siteKey': siteKey,
-        'siteName': siteName,
-        'title': title,
-        'posterUrl': posterUrl,
-        'remarks': remarks,
-        'year': year,
-        'area': area,
-        'typeName': typeName,
-        'score': score,
-        'actor': actor,
-        'director': director,
-        'content': content,
-        'playSources': playSources.map((s) => s.toJson()).toList(),
-      };
+    'id': id,
+    'siteKey': siteKey,
+    'siteName': siteName,
+    'title': title,
+    'posterUrl': posterUrl,
+    'remarks': remarks,
+    'year': year,
+    'area': area,
+    'typeName': typeName,
+    'score': score,
+    'actor': actor,
+    'director': director,
+    'content': content,
+    'playSources': playSources.map((s) => s.toJson()).toList(),
+  };
 
   factory VodItem.fromJson(Map<String, dynamic> json) {
     final rawSources = json['playSources'];
@@ -293,10 +292,7 @@ class VodItem {
 }
 
 class BrowseFilterOption {
-  const BrowseFilterOption({
-    required this.label,
-    required this.value,
-  });
+  const BrowseFilterOption({required this.label, required this.value});
 
   final String label;
   final String value;
@@ -336,27 +332,31 @@ class BrowseFilterSelection {
       area.isEmpty &&
       year.isEmpty;
 
-  int get activeCount => [channel, sortBy, genreClass, area, year]
-      .where((e) => e.isNotEmpty)
-      .length;
+  int get activeCount => [
+    channel,
+    sortBy,
+    genreClass,
+    area,
+    year,
+  ].where((e) => e.isNotEmpty).length;
 
   String valueForKey(String key) => switch (key) {
-        'channel' => channel,
-        'by' => sortBy,
-        'class' => genreClass,
-        'area' => area,
-        'year' => year,
-        _ => '',
-      };
+    'channel' => channel,
+    'by' => sortBy,
+    'class' => genreClass,
+    'area' => area,
+    'year' => year,
+    _ => '',
+  };
 
   BrowseFilterSelection withKeyValue(String key, String value) => switch (key) {
-        'channel' => copyWith(channel: value),
-        'by' => copyWith(sortBy: value),
-        'class' => copyWith(genreClass: value),
-        'area' => copyWith(area: value),
-        'year' => copyWith(year: value),
-        _ => this,
-      };
+    'channel' => copyWith(channel: value),
+    'by' => copyWith(sortBy: value),
+    'class' => copyWith(genreClass: value),
+    'area' => copyWith(area: value),
+    'year' => copyWith(year: value),
+    _ => this,
+  };
 
   BrowseFilterSelection copyWith({
     String? channel,
@@ -394,7 +394,8 @@ class BrowseFilterSelection {
     if (area.isNotEmpty) {
       final target = _normalizeToken(area);
       final rawArea = _normalizeToken(item.area);
-      final hay = '${item.area} ${item.remarks} ${item.typeName} ${item.content}';
+      final hay =
+          '${item.area} ${item.remarks} ${item.typeName} ${item.content}';
       if (!rawArea.contains(target) && !hay.toLowerCase().contains(target)) {
         return false;
       }
@@ -512,9 +513,6 @@ class VodCategory {
   final Map<String, List<Map<String, String>>> filters;
   final String showUrl;
 
-  bool get isFilterCategory =>
-      typeName.contains('筛选') || showUrl.isNotEmpty;
-
   VodCategory copyWith({
     String? typeId,
     String? typeName,
@@ -530,11 +528,11 @@ class VodCategory {
   }
 
   Map<String, dynamic> toJson() => {
-        'typeId': typeId,
-        'typeName': typeName,
-        'filters': filters,
-        if (showUrl.isNotEmpty) 'showUrl': showUrl,
-      };
+    'typeId': typeId,
+    'typeName': typeName,
+    'filters': filters,
+    if (showUrl.isNotEmpty) 'showUrl': showUrl,
+  };
 
   factory VodCategory.fromJson(Map<String, dynamic> json) {
     final rawFilters = json['filters'];
@@ -548,7 +546,9 @@ class VodCategory {
           for (final item in value) {
             if (item is Map) {
               opts.add(
-                item.map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
+                item.map(
+                  (k, v) => MapEntry(k.toString(), (v ?? '').toString()),
+                ),
               );
             }
           }
@@ -566,20 +566,14 @@ class VodCategory {
 }
 
 class HomePageData {
-  const HomePageData({
-    this.categories = const [],
-    this.items = const [],
-  });
+  const HomePageData({this.categories = const [], this.items = const []});
 
   final List<VodCategory> categories;
   final List<VodItem> items;
 
   bool get isEmpty => categories.isEmpty && items.isEmpty;
 
-  HomePageData copyWith({
-    List<VodCategory>? categories,
-    List<VodItem>? items,
-  }) {
+  HomePageData copyWith({List<VodCategory>? categories, List<VodItem>? items}) {
     return HomePageData(
       categories: categories ?? this.categories,
       items: items ?? this.items,
@@ -587,9 +581,9 @@ class HomePageData {
   }
 
   Map<String, dynamic> toJson() => {
-        'categories': categories.map((c) => c.toJson()).toList(),
-        'items': items.map((i) => i.toJson()).toList(),
-      };
+    'categories': categories.map((c) => c.toJson()).toList(),
+    'items': items.map((i) => i.toJson()).toList(),
+  };
 
   factory HomePageData.fromJson(Map<String, dynamic> json) {
     final rawCategories = json['categories'];

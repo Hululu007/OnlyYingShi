@@ -7,7 +7,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 
-import '../cloud/pan_resolver.dart';
 import '../models/playback_models.dart';
 import '../models/site_config.dart';
 import '../models/vod_item.dart';
@@ -57,8 +56,6 @@ class CatVodPlayResult {
   final int jx;
   final String danmakuUrl;
   final Map<String, String> danmakuHeaders;
-
-  bool get isPanShareUrl => PanResolver.isPanUrl(url);
 }
 
 /// Thrown when a spider script is a QuickJS precompiled bytecode payload
@@ -365,25 +362,6 @@ class CatVodJsEngine {
     }
 
     return HomePageData(categories: categories, items: items);
-  }
-
-  /// Explicitly calls `homeVod()`.
-  Future<List<VodItem>> fetchHomeVod(SiteConfig site) async {
-    final bundleSite = CatPawBundleHost.parseBundleSiteUrl(site.apiUrl);
-    final dynamic raw;
-    if (bundleSite != null) {
-      raw = await _callCatPawAction(
-        site,
-        bundleSite,
-        action: 'homeVod',
-        body: const {},
-      );
-    } else {
-      final session = await _getOrInitSession(site);
-      raw = await _callSpider(session, 'homeVod', const []);
-    }
-    final map = _decodeSpiderMap(raw);
-    return _parseVodList(map['list'], site);
   }
 
   /// Calls `category(tid, pg, filter, extend)`.

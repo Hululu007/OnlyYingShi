@@ -86,7 +86,6 @@ _createSeededTvEnv(WidgetTester tester) async {
       SiteConfig(
         key: 'test_cms',
         name: '测试极速站',
-        type: SiteType.catvodJs,
         apiUrl: 'https://example.invalid/api.php/provide/vod/',
       ),
     ]);
@@ -121,7 +120,6 @@ _createSeededTvEnv(WidgetTester tester) async {
       sourceId: const SiteConfig(
         key: 'test_cms',
         name: '测试极速站',
-        type: SiteType.catvodJs,
         apiUrl: 'https://example.invalid/api.php/provide/vod/',
       ).sourceId,
     );
@@ -316,6 +314,47 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'home swipe: content follows finger, category tags do not displace',
+    (WidgetTester tester) async {
+      final env = await _createSeededTvEnv(tester);
+      addTearDown(() => env.tempDir.deleteSync(recursive: true));
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(CupoXApp(sourceManager: env.manager));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.byKey(const ValueKey('browse_category_strip_transform')),
+        findsOneWidget,
+      );
+      double dxOf(String key) => tester
+          .widget<Transform>(find.byKey(ValueKey(key)))
+          .transform
+          .getTranslation()
+          .x;
+      final gesture = await tester.startGesture(const Offset(300, 500));
+      for (var i = 0; i < 4; i++) {
+        await gesture.moveBy(const Offset(-10, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // Content moved with the finger; strip counter-transform cancels
+      // it exactly, so tags stay put and only selection highlight moves.
+      expect(dxOf('browse_swipe_transform'), lessThan(-10));
+      expect(
+        dxOf('browse_category_strip_transform'),
+        closeTo(-dxOf('browse_swipe_transform'), 0.01),
+      );
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(dxOf('browse_swipe_transform'), closeTo(0, 1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'TV D-Pad Test 1: content navigation never accidentally pops left rail',
@@ -663,7 +702,6 @@ void main() {
         SiteConfig(
           key: 'mock_cms',
           name: '极速影院',
-          type: SiteType.catvodJs,
           apiUrl: 'https://example.invalid/api.php/provide/vod/',
         ),
       ]);
@@ -738,13 +776,11 @@ void main() {
         SiteConfig(
           key: 'wogg_4k',
           name: '玩偶哥哥 4K',
-          type: SiteType.catvodJs,
           apiUrl: 'https://pan-demo.example.com',
         ),
         SiteConfig(
           key: 'cms_fast',
           name: '极速高清',
-          type: SiteType.catvodJs,
           apiUrl: 'https://cms-demo.example.com/api',
         ),
       ]);
@@ -791,6 +827,18 @@ void main() {
       );
       expect(find.byKey(const ValueKey('search_site_rail')), findsOneWidget);
       expect(find.textContaining('2/2站'), findsWidgets);
+      // Moderate touch target (v1.2.1): 112px rail, rows >=34px tall
+      // (v1.2.0 compact rail was 98px / ~17px rows, hard to tap).
+      expect(
+        tester.getSize(find.byKey(const ValueKey('search_site_rail'))).width,
+        112,
+      );
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('search_site_wogg_4k')))
+            .height,
+        greaterThanOrEqualTo(34),
+      );
       final woggTop = tester
           .getTopLeft(find.byKey(const ValueKey('search_site_wogg_4k')))
           .dy;
@@ -831,18 +879,8 @@ void main() {
       final storage = StorageService(supportDirectory: tempDir);
       await storage.init();
       await storage.saveSites(const [
-        SiteConfig(
-          key: 'site_a',
-          name: '站点甲',
-          type: SiteType.catvodJs,
-          apiUrl: 'https://a.example.com',
-        ),
-        SiteConfig(
-          key: 'site_b',
-          name: '站点乙',
-          type: SiteType.catvodJs,
-          apiUrl: 'https://b.example.com',
-        ),
+        SiteConfig(key: 'site_a', name: '站点甲', apiUrl: 'https://a.example.com'),
+        SiteConfig(key: 'site_b', name: '站点乙', apiUrl: 'https://b.example.com'),
       ]);
       final manager = SourceManager(
         storage: storage,
@@ -903,13 +941,11 @@ void main() {
         SiteConfig(
           key: 'vod_a',
           name: '影视站甲',
-          type: SiteType.catvodJs,
           apiUrl: 'https://a.example.com/vod.js',
         ),
         SiteConfig(
           key: 'cfg',
           name: '配置中心',
-          type: SiteType.catvodJs,
           apiUrl: 'https://a.example.com/cfg.js',
           indexs: true,
         ),
@@ -992,7 +1028,6 @@ void main() {
           const SiteConfig(
             key: 'browse_demo',
             name: '片库测试站',
-            type: SiteType.catvodJs,
             apiUrl: 'https://browse.example.com/api.php/provide/vod/',
           ),
         ]);
@@ -1129,7 +1164,6 @@ void main() {
           const SiteConfig(
             key: 'filter_demo',
             name: '筛选测试站',
-            type: SiteType.catvodJs,
             apiUrl: 'https://filter.example.com/api.php/provide/vod/',
           ),
         ]);
@@ -1366,7 +1400,6 @@ void main() {
           const SiteConfig(
             key: 'douban_sim',
             name: '豆瓣模拟',
-            type: SiteType.catvodJs,
             apiUrl: 'https://douban.example.com/api.php/provide/vod/',
           ),
         ]);
@@ -1452,7 +1485,6 @@ void main() {
           const SiteConfig(
             key: 'cms_chan_demo',
             name: 'CMS频道测试',
-            type: SiteType.catvodJs,
             apiUrl: 'https://cms.example.com/api.php/provide/vod/',
           ),
         ]);
@@ -1959,7 +1991,6 @@ void main() {
           SiteConfig(
             key: 'wogg_4k',
             name: '玩偶哥哥 4K',
-            type: SiteType.catvodJs,
             apiUrl: 'http://edgeong.wogg.333232.xyz',
           ),
         ]);
@@ -2037,7 +2068,6 @@ void main() {
         SiteConfig(
           key: 'mock_cms',
           name: '极速影院',
-          type: SiteType.catvodJs,
           apiUrl: 'https://example.invalid/api.php/provide/vod/',
         ),
       ]);
@@ -2181,7 +2211,6 @@ void main() {
         SiteConfig(
           key: 'mock_cms',
           name: '极速影院',
-          type: SiteType.catvodJs,
           apiUrl: 'https://example.invalid/api.php/provide/vod/',
         ),
       ]);
@@ -2849,7 +2878,6 @@ void main() {
           const SiteConfig(
             key: 'demo_cms',
             name: '演示影视',
-            type: SiteType.catvodJs,
             apiUrl: 'https://demo.example.com/api.php/provide/vod',
           ),
         );

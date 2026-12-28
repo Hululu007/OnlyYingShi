@@ -49,16 +49,6 @@ enum DanmakuMode {
 
   bool get isScrolling => this == DanmakuMode.scroll || this == reverse;
   bool get isFixed => !isScrolling;
-
-  static DanmakuMode fromName(Object? value) {
-    final name = value?.toString().trim().toLowerCase();
-    return switch (name) {
-      'reverse' || 'ltr' => DanmakuMode.reverse,
-      'top' => DanmakuMode.top,
-      'bottom' => DanmakuMode.bottom,
-      _ => DanmakuMode.scroll,
-    };
-  }
 }
 
 /// Fraction of the video height danmaku may occupy (from the top for

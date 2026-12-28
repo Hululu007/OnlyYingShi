@@ -247,18 +247,6 @@ class StorageService {
   Future<void> setStringSetting(String key, String value) =>
       _requirePrefs.setString('$_kSettingPrefix$key', value);
 
-  int intSetting(String key, {int defaultValue = 0}) =>
-      _prefs?.getInt('$_kSettingPrefix$key') ?? defaultValue;
-
-  Future<void> setIntSetting(String key, int value) =>
-      _requirePrefs.setInt('$_kSettingPrefix$key', value);
-
-  double doubleSetting(String key, {double defaultValue = 0}) =>
-      _prefs?.getDouble('$_kSettingPrefix$key') ?? defaultValue;
-
-  Future<void> setDoubleSetting(String key, double value) =>
-      _requirePrefs.setDouble('$_kSettingPrefix$key', value);
-
   bool hasSetting(String key) =>
       _prefs?.containsKey('$_kSettingPrefix$key') ?? false;
 

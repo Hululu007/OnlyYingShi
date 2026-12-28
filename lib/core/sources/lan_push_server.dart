@@ -17,15 +17,6 @@ enum LanPushType {
   baiduCookie,
   tmdbToken;
 
-  String get wireName => switch (this) {
-    LanPushType.subscriptionUrl => 'subscription_url',
-    LanPushType.subscriptionJson => 'subscription_json',
-    LanPushType.quarkCookie => 'quark_cookie',
-    LanPushType.ucCookie => 'uc_cookie',
-    LanPushType.baiduCookie => 'baidu_cookie',
-    LanPushType.tmdbToken => 'tmdb_token',
-  };
-
   static LanPushType? parse(String? raw) {
     final normalized = (raw ?? '').trim().toLowerCase();
     return switch (normalized) {
@@ -105,7 +96,6 @@ class LanPushServer {
 
   bool get isRunning => _server != null;
   int? get port => _server?.port;
-  String? get lanIp => _lanIp;
   String? get pairToken => _pairToken;
   String? get pushUrl => _url('/');
   String? get crashUrl => _url('/crash');

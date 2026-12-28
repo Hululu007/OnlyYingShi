@@ -492,28 +492,6 @@ class HttpClient {
     );
   }
 
-  /// Resilient JSON fetch that tries the system/VPN path first (for GFW-blocked
-  /// APIs) and fails over cleanly to DoH + physical NIC TLS SNI direct bypass
-  /// (for domestic-only or VPN-throttled APIs).
-  Future<dynamic> getJsonWithVpnOrDirectFallback(
-    String url, {
-    Map<String, String>? headers,
-    bool mobileUa = false,
-    bool allowComments = false,
-    Duration primaryTimeout = const Duration(milliseconds: 4500),
-    Duration fallbackTimeout = const Duration(seconds: 5),
-  }) async {
-    final text = await getTextWithVpnOrDirectFallback(
-      url,
-      headers: headers,
-      mobileUa: mobileUa,
-      primaryTimeout: primaryTimeout,
-      fallbackTimeout: fallbackTimeout,
-    );
-    SearchRequest.current?.check();
-    return decodeLenientJson(text, allowComments: allowComments);
-  }
-
   /// Fetches text via [dohResolver], automatically bypassing Clash Fake-IP
   /// (`198.18.0.0/15`), EdgeOne `567`, `404 MCP_VCLOUD_LIVE`, or timeouts.
   /// Any cross-origin / scheme-downgrade redirects inside [dohResolver] strip

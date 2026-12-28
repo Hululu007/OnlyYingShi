@@ -24,13 +24,7 @@ class BaiduQrSession {
   final String baiduidCookie;
 }
 
-enum BaiduQrStatus {
-  pending,
-  scanned,
-  confirmed,
-  expired,
-  error,
-}
+enum BaiduQrStatus { pending, scanned, confirmed, expired, error }
 
 class BaiduQrPollResult {
   const BaiduQrPollResult({
@@ -88,17 +82,18 @@ class BaiduDriveException implements Exception {
 
 /// Zero-AppKey official Baidu Netdisk (`pan.baidu.com` / `passport.baidu.com`)
 /// QR login, Cookie verification (`vip_type` detection), share parsing,
-/// `/CupO_Temp/<series>` auto-managed transfer, and dual-channel stream engine:
+/// `/Only_Temp/<series>` auto-managed transfer, and dual-channel stream engine:
 /// - SVIP (`vip_type >= 2`): prioritizes lossless original (`dlink`/`locatedownload`)
 ///   via 8-way accelerated Range proxy, with official HLS fallback.
 /// - Free / non-SVIP (`vip_type < 2`): automatically switches to official
 ///   rate-limit-free `M3U8_AUTO_1080` -> `720` -> `480` HLS proxied with Cookie/UA/Referer.
 class BaiduDriveEngine {
   BaiduDriveEngine({HttpClient? httpClient})
-      : _http = httpClient ?? HttpClient();
+    : _http = httpClient ?? HttpClient();
 
-  static const String tempFolderName = 'CupO_Temp';
-  static const String tempFolderPath = '/CupO_Temp';
+  static const String tempFolderName = 'Only_Temp';
+  static const String tempFolderPath = '/Only_Temp';
+  static const String legacyTempFolderPath = '/CupO_Temp';
   static const int _maxTempSeriesDirs = 4;
   static const int _maxFilesPerSeries = 8;
   static const int _maxDirDepth = 6;
@@ -226,14 +221,13 @@ class BaiduDriveEngine {
   static Map<String, String> originalHeadersFor(
     String cookie, {
     String? userAgent,
-  }) =>
-      {
-        'Cookie': cookie.trim(),
-        'User-Agent': (userAgent != null && userAgent.trim().isNotEmpty)
-            ? userAgent.trim()
-            : netdiskUserAgent,
-        'Referer': _diskReferer,
-      };
+  }) => {
+    'Cookie': cookie.trim(),
+    'User-Agent': (userAgent != null && userAgent.trim().isNotEmpty)
+        ? userAgent.trim()
+        : netdiskUserAgent,
+    'Referer': _diskReferer,
+  };
 
   /// Ranks and deduplicates `baidupcs.com` CDN mirror URLs:
   /// - Always deprioritizes throttled `qdall*.baidupcs.com` nodes (dropping them
@@ -246,7 +240,8 @@ class BaiduDriveEngine {
     final seenUrl = <String>{};
     for (final raw in rawUrls) {
       final u = raw.trim();
-      if (u.isEmpty || (!u.startsWith('http://') && !u.startsWith('https://'))) {
+      if (u.isEmpty ||
+          (!u.startsWith('http://') && !u.startsWith('https://'))) {
         continue;
       }
       if (seenUrl.add(u)) {
@@ -257,24 +252,22 @@ class BaiduDriveEngine {
 
     int tierForHost(String host) {
       final h = host.toLowerCase();
-      if (h.startsWith('qdall')) return 2; // Globally throttled (~190 KB/s/conn)
+      if (h.startsWith('qdall')) {
+        return 2; // Globally throttled (~190 KB/s/conn)
+      }
       if (h.startsWith('allall')) return 1; // Shared BGP fallback
       return 0; // High-speed regional/carrier CDN nodes (bd-*, xad*, bjdd*, etc.)
     }
 
     final indexed = cleaned.asMap().entries.map((e) {
       final host = (Uri.tryParse(e.value)?.host ?? '').toLowerCase();
-      return (
-        idx: e.key,
-        url: e.value,
-        host: host,
-        tier: tierForHost(host),
-      );
+      return (idx: e.key, url: e.value, host: host, tier: tierForHost(host));
     }).toList();
 
     final hasNonQdall = indexed.any((e) => e.tier < 2);
-    final filtered =
-        hasNonQdall ? indexed.where((e) => e.tier < 2).toList() : indexed;
+    final filtered = hasNonQdall
+        ? indexed.where((e) => e.tier < 2).toList()
+        : indexed;
 
     filtered.sort((a, b) {
       final t = a.tier.compareTo(b.tier);
@@ -297,11 +290,11 @@ class BaiduDriveEngine {
   }
 
   static Map<String, String> hlsHeadersFor(String cookie) => {
-        'Cookie': cookie.trim(),
-        'Referer': _diskReferer,
-        'Origin': _panOrigin,
-        'User-Agent': HttpClient.desktopUserAgent,
-      };
+    'Cookie': cookie.trim(),
+    'Referer': _diskReferer,
+    'Origin': _panOrigin,
+    'User-Agent': HttpClient.desktopUserAgent,
+  };
 
   /// Cleans user-pasted Cookie strings (strips `Cookie:` prefix and newlines).
   static String normalizeCookieInput(String raw) {
@@ -313,8 +306,7 @@ class BaiduDriveEngine {
   }
 
   static bool hasBduss(String cookie) =>
-      RegExp(r'(?:^|;\s*)BDUSS=[^;\s]+', caseSensitive: false)
-          .hasMatch(cookie);
+      RegExp(r'(?:^|;\s*)BDUSS=[^;\s]+', caseSensitive: false).hasMatch(cookie);
 
   static String sanitizeSeriesFolderName(String raw) {
     final cleaned = TitleCleaner.cleanTitle(raw)
@@ -336,9 +328,7 @@ class BaiduDriveEngine {
         '?lp=pc&qrloginfrom=pc&gid=$gid&apiver=v3&tt=$tt&tpl=netdisk';
     final res = await _http.getResponse(
       url,
-      headers: const {
-        'Referer': 'https://pan.baidu.com/',
-      },
+      headers: const {'Referer': 'https://pan.baidu.com/'},
     );
     final baiduidCookie = HttpClient.mergeSetCookieHeaders(
       res.headers['set-cookie'],
@@ -351,12 +341,13 @@ class BaiduDriveEngine {
     final sign = (json['sign'] ?? '').toString().trim();
     final rawImgUrl = (json['imgurl'] ?? '').toString().trim();
     if (errno != 0 || sign.isEmpty || rawImgUrl.isEmpty) {
-      final msg = (json['errmsg'] ?? json['prompt'] ?? '获取百度网盘二维码失败').toString();
+      final msg = (json['errmsg'] ?? json['prompt'] ?? '获取百度网盘二维码失败')
+          .toString();
       throw BaiduDriveException(msg);
     }
 
-    final qrImageUrl = rawImgUrl.startsWith('http://') ||
-            rawImgUrl.startsWith('https://')
+    final qrImageUrl =
+        rawImgUrl.startsWith('http://') || rawImgUrl.startsWith('https://')
         ? rawImgUrl
         : 'https://$rawImgUrl';
 
@@ -533,7 +524,7 @@ class BaiduDriveEngine {
   }
 
   Future<({String cookie, String body, String finalUrl})>
-      _collectCookiesAlongRedirects(
+  _collectCookiesAlongRedirects(
     String startUrl, {
     required String initialCookie,
     int maxHops = 6,
@@ -694,12 +685,13 @@ class BaiduDriveEngine {
     final errno = _toInt(uinfoJson['errno'], fallback: 0);
     if (errno != 0) return null;
 
-    final nickname = (uinfoJson['netdisk_name'] ??
-            uinfoJson['baidu_name'] ??
-            uinfoJson['uname'] ??
-            '')
-        .toString()
-        .trim();
+    final nickname =
+        (uinfoJson['netdisk_name'] ??
+                uinfoJson['baidu_name'] ??
+                uinfoJson['uname'] ??
+                '')
+            .toString()
+            .trim();
     final hasVipField = uinfoJson.containsKey('vip_type');
     if (nickname.isEmpty && !hasVipField) return null;
 
@@ -751,15 +743,18 @@ class BaiduDriveEngine {
   // 2. Share Verification (`BDCLND`) & Recursive Video Listing
   // ---------------------------------------------------------------------------
 
-  Future<({
-    String cookie,
-    String shareId,
-    String uk,
-    String bdstoken,
-    List<BaiduShareFile> inlineFiles,
-    List<BaiduShareFile> inlineSubtitles,
-    List<String> subDirs,
-  })> _warmupSharePage(
+  Future<
+    ({
+      String cookie,
+      String shareId,
+      String uk,
+      String bdstoken,
+      List<BaiduShareFile> inlineFiles,
+      List<BaiduShareFile> inlineSubtitles,
+      List<String> subDirs,
+    })
+  >
+  _warmupSharePage(
     String surl, {
     String cookie = '',
     bool preserveExistingAuthOnAnonFallback = true,
@@ -783,17 +778,13 @@ class BaiduDriveEngine {
       }
     }
 
-    var page = await fetchSafe(
-      'https://pan.baidu.com/s/$canonicalSurl',
-      clean,
-    );
+    var page = await fetchSafe('https://pan.baidu.com/s/$canonicalSurl', clean);
     var mergedCookie = page.cookie;
 
     // If user cookies caused a redirect straight to `/login`, retry cleanly
     // without account auth tokens (keeping `BAIDUID` + `BDCLND`) so we harvest
     // `locals.mset` and share cookies without triggering login loops.
-    if (page.body.isEmpty ||
-        page.finalUrl.toLowerCase().contains('/login')) {
+    if (page.body.isEmpty || page.finalUrl.toLowerCase().contains('/login')) {
       final anonSeed = stripAuthCookiesForShare(mergedCookie);
       final target = _extractCookiePair(anonSeed, 'BDCLND').isNotEmpty
           ? 'https://pan.baidu.com/s/$canonicalSurl'
@@ -842,7 +833,8 @@ class BaiduDriveEngine {
     List<BaiduShareFile> files,
     List<BaiduShareFile> subtitles,
     List<String> subDirs,
-  }) parseInlineSharePageHtml(String html) {
+  })
+  parseInlineSharePageHtml(String html) {
     if (html.trim().isEmpty) {
       return (
         shareId: '',
@@ -882,10 +874,9 @@ class BaiduDriveEngine {
           if (uk.isEmpty) {
             // In `locals.mset`, `uk` is the *logged-in viewer* (`loginstate == 1`),
             // whereas the share owner's UK is `share_uk` / `author_uk`!
-            final ownerUk =
-                (decoded['share_uk'] ?? decoded['author_uk'] ?? '')
-                    .toString()
-                    .trim();
+            final ownerUk = (decoded['share_uk'] ?? decoded['author_uk'] ?? '')
+                .toString()
+                .trim();
             if (ownerUk.isNotEmpty && ownerUk != '0') {
               uk = ownerUk;
             } else if (_toInt(decoded['loginstate'], fallback: 0) == 0 &&
@@ -896,22 +887,22 @@ class BaiduDriveEngine {
               if (anonUk.isNotEmpty && anonUk != '0') uk = anonUk;
             }
           }
-          final fileList = decoded['file_list'] ??
+          final fileList =
+              decoded['file_list'] ??
               (decoded['file_list'] is Map
                   ? (decoded['file_list'] as Map)['list']
                   : null);
           final entries = fileList is List
               ? fileList
               : (fileList is Map && fileList['list'] is List
-                  ? fileList['list'] as List
-                  : const []);
+                    ? fileList['list'] as List
+                    : const []);
           for (final item in entries) {
             if (item is! Map) continue;
             final fsId = (item['fs_id'] ?? '').toString().trim();
-            final fileName =
-                (item['server_filename'] ?? item['filename'] ?? '')
-                    .toString()
-                    .trim();
+            final fileName = (item['server_filename'] ?? item['filename'] ?? '')
+                .toString()
+                .trim();
             final path = (item['path'] ?? '').toString().trim();
             final size = _toInt(item['size']);
             final isDir = _toInt(item['isdir']) == 1;
@@ -978,11 +969,7 @@ class BaiduDriveEngine {
         'Origin': _panOrigin,
         if (activeCookie.isNotEmpty) 'Cookie': activeCookie,
       },
-      data: {
-        'pwd': passcode.trim(),
-        'vcode': '',
-        'vcode_str': '',
-      },
+      data: {'pwd': passcode.trim(), 'vcode': '', 'vcode_str': ''},
     );
 
     activeCookie = HttpClient.mergeSetCookieHeaders(
@@ -1006,29 +993,15 @@ class BaiduDriveEngine {
       sekey = decodeRandskToSekey(randsk);
       final formattedBdclnd = formatBdclndCookieValue(randsk);
       if (formattedBdclnd.isNotEmpty) {
-        activeCookie = HttpClient.mergeSetCookieHeaders(
-          ['BDCLND=$formattedBdclnd'],
-          existingCookie: activeCookie,
-        );
+        activeCookie = HttpClient.mergeSetCookieHeaders([
+          'BDCLND=$formattedBdclnd',
+        ], existingCookie: activeCookie);
       }
     } else if (sekey.isEmpty) {
       existingBdclnd = _extractCookiePair(activeCookie, 'BDCLND');
       sekey = decodeRandskToSekey(existingBdclnd);
     }
     return (cookie: activeCookie, sekey: sekey);
-  }
-
-  Future<String> verifySharePasscode({
-    required String surl,
-    required String passcode,
-    String cookie = '',
-  }) async {
-    final session = await _verifyShareSession(
-      surl: surl,
-      passcode: passcode,
-      cookie: cookie,
-    );
-    return session.cookie;
   }
 
   Future<BaiduShareListResult> listShareVideos(
@@ -1057,7 +1030,10 @@ class BaiduDriveEngine {
 
     // 2. Warmup `/s/$surl` / `/share/init` for BAIDUID -> verify passcode ->
     //    re-fetch `/s/$surl` WITH `BDCLND` so `locals.mset` renders full share metadata!
-    final preWarmup = await _warmupSharePage(canonicalSurl, cookie: activeCookie);
+    final preWarmup = await _warmupSharePage(
+      canonicalSurl,
+      cookie: activeCookie,
+    );
     final verified = await _verifyShareSession(
       surl: canonicalSurl,
       passcode: passcode,
@@ -1123,10 +1099,11 @@ class BaiduDriveEngine {
       String dirPath, {
       required bool isRoot,
       int depth,
-    }) walkDir;
+    })
+    walkDir;
 
     Future<({bool ok, int errno, String errMsg, int itemCount})>
-        fetchViaEndpoint({
+    fetchViaEndpoint({
       required bool useWxList,
       required String dirPath,
       required bool isRoot,
@@ -1187,8 +1164,9 @@ class BaiduDriveEngine {
       if (json is! Map) {
         return (ok: false, errno: -1, errMsg: '', itemCount: 0);
       }
-      final payload =
-          (useWxList && json['data'] is Map) ? json['data'] as Map : json;
+      final payload = (useWxList && json['data'] is Map)
+          ? json['data'] as Map
+          : json;
       final errno = _toInt(payload['errno'] ?? json['errno'], fallback: -1);
       if (errno != 0) {
         final msg =
@@ -1198,13 +1176,15 @@ class BaiduDriveEngine {
         return (ok: false, errno: errno, errMsg: msg, itemCount: 0);
       }
 
-      final apiShareId =
-          (payload['share_id'] ?? payload['shareid'] ?? '').toString().trim();
+      final apiShareId = (payload['share_id'] ?? payload['shareid'] ?? '')
+          .toString()
+          .trim();
       if (apiShareId.isNotEmpty) {
         shareId = apiShareId;
       }
-      final apiUk =
-          (payload['share_uk'] ?? payload['uk'] ?? '').toString().trim();
+      final apiUk = (payload['share_uk'] ?? payload['uk'] ?? '')
+          .toString()
+          .trim();
       if (apiUk.isNotEmpty && apiUk != '0') {
         uk = apiUk;
       }
@@ -1218,8 +1198,9 @@ class BaiduDriveEngine {
       for (final raw in list) {
         if (raw is! Map) continue;
         final fsId = (raw['fs_id'] ?? '').toString().trim();
-        final fileName =
-            (raw['server_filename'] ?? raw['filename'] ?? '').toString().trim();
+        final fileName = (raw['server_filename'] ?? raw['filename'] ?? '')
+            .toString()
+            .trim();
         final path = (raw['path'] ?? '').toString().trim();
         final size = _toInt(raw['size']);
         final isDir = _toInt(raw['isdir']) == 1;
@@ -1255,11 +1236,7 @@ class BaiduDriveEngine {
       return (ok: true, errno: 0, errMsg: '', itemCount: list.length);
     }
 
-    walkDir = (
-      String dirPath, {
-      required bool isRoot,
-      int depth = 0,
-    }) async {
+    walkDir = (String dirPath, {required bool isRoot, int depth = 0}) async {
       if (depth > _maxDirDepth || visitedDirs.length >= _maxVisitedDirs) return;
       final visitKey = isRoot ? '__root__' : dirPath;
       if (!visitedDirs.add(visitKey)) return;
@@ -1342,7 +1319,11 @@ class BaiduDriveEngine {
           }
         }
 
-        if (!step.ok && isRoot && page == 1 && rootListErrno == null && step.errno != -1) {
+        if (!step.ok &&
+            isRoot &&
+            page == 1 &&
+            rootListErrno == null &&
+            step.errno != -1) {
           rootListErrno = step.errno;
           rootListErrMsg = step.errMsg;
         }
@@ -1377,9 +1358,13 @@ class BaiduDriveEngine {
         -62 => '提取码错误，请核对后重试',
         116 || 117 || 118 => '该百度分享链接已失效或已取消分享',
         9019 => '百度安全校验拦截，已尝试切换匿名凭据仍未通过 (errno=9019)',
-        _ => rootListErrMsg.isNotEmpty
-            ? '$rootListErrMsg (errno=$errCode)'
-            : _mapBaiduErrno(errCode, fallback: '百度分享列表拉取失败 (errno=$errCode)'),
+        _ =>
+          rootListErrMsg.isNotEmpty
+              ? '$rootListErrMsg (errno=$errCode)'
+              : _mapBaiduErrno(
+                  errCode,
+                  fallback: '百度分享列表拉取失败 (errno=$errCode)',
+                ),
       };
       throw BaiduDriveException('[读取分享列表] $detail');
     }
@@ -1419,7 +1404,7 @@ class BaiduDriveEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. `/CupO_Temp/<series>` Transfer, Auto-Cleanup & Dual-Channel Playback
+  // 3. `/Only_Temp/<series>` Transfer, Auto-Cleanup & Dual-Channel Playback
   // ---------------------------------------------------------------------------
 
   /// Pure dual-channel decision helper:
@@ -1438,12 +1423,16 @@ class BaiduDriveEngine {
     String? originalUserAgent,
     List<SubtitleTrack> subtitles = const [],
   }) {
-    final origHeaders = originalHeadersFor(cookie, userAgent: originalUserAgent);
+    final origHeaders = originalHeadersFor(
+      cookie,
+      userAgent: originalUserAgent,
+    );
     final hlsHeaders = hlsHeadersFor(cookie);
     final isSvip = vipType >= 2;
     final rankedMirrors = rankPcsDownloadMirrors([
       ...originalMirrorUrls,
-      if (originalUrl != null && originalUrl.trim().isNotEmpty) originalUrl.trim(),
+      if (originalUrl != null && originalUrl.trim().isNotEmpty)
+        originalUrl.trim(),
     ]);
     final primaryOrigUrl = rankedMirrors.isNotEmpty
         ? rankedMirrors.first
@@ -1493,7 +1482,11 @@ class BaiduDriveEngine {
       final firstHls = hlsVariants.first;
       final primaryLabel = '自动 · ${firstHls.label}';
       final variants = <StreamVariant>[
-        firstHls.copyWith(label: primaryLabel, isVip: isSvip, isTranscoded: true),
+        firstHls.copyWith(
+          label: primaryLabel,
+          isVip: isSvip,
+          isTranscoded: true,
+        ),
         ...hlsVariants
             .skip(1)
             .map((v) => v.copyWith(isVip: isSvip, isTranscoded: true)),
@@ -1625,14 +1618,10 @@ class BaiduDriveEngine {
       );
       // Ensure activeCookie's freshly refreshed BDUSS/STOKEN win over stale auth.
       shareCookie = HttpClient.mergeSetCookieHeaders(
-        activeCookie
-            .split(';')
-            .map((e) => e.trim())
-            .where((e) {
-              final lower = e.toLowerCase();
-              return lower.startsWith('bduss=') || lower.startsWith('stoken=');
-            })
-            .toList(),
+        activeCookie.split(';').map((e) => e.trim()).where((e) {
+          final lower = e.toLowerCase();
+          return lower.startsWith('bduss=') || lower.startsWith('stoken=');
+        }).toList(),
         existingCookie: shareCookie,
       );
       sekey = listed.sekey.isNotEmpty
@@ -1663,7 +1652,9 @@ class BaiduDriveEngine {
     if (effectiveShareId.isEmpty ||
         effectiveUk.isEmpty ||
         effectiveFsId.isEmpty) {
-      throw const BaiduDriveException('[读取分享列表] 无法获取百度分享元数据 (shareid/uk/fs_id)');
+      throw const BaiduDriveException(
+        '[读取分享列表] 无法获取百度分享元数据 (shareid/uk/fs_id)',
+      );
     }
 
     if (bdstoken.isEmpty) {
@@ -1688,8 +1679,11 @@ class BaiduDriveEngine {
       bdstoken: bdstoken,
     );
 
-    var transferred =
-        await _findFileInDir(resolvedDestDir, fileName, activeCookie);
+    var transferred = await _findFileInDir(
+      resolvedDestDir,
+      fileName,
+      activeCookie,
+    );
     if (transferred == null) {
       try {
         await _transferShareFile(
@@ -1750,8 +1744,11 @@ class BaiduDriveEngine {
           rethrow;
         }
       }
-      transferred =
-          await _findFileInDir(resolvedDestDir, fileName, activeCookie);
+      transferred = await _findFileInDir(
+        resolvedDestDir,
+        fileName,
+        activeCookie,
+      );
     }
 
     if (transferred == null || transferred.path.isEmpty) {
@@ -1859,14 +1856,16 @@ class BaiduDriveEngine {
         final saved = findInList(dirItems, sub.fileName);
         if (saved == null || saved.path.isEmpty) continue;
         try {
-          final dl = await _fetchOriginalDownloadUrls(
-            fsId: saved.fsId,
-            targetPath: saved.path,
-            cookie: cookie,
-          ).timeout(
-            const Duration(seconds: 5),
-            onTimeout: () => (urls: const <String>[], userAgent: svipPcsUserAgent),
-          );
+          final dl =
+              await _fetchOriginalDownloadUrls(
+                fsId: saved.fsId,
+                targetPath: saved.path,
+                cookie: cookie,
+              ).timeout(
+                const Duration(seconds: 5),
+                onTimeout: () =>
+                    (urls: const <String>[], userAgent: svipPcsUserAgent),
+              );
           if (dl.urls.isEmpty) continue;
           tracks.add(
             SubtitleTrack(
@@ -1877,7 +1876,9 @@ class BaiduDriveEngine {
             ),
           );
         } catch (e) {
-          debugPrint('[BaiduDrive] subtitle download link failed (${sub.fileName}): $e');
+          debugPrint(
+            '[BaiduDrive] subtitle download link failed (${sub.fileName}): $e',
+          );
         }
       }
       return tracks;
@@ -1912,14 +1913,11 @@ class BaiduDriveEngine {
         'Referer': 'https://pan.baidu.com/s/$canonicalSurl',
         'Origin': _panOrigin,
       },
-      data: {
-        'fsidlist': '[${fsIds.join(',')}]',
-        'path': destDirPath,
-      },
+      data: {'fsidlist': '[${fsIds.join(',')}]', 'path': destDirPath},
     );
   }
 
-  /// Deletes everything under `/CupO_Temp` and returns deleted item count.
+  /// Deletes everything under `/Only_Temp` and returns deleted item count.
   Future<int> clearTempFolder(String cookie) async {
     var clean = normalizeCookieInput(cookie);
     if (clean.isEmpty) {
@@ -1928,9 +1926,11 @@ class BaiduDriveEngine {
     final tokenState = await _fetchBdstokenAndCookie(clean);
     clean = tokenState.cookie;
     final bdstoken = tokenState.bdstoken;
-    final items = await _listPersonalDir(tempFolderPath, clean);
-    if (items.isEmpty) return 0;
-    final paths = items.map((e) => e.path).where((p) => p.isNotEmpty).toList();
+    final paths = <String>[];
+    for (final dir in [tempFolderPath, legacyTempFolderPath]) {
+      final items = await _listPersonalDir(dir, clean);
+      paths.addAll(items.map((e) => e.path).where((p) => p.isNotEmpty));
+    }
     if (paths.isEmpty) return 0;
     await _deletePaths(paths, clean, bdstoken);
     return paths.length;
@@ -1956,7 +1956,7 @@ class BaiduDriveEngine {
       return verify.errno == 0;
     }
 
-    // 1. Ensure `/CupO_Temp` exists (with honest errno check & cleanup).
+    // 1. Ensure `/Only_Temp` exists (with honest errno check & cleanup).
     final tempRootReady = await ensureDirVerified(tempFolderPath);
     if (!tempRootReady) {
       // Fallback cleanly to `/` root so transfer never hits `-9` on nonexistent path.
@@ -1977,8 +1977,8 @@ class BaiduDriveEngine {
       }
     }
 
-    // 2. Ensure `/CupO_Temp/<series>` exists and verify after creation;
-    //    if subfolder creation fails, safely fall back to `/CupO_Temp`.
+    // 2. Ensure `/Only_Temp/<series>` exists and verify after creation;
+    //    if subfolder creation fails, safely fall back to `/Only_Temp`.
     try {
       final seriesReady = await ensureDirVerified(seriesDirPath);
       if (!seriesReady) return tempFolderPath;
@@ -2035,8 +2035,9 @@ class BaiduDriveEngine {
       for (final raw in list) {
         if (raw is! Map) continue;
         final fsId = (raw['fs_id'] ?? '').toString().trim();
-        final fileName =
-            (raw['server_filename'] ?? raw['filename'] ?? '').toString().trim();
+        final fileName = (raw['server_filename'] ?? raw['filename'] ?? '')
+            .toString()
+            .trim();
         final path = (raw['path'] ?? '').toString().trim();
         final size = _toInt(raw['size']);
         final isDir = _toInt(raw['isdir']) == 1;
@@ -2077,11 +2078,7 @@ class BaiduDriveEngine {
       '${bdstoken.isNotEmpty ? '&bdstoken=${Uri.encodeQueryComponent(bdstoken)}' : ''}',
       contentType: Headers.formUrlEncodedContentType,
       headers: hlsHeadersFor(cookie),
-      data: {
-        'path': dirPath,
-        'isdir': '1',
-        'block_list': '[]',
-      },
+      data: {'path': dirPath, 'isdir': '1', 'block_list': '[]'},
     );
     final json = HttpClient.decodeLenientJson(res.data ?? '');
     if (json is! Map) {
@@ -2108,9 +2105,7 @@ class BaiduDriveEngine {
       '${bdstoken.isNotEmpty ? '&bdstoken=${Uri.encodeQueryComponent(bdstoken)}' : ''}',
       contentType: Headers.formUrlEncodedContentType,
       headers: hlsHeadersFor(cookie),
-      data: {
-        'filelist': jsonEncode(paths),
-      },
+      data: {'filelist': jsonEncode(paths)},
     );
   }
 
@@ -2154,10 +2149,7 @@ class BaiduDriveEngine {
         'Referer': 'https://pan.baidu.com/s/$canonicalSurl',
         'Origin': _panOrigin,
       },
-      data: {
-        'fsidlist': '[$fsId]',
-        'path': destDirPath,
-      },
+      data: {'fsidlist': '[$fsId]', 'path': destDirPath},
     );
     if (onSetCookies != null) {
       await onSetCookies(res.headers['set-cookie']);
@@ -2213,35 +2205,31 @@ class BaiduDriveEngine {
     // 1. Primary (SVIP high-speed multi-mirror): PC P2SP UA + `ver=2.0&vip=2&clienttype=8`
     //    Returns 4-5 distinct regional CDN nodes (`bd-*`, `xad*`, `bjdd*`, `allall*`)
     //    free of `qdall01` throttling.
-    final v2Mirrors = await queryLocatedownload(
-      {
-        'method': 'locatedownload',
-        'app_id': '250528',
-        'path': targetPath,
-        'ver': '2.0',
-        'vip': '2',
-        'clienttype': '8',
-      },
-      svipPcsUserAgent,
-    );
-    if (v2Mirrors.any((u) => !(Uri.tryParse(u)?.host.toLowerCase().startsWith('qdall') ?? true))) {
+    final v2Mirrors = await queryLocatedownload({
+      'method': 'locatedownload',
+      'app_id': '250528',
+      'path': targetPath,
+      'ver': '2.0',
+      'vip': '2',
+      'clienttype': '8',
+    }, svipPcsUserAgent);
+    if (v2Mirrors.any(
+      (u) => !(Uri.tryParse(u)?.host.toLowerCase().startsWith('qdall') ?? true),
+    )) {
       return (urls: v2Mirrors, userAgent: svipPcsUserAgent);
     }
 
     // 2. Secondary (`sl=0` v4.0 multi-mirror with `vip=2&esl=1&ehps=1&dtype=1`).
-    final v4WinMirrors = await queryLocatedownload(
-      {
-        'method': 'locatedownload',
-        'app_id': '250528',
-        'path': targetPath,
-        'ver': '4.0',
-        'vip': '2',
-        'esl': '1',
-        'ehps': '1',
-        'dtype': '1',
-      },
-      svipPcsUserAgent,
-    );
+    final v4WinMirrors = await queryLocatedownload({
+      'method': 'locatedownload',
+      'app_id': '250528',
+      'path': targetPath,
+      'ver': '4.0',
+      'vip': '2',
+      'esl': '1',
+      'ehps': '1',
+      'dtype': '1',
+    }, svipPcsUserAgent);
     if (v4WinMirrors.isNotEmpty) {
       final merged = rankPcsDownloadMirrors([...v4WinMirrors, ...v2Mirrors]);
       return (urls: merged, userAgent: svipPcsUserAgent);
@@ -2276,20 +2264,16 @@ class BaiduDriveEngine {
   }
 
   static String buildStreamingUrl(String targetPath, String streamType) {
-    return Uri.https(
-      'pan.baidu.com',
-      '/api/streaming',
-      {
-        'path': targetPath,
-        'type': streamType,
-        'app_id': '250528',
-        'clienttype': '0',
-      },
-    ).toString();
+    return Uri.https('pan.baidu.com', '/api/streaming', {
+      'path': targetPath,
+      'type': streamType,
+      'app_id': '250528',
+      'clienttype': '0',
+    }).toString();
   }
 
   Future<List<({String type, String label, String url})>>
-      _probeAvailableHlsCandidates({
+  _probeAvailableHlsCandidates({
     required String targetPath,
     required String cookie,
   }) async {
@@ -2323,10 +2307,7 @@ class BaiduDriveEngine {
           probedOk.add(item);
           // Once 1080P is confirmed live, keep 720P/480P directly behind it.
           if (item.type == 'M3U8_AUTO_1080') {
-            return [
-              item,
-              ...all.where((e) => e.type != 'M3U8_AUTO_1080'),
-            ];
+            return [item, ...all.where((e) => e.type != 'M3U8_AUTO_1080')];
           }
         }
       } catch (_) {
@@ -2359,7 +2340,7 @@ class BaiduDriveEngine {
       -9 => '分享文件或目录不存在',
       -21 => '该百度分享链接已失效、违规或已被取消分享',
       -62 => '分享提取码错误，请核对后重试',
-      105 => '转存目录异常或空间不足，请清理 /CupO_Temp 后重试',
+      105 => '转存目录异常或空间不足，请清理 /Only_Temp 后重试',
       111 => '百度访问令牌已过期，请刷新重试',
       116 || 117 || 118 => '该百度分享链接已失效或已取消分享',
       9019 => '百度安全校验拦截，请刷新重试',

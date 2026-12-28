@@ -24,12 +24,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-SiteConfig site(String name) => SiteConfig(
-  key: 'same',
-  name: name,
-  type: SiteType.catvodJs,
-  apiUrl: 'http://mock.example/$name.js',
-);
+SiteConfig site(String name) =>
+    SiteConfig(key: 'same', name: name, apiUrl: 'http://mock.example/$name.js');
 String config(String name) => jsonEncode({
   'sites': [site(name).toJson()],
 });
@@ -418,7 +414,6 @@ void main() {
       {"type":3,"api":"http://mock.example/ok.js"}]}''');
     expect(parsed.skippedPythonCount, 2);
     // CMS (type 1) sites are dropped; only the JS spider survives.
-    expect(parsed.sites.single.type, SiteType.catvodJs);
   });
 
   test(
@@ -428,7 +423,6 @@ void main() {
       final engine = CatVodJsEngine(catPawHost: host);
       addTearDown(engine.dispose);
       final source = site('A').copyWith(
-        type: SiteType.catvodJs,
         apiUrl: CatPawBundleHost.buildBundleSiteUrl(
           'http://mock.example/index.js',
           '/spider/example',

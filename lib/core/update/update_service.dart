@@ -10,8 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Current compiled app version metadata (kept in sync with `pubspec.yaml`).
-const String kAppVersion = '1.2.0';
-const int kAppBuildNumber = 21;
+const String kAppVersion = '1.2.1';
+const int kAppBuildNumber = 22;
 
 /// Public community GitHub acceleration mirror or direct origin node.
 class UpdateMirrorNode {
@@ -405,7 +405,6 @@ class UpdateService extends ChangeNotifier {
   UpdateActionStatus _status = UpdateActionStatus.idle;
   AppReleaseInfo? _latestRelease;
   bool _hasUpdate = false;
-  bool _hasCheckedOnce = false;
   bool _isChecking = false;
   bool _isDownloading = false;
   final _progress = ValueNotifier<double>(0);
@@ -428,7 +427,6 @@ class UpdateService extends ChangeNotifier {
   UpdateActionStatus get status => _status;
   AppReleaseInfo? get latestRelease => _latestRelease;
   bool get hasUpdate => _hasUpdate;
-  bool get hasCheckedOnce => _hasCheckedOnce;
   bool get isBusy =>
       _isChecking ||
       _isDownloading ||
@@ -860,8 +858,6 @@ class UpdateService extends ChangeNotifier {
           }
         }
       }
-
-      _hasCheckedOnce = true;
 
       if (fetched == null) {
         if (!silent) {

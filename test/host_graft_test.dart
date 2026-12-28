@@ -444,7 +444,6 @@ void main() {
       final site = SiteConfig(
         key: 'a',
         name: 'A',
-        type: SiteType.catvodJs,
         apiUrl: CatPawBundleHost.buildBundleSiteUrl(real, '/spider/a/3'),
         warehouseUrl: 'https://u:p@wh.example.com/list.json',
         routeUrl: 'https://u:p@route.example.com/sub.json',
@@ -942,7 +941,6 @@ module.exports = {start};
     SiteConfig bundleSite(String key, String bundleUrl) => SiteConfig(
       key: key,
       name: key,
-      type: SiteType.catvodJs,
       apiUrl: CatPawBundleHost.buildBundleSiteUrl(bundleUrl, '/spider/$key/3'),
     );
 
@@ -958,7 +956,6 @@ module.exports = {start};
                 const SiteConfig(
                   key: 'single',
                   name: 'single',
-                  type: SiteType.catvodJs,
                   apiUrl: 'https://example.com/single.js',
                 ),
               ],

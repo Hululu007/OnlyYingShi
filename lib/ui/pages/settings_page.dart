@@ -33,7 +33,7 @@ import '../widgets/tv_focusable.dart';
 /// Complete Cinema Settings Page:
 /// 1. CatVod subscription import, custom site creation, site management.
 /// 2. Quark Drive official QR login (`qr_flutter` + 2s auto-polling), manual
-///    Cookie binding, UC Drive Cookie binding, and `/CupO-X_Temp` cleanup.
+///    Cookie binding, UC Drive Cookie binding, and `/Only_Temp` cleanup.
 /// 3. Keyless Douban & optional TMDB metadata scraper settings & cache stats.
 /// 4. Native `libmpv` playback preferences & Only影视 about card.
 class SettingsPage extends StatefulWidget {
@@ -573,7 +573,7 @@ class SettingsPageState extends State<SettingsPage> {
               widget.sourceManager.storage.ucCookie,
             );
       _toast(
-        count > 0 ? '已清理 /CupO-X_Temp 内 $count 个临时转存文件' : '/CupO-X_Temp 目录已为空',
+        count > 0 ? '已清理 /Only_Temp 内 $count 个临时转存文件' : '/Only_Temp 目录已为空',
       );
     } catch (e) {
       _toast('清理失败：$e');
@@ -632,7 +632,7 @@ class SettingsPageState extends State<SettingsPage> {
     try {
       final count = await widget.sourceManager.panResolver.baidu
           .clearTempFolder(widget.sourceManager.storage.baiduCookie);
-      _toast(count > 0 ? '已清理 /CupO_Temp 内 $count 个临时目录' : '/CupO_Temp 目录已为空');
+      _toast(count > 0 ? '已清理 /Only_Temp 内 $count 个临时目录' : '/Only_Temp 目录已为空');
     } catch (e) {
       _toast('清理失败：$e');
     }
@@ -1793,7 +1793,7 @@ class SettingsPageState extends State<SettingsPage> {
                   if (initialized && storage.quarkCookie.isNotEmpty)
                     OutlinedButton(
                       onPressed: () => _clearCloudTemp(isQuark: true),
-                      child: const Text('清理 /CupO-X_Temp'),
+                      child: const Text('清理 /Only_Temp'),
                     ),
                 ],
               ),
@@ -1819,7 +1819,7 @@ class SettingsPageState extends State<SettingsPage> {
                   if (initialized && storage.ucCookie.isNotEmpty)
                     OutlinedButton(
                       onPressed: () => _clearCloudTemp(isQuark: false),
-                      child: const Text('清理 /CupO-X_Temp'),
+                      child: const Text('清理 /Only_Temp'),
                     ),
                 ],
               ),
@@ -1849,7 +1849,7 @@ class SettingsPageState extends State<SettingsPage> {
                     OutlinedButton(
                       key: const ValueKey('settings_baidu_clear_temp_btn'),
                       onPressed: _clearBaiduTemp,
-                      child: const Text('清理 /CupO_Temp'),
+                      child: const Text('清理 /Only_Temp'),
                     ),
                 ],
               ),

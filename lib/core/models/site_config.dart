@@ -3,20 +3,13 @@ import 'dart:convert';
 import '../live/live_models.dart';
 
 /// Only影视 only supports CatVod （猫源） sites: single-site JS spiders and
-/// Node aggregate bundles (both surface as [catvodJs] sites).
-enum SiteType {
-  catvodJs;
-
-  String toJsonValue() => name;
-
-  static SiteType fromJsonValue(String? value) => SiteType.catvodJs;
-}
-
+/// Node aggregate bundles. The upstream multi-source `SiteType` enum
+/// (single remaining value) was removed in v1.2.1; old persisted JSON
+/// `type` fields are simply ignored on read.
 class SiteConfig {
   const SiteConfig({
     required this.key,
     required this.name,
-    required this.type,
     required this.apiUrl,
     this.searchable = true,
     this.quickSearch = true,
@@ -32,7 +25,6 @@ class SiteConfig {
 
   final String key;
   final String name;
-  final SiteType type;
   final String apiUrl;
   final bool searchable;
   final bool quickSearch;
@@ -40,7 +32,7 @@ class SiteConfig {
   final String warehouseUrl;
   final String routeUrl;
   String get sourceId =>
-      jsonEncode([warehouseUrl, routeUrl, key, type.name, apiUrl, ext]);
+      jsonEncode([warehouseUrl, routeUrl, key, 'catvodJs', apiUrl, ext]);
   final int order;
   final bool enabled;
   final String danmuSearchUrl;
@@ -53,8 +45,6 @@ class SiteConfig {
   /// subscription shipped. Subscription refresh keeps the user name
   /// instead of overwriting it with the upstream one.
   final bool nameOverridden;
-
-  bool get isCatvodJs => type == SiteType.catvodJs;
 
   static final RegExp _configCenterPattern = RegExp(
     r'配置中心|源配置|config[_\- ]?center',
@@ -89,7 +79,6 @@ class SiteConfig {
   SiteConfig copyWith({
     String? key,
     String? name,
-    SiteType? type,
     String? apiUrl,
     bool? searchable,
     bool? quickSearch,
@@ -105,7 +94,6 @@ class SiteConfig {
     return SiteConfig(
       key: key ?? this.key,
       name: name ?? this.name,
-      type: type ?? this.type,
       apiUrl: apiUrl ?? this.apiUrl,
       searchable: searchable ?? this.searchable,
       quickSearch: quickSearch ?? this.quickSearch,
@@ -123,7 +111,6 @@ class SiteConfig {
   Map<String, dynamic> toJson() => {
     'key': key,
     'name': name,
-    'type': type.toJsonValue(),
     'apiUrl': apiUrl,
     'searchable': searchable,
     'quickSearch': quickSearch,
@@ -141,7 +128,6 @@ class SiteConfig {
     return SiteConfig(
       key: (json['key'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
-      type: SiteType.fromJsonValue(json['type']?.toString()),
       apiUrl: (json['apiUrl'] ?? '').toString(),
       searchable: json['searchable'] is bool
           ? json['searchable'] as bool

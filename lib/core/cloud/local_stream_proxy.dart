@@ -3939,10 +3939,6 @@ class _RegisteredStream {
     return null;
   }
 
-  bool hasHotCoverage(int upstreamStart, int upstreamEnd) {
-    return firstUncoveredOffset(upstreamStart, upstreamEnd) == null;
-  }
-
   /// Reads `[upstreamStart, upstreamEnd]` completely from the cross-session
   /// hot block ring cache if covered (either within a single block or across
   /// contiguous blocks), returning `null` on cache miss.

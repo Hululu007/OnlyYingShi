@@ -30,8 +30,7 @@ class _MockAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) =>
-      handler(options);
+  ) => handler(options);
 
   @override
   void close({bool force = false}) {}
@@ -50,8 +49,7 @@ class _StubCatVodDirectPanEngine extends CatVodJsEngine {
     required String flag,
     required String id,
     List<String> flags = const [],
-  }) async =>
-      result;
+  }) async => result;
 }
 
 void main() {
@@ -61,78 +59,72 @@ void main() {
     final fixedNow = DateTime.utc(2026, 12, 16, 12, 0, 0);
     final pastSec =
         fixedNow.subtract(const Duration(days: 3)).millisecondsSinceEpoch ~/
-            1000;
-    final pastMs =
-        fixedNow.subtract(const Duration(hours: 2)).millisecondsSinceEpoch;
+        1000;
+    final pastMs = fixedNow
+        .subtract(const Duration(hours: 2))
+        .millisecondsSinceEpoch;
     final futureSec =
         fixedNow.add(const Duration(days: 30)).millisecondsSinceEpoch ~/ 1000;
-    final futureMs =
-        fixedNow.add(const Duration(days: 30)).millisecondsSinceEpoch;
+    final futureMs = fixedNow
+        .add(const Duration(days: 30))
+        .millisecondsSinceEpoch;
 
     test('expired VIP/SVIP/UNPAID/88VIP tri-state membership rules never veto active VIPs', () {
       // Confirmed non-VIP: NORMAL, expired timestamps (sec/ms), or explicit EXPIRED status.
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'NORMAL'},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'NORMAL',
+        }, now: fixedNow),
         isFalse,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'VIP', 'vip_expired_at': pastSec},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'VIP',
+          'vip_expired_at': pastSec,
+        }, now: fixedNow),
         isFalse,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'SUPER_VIP', 'member_expired_at': pastMs},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'SUPER_VIP',
+          'member_expired_at': pastMs,
+        }, now: fixedNow),
         isFalse,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'SVIP', 'svip_exp_at': pastSec},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'SVIP',
+          'svip_exp_at': pastSec,
+        }, now: fixedNow),
         isFalse,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'EXP_SVIP', 'super_vip_exp_at': pastMs},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'EXP_SVIP',
+          'super_vip_exp_at': pastMs,
+        }, now: fixedNow),
         isFalse,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {
-            'member_type': 'SUPER_VIP',
-            'member_status': {'NORMAL': 'EXPIRED', 'SUPER_VIP': 'EXPIRED'},
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'SUPER_VIP',
+          'member_status': {'NORMAL': 'EXPIRED', 'SUPER_VIP': 'EXPIRED'},
+        }, now: fixedNow),
         isFalse,
       );
 
       // Ambiguous payloads without expiry timestamp return `null` (never demote real VIP).
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {
-            'member_type': 'SUPER_VIP',
-            'member_status': {'NORMAL': 'UNPAID', 'SUPER_VIP': 'UNPAID'},
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'SUPER_VIP',
+          'member_status': {'NORMAL': 'UNPAID', 'SUPER_VIP': 'UNPAID'},
+        }, now: fixedNow),
         isNull,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {'member_type': 'EXP_SVIP'},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'EXP_SVIP',
+        }, now: fixedNow),
         isNull,
       );
       expect(
@@ -143,54 +135,42 @@ void main() {
       // P0-1: 88VIP / EXP_SVIP with future `exp_at > now` MUST be true even
       // when `member_status` carries `UNPAID` / `FREE` / `TRIAL`.
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {
-            'member_type': 'EXP_SVIP',
-            'member_status': {'NORMAL': 'UNPAID', 'SUPER_VIP': 'UNPAID'},
-            'super_vip_exp_at': futureMs,
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'EXP_SVIP',
+          'member_status': {'NORMAL': 'UNPAID', 'SUPER_VIP': 'UNPAID'},
+          'super_vip_exp_at': futureMs,
+        }, now: fixedNow),
         isTrue,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {
-            'member_type': '88VIP',
-            'member_status': {'VIP': 'FREE'},
-            'vip_expired_at': futureSec,
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': '88VIP',
+          'member_status': {'VIP': 'FREE'},
+          'vip_expired_at': futureSec,
+        }, now: fixedNow),
         isTrue,
       );
       expect(
-        QuarkDriveEngine.resolveVipMemberStatus(
-          {
-            'member_type': 'SUPER_VIP',
-            'member_status': {'SUPER_VIP': 'TRIAL'},
-            'member_exp_at': futureSec,
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.resolveVipMemberStatus({
+          'member_type': 'SUPER_VIP',
+          'member_status': {'SUPER_VIP': 'TRIAL'},
+          'member_exp_at': futureSec,
+        }, now: fixedNow),
         isTrue,
       );
       expect(
-        QuarkDriveEngine.isVipMemberData(
-          {
-            'member_type': 'SUPER_VIP',
-            'super_vip_exp_at': futureMs,
-            'member_status': {'SUPER_VIP': 'PAID'},
-          },
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.isVipMemberData({
+          'member_type': 'SUPER_VIP',
+          'super_vip_exp_at': futureMs,
+          'member_status': {'SUPER_VIP': 'PAID'},
+        }, now: fixedNow),
         isTrue,
       );
       expect(
-        QuarkDriveEngine.isVipMemberData(
-          {'member_type': 'VIP', 'vip_expired_at': futureSec},
-          now: fixedNow,
-        ),
+        QuarkDriveEngine.isVipMemberData({
+          'member_type': 'VIP',
+          'vip_expired_at': futureSec,
+        }, now: fixedNow),
         isTrue,
       );
     });
@@ -232,8 +212,9 @@ void main() {
     });
 
     test('P0-2: anomalous HTTP 200 error body or empty data:{} never pollutes 30-min VIP cache', () async {
-      final futureMs =
-          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch;
+      final futureMs = DateTime.now()
+          .add(const Duration(days: 60))
+          .millisecondsSinceEpoch;
       var memberCalls = 0;
       final dio = Dio()
         ..httpClientAdapter = _MockAdapter((options) async {
@@ -332,43 +313,66 @@ void main() {
       expect(emptyPusA, isNot(emptyPusB));
 
       // Pure `__puus`-only UC/Quark cookies MUST NOT collide across accounts!
-      final puusOnlyA = QuarkDriveEngine.vipCacheKeyFor('__puus=uc_acc_1; path=/');
-      final puusOnlyB = QuarkDriveEngine.vipCacheKeyFor('__puus=uc_acc_2; path=/');
+      final puusOnlyA = QuarkDriveEngine.vipCacheKeyFor(
+        '__puus=uc_acc_1; path=/',
+      );
+      final puusOnlyB = QuarkDriveEngine.vipCacheKeyFor(
+        '__puus=uc_acc_2; path=/',
+      );
       expect(puusOnlyA, isNot(puusOnlyB));
     });
   });
 
-  group('v1.0.27 Quark dual-channel ordering, 21002 retry & play/project fallback', () {
-    Dio buildMockQuarkDio({
-      required Map<String, dynamic>? memberData,
-      required List<Map<String, dynamic>> playResponses,
-      Map<String, dynamic>? projectResponse,
-      int memberStatus = 200,
-    }) {
-      var playCallIdx = 0;
-      return Dio()
-        ..httpClientAdapter = _MockAdapter((options) async {
-          final u = options.uri.toString();
-          if (u.contains('pan.quark.cn/account/info')) {
-            return ResponseBody.fromString(
-              jsonEncode({
-                'success': true,
-                'data': {'nickname': 'TestQuark'},
-              }),
-              200,
-            );
-          }
-          if (u.contains('/1/clouddrive/member')) {
-            if (memberStatus != 200 || memberData == null) {
-              return ResponseBody.fromString('{"status":500}', memberStatus);
+  group(
+    'v1.0.27 Quark dual-channel ordering, 21002 retry & play/project fallback',
+    () {
+      Dio buildMockQuarkDio({
+        required Map<String, dynamic>? memberData,
+        required List<Map<String, dynamic>> playResponses,
+        Map<String, dynamic>? projectResponse,
+        int memberStatus = 200,
+      }) {
+        var playCallIdx = 0;
+        return Dio()
+          ..httpClientAdapter = _MockAdapter((options) async {
+            final u = options.uri.toString();
+            if (u.contains('pan.quark.cn/account/info')) {
+              return ResponseBody.fromString(
+                jsonEncode({
+                  'success': true,
+                  'data': {'nickname': 'TestQuark'},
+                }),
+                200,
+              );
             }
-            return ResponseBody.fromString(
-              jsonEncode({'status': 200, 'code': 0, 'data': memberData}),
-              200,
-            );
-          }
-          if (u.contains('/1/clouddrive/file/sort')) {
-            if (u.contains('pdir_fid=0')) {
+            if (u.contains('/1/clouddrive/member')) {
+              if (memberStatus != 200 || memberData == null) {
+                return ResponseBody.fromString('{"status":500}', memberStatus);
+              }
+              return ResponseBody.fromString(
+                jsonEncode({'status': 200, 'code': 0, 'data': memberData}),
+                200,
+              );
+            }
+            if (u.contains('/1/clouddrive/file/sort')) {
+              if (u.contains('pdir_fid=0')) {
+                return ResponseBody.fromString(
+                  jsonEncode({
+                    'status': 200,
+                    'code': 0,
+                    'data': {
+                      'list': [
+                        {
+                          'fid': 'dir_temp',
+                          'file_name': QuarkDriveEngine.tempFolderName,
+                          'dir': true,
+                        },
+                      ],
+                    },
+                  }),
+                  200,
+                );
+              }
               return ResponseBody.fromString(
                 jsonEncode({
                   'status': 200,
@@ -376,9 +380,10 @@ void main() {
                   'data': {
                     'list': [
                       {
-                        'fid': 'dir_temp',
-                        'file_name': QuarkDriveEngine.tempFolderName,
-                        'dir': true,
+                        'fid': 'saved_fid_01',
+                        'pdir_fid': 'dir_temp',
+                        'file_name': 'Movie.4K.mkv',
+                        'dir': false,
                       },
                     ],
                   },
@@ -386,62 +391,49 @@ void main() {
                 200,
               );
             }
-            return ResponseBody.fromString(
-              jsonEncode({
-                'status': 200,
-                'code': 0,
-                'data': {
-                  'list': [
+            if (u.contains('/1/clouddrive/file/download')) {
+              return ResponseBody.fromString(
+                jsonEncode({
+                  'status': 200,
+                  'code': 0,
+                  'data': [
                     {
-                      'fid': 'saved_fid_01',
-                      'pdir_fid': 'dir_temp',
-                      'file_name': 'Movie.4K.mkv',
-                      'dir': false,
+                      'download_url':
+                          'https://dl-pc-zb.pds.quark.cn/file/original_4k.mkv',
                     },
                   ],
-                },
-              }),
-              200,
-            );
-          }
-          if (u.contains('/1/clouddrive/file/download')) {
-            return ResponseBody.fromString(
-              jsonEncode({
-                'status': 200,
-                'code': 0,
-                'data': [
-                  {
-                    'download_url':
-                        'https://dl-pc-zb.pds.quark.cn/file/original_4k.mkv',
-                  },
-                ],
-              }),
-              200,
-            );
-          }
-          if (u.contains('/1/clouddrive/file/v2/play/project')) {
-            return ResponseBody.fromString(
-              jsonEncode(projectResponse ?? {'status': 200, 'code': 0, 'data': {'video_list': []}}),
-              200,
-            );
-          }
-          if (u.contains('/1/clouddrive/file/v2/play')) {
-            final idx = playCallIdx < playResponses.length
-                ? playCallIdx
-                : playResponses.length - 1;
-            playCallIdx++;
-            return ResponseBody.fromString(
-              jsonEncode(playResponses[idx]),
-              200,
-            );
-          }
-          return ResponseBody.fromString('{"status":200,"code":0}', 200);
-        });
-    }
+                }),
+                200,
+              );
+            }
+            if (u.contains('/1/clouddrive/file/v2/play/project')) {
+              return ResponseBody.fromString(
+                jsonEncode(
+                  projectResponse ??
+                      {
+                        'status': 200,
+                        'code': 0,
+                        'data': {'video_list': []},
+                      },
+                ),
+                200,
+              );
+            }
+            if (u.contains('/1/clouddrive/file/v2/play')) {
+              final idx = playCallIdx < playResponses.length
+                  ? playCallIdx
+                  : playResponses.length - 1;
+              playCallIdx++;
+              return ResponseBody.fromString(
+                jsonEncode(playResponses[idx]),
+                200,
+              );
+            }
+            return ResponseBody.fromString('{"status":200,"code":0}', 200);
+          });
+      }
 
-    test(
-      'non-VIP restores original lossless stream at index 0 (PG 32/16x64KB) with transcoded variants behind for auto-fallback',
-      () async {
+      test('non-VIP restores original lossless stream at index 0 (PG 32/16x64KB) with transcoded variants behind for auto-fallback', () async {
         final dio = buildMockQuarkDio(
           memberData: {'member_type': 'NORMAL', 'total_capacity': 1024},
           playResponses: [
@@ -513,20 +505,17 @@ void main() {
         expect(triggered, isTrue);
         final fallbackIdx =
             AccountThrottleAutoSwitchGuard.findTranscodedFallbackIndex(
-          stream.variants,
-          currentIndex: 0,
-        );
+              stream.variants,
+              currentIndex: 0,
+            );
         expect(fallbackIdx, 1);
         expect(
           stream.variants[fallbackIdx!].url,
           'https://cdn.quark.cn/v2/high/index.m3u8',
         );
-      },
-    );
+      });
 
-    test(
-      'true VIP and unconfirmed (null) accounts keep lossless 4K original at index 0',
-      () async {
+      test('true VIP and unconfirmed (null) accounts keep lossless 4K original at index 0', () async {
         final futureMs = DateTime.now()
             .add(const Duration(days: 90))
             .millisecondsSinceEpoch;
@@ -614,12 +603,9 @@ void main() {
           'https://dl-pc-zb.pds.quark.cn/file/original_4k.mkv',
         );
         expect(unknownStream.variants.first.isOriginalDownload, isTrue);
-      },
-    );
+      });
 
-    test(
-      'retries v2/play on code 21002 transcoding init and falls back to file/v2/play/project',
-      () async {
+      test('retries v2/play on code 21002 transcoding init and falls back to file/v2/play/project', () async {
         // Case A: 21002 on attempt 1 -> succeeds on attempt 2.
         final retryDio = buildMockQuarkDio(
           memberData: {'member_type': 'NORMAL'},
@@ -669,7 +655,11 @@ void main() {
         final projectDio = buildMockQuarkDio(
           memberData: {'member_type': 'NORMAL'},
           playResponses: [
-            {'status': 200, 'code': 0, 'data': {'video_list': []}},
+            {
+              'status': 200,
+              'code': 0,
+              'data': {'video_list': []},
+            },
           ],
           projectResponse: {
             'status': 200,
@@ -709,487 +699,471 @@ void main() {
           projectStream.variants[1].url,
           'https://cdn.quark.cn/v2/project_high.m3u8',
         );
-      },
-    );
-  });
+      });
+    },
+  );
 
   group('v1.0.28 PG R0.java Quark/UC non-VIP 32/24/16 x 64KB engine & hedge suppression', () {
-    test(
-      'selects PG 64KB micro-chunks & 32/24 off-peak vs 16 evening-peak workers while keeping VIP untouched',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          final offPeakTime = DateTime(2026, 12, 16, 14, 30);
-          final peakTime = DateTime(2026, 12, 16, 21, 15);
+    test('selects PG 64KB micro-chunks & 32/24 off-peak vs 16 evening-peak workers while keeping VIP untouched', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final offPeakTime = DateTime(2026, 12, 16, 14, 30);
+        final peakTime = DateTime(2026, 12, 16, 21, 15);
 
-          // 1. Desktop off-peak: 32 workers x 64 KB, 320-chunk (20 MB) window.
-          final desktopOffPeak = LocalStreamProxy(
-            clock: () => offPeakTime,
-            isDesktopOverride: true,
-          );
-          addTearDown(desktopOffPeak.dispose);
-          final dOffUri = await desktopOffPeak.registerStream(
-            upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/nonvip_4k.mkv',
-            headers: const {'Cookie': '__puus=free_tok'},
-            isVip: false,
-          );
-          final dOffStats =
-              desktopOffPeak.getStats(LocalStreamProxy.tokenFromUrl(dOffUri.toString()));
-          expect(dOffStats.isNonVipBoost, isTrue);
-          expect(dOffStats.maxConcurrency, 32);
-          expect(dOffStats.chunkSize, 65536);
-          expect(dOffStats.maxBufferedChunks, 320);
+        // 1. Desktop off-peak: 32 workers x 64 KB, 320-chunk (20 MB) window.
+        final desktopOffPeak = LocalStreamProxy(
+          clock: () => offPeakTime,
+          isDesktopOverride: true,
+        );
+        addTearDown(desktopOffPeak.dispose);
+        final dOffUri = await desktopOffPeak.registerStream(
+          upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/nonvip_4k.mkv',
+          headers: const {'Cookie': '__puus=free_tok'},
+          isVip: false,
+        );
+        final dOffStats = desktopOffPeak.getStats(
+          LocalStreamProxy.tokenFromUrl(dOffUri.toString()),
+        );
+        expect(dOffStats.isNonVipBoost, isTrue);
+        expect(dOffStats.maxConcurrency, 32);
+        expect(dOffStats.chunkSize, 65536);
+        expect(dOffStats.maxBufferedChunks, 320);
 
-          // 2. Desktop evening peak (19:00-23:59): 16 workers x 64 KB.
-          final desktopPeak = LocalStreamProxy(
-            clock: () => peakTime,
-            isDesktopOverride: true,
-          );
-          addTearDown(desktopPeak.dispose);
-          final dPeakUri = await desktopPeak.registerStream(
-            upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/nonvip_peak.mkv',
-            headers: const {'Cookie': '__puus=free_tok'},
-            isVip: false,
-          );
-          final dPeakStats =
-              desktopPeak.getStats(LocalStreamProxy.tokenFromUrl(dPeakUri.toString()));
-          expect(dPeakStats.isNonVipBoost, isTrue);
-          expect(dPeakStats.maxConcurrency, 16);
-          expect(dPeakStats.chunkSize, 65536);
+        // 2. Desktop evening peak (19:00-23:59): 16 workers x 64 KB.
+        final desktopPeak = LocalStreamProxy(
+          clock: () => peakTime,
+          isDesktopOverride: true,
+        );
+        addTearDown(desktopPeak.dispose);
+        final dPeakUri = await desktopPeak.registerStream(
+          upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/nonvip_peak.mkv',
+          headers: const {'Cookie': '__puus=free_tok'},
+          isVip: false,
+        );
+        final dPeakStats = desktopPeak.getStats(
+          LocalStreamProxy.tokenFromUrl(dPeakUri.toString()),
+        );
+        expect(dPeakStats.isNonVipBoost, isTrue);
+        expect(dPeakStats.maxConcurrency, 16);
+        expect(dPeakStats.chunkSize, 65536);
 
-          // 3. Mobile off-peak: 24 workers x 64 KB, 160-chunk (10 MB) window.
-          final mobileOffPeak = LocalStreamProxy(
-            clock: () => offPeakTime,
-            isDesktopOverride: false,
-          );
-          addTearDown(mobileOffPeak.dispose);
-          final mOffUri = await mobileOffPeak.registerStream(
-            upstreamUrl: 'https://dl-pc.uc.cn/file/nonvip_mobile.mkv',
-            headers: const {'Cookie': '__puus=free_uc'},
-            isVip: false,
-          );
-          final mOffStats =
-              mobileOffPeak.getStats(LocalStreamProxy.tokenFromUrl(mOffUri.toString()));
-          expect(mOffStats.isNonVipBoost, isTrue);
-          expect(mOffStats.maxConcurrency, 24);
-          expect(mOffStats.chunkSize, 65536);
-          expect(mOffStats.maxBufferedChunks, 160);
+        // 3. Mobile off-peak: 24 workers x 64 KB, 160-chunk (10 MB) window.
+        final mobileOffPeak = LocalStreamProxy(
+          clock: () => offPeakTime,
+          isDesktopOverride: false,
+        );
+        addTearDown(mobileOffPeak.dispose);
+        final mOffUri = await mobileOffPeak.registerStream(
+          upstreamUrl: 'https://dl-pc.uc.cn/file/nonvip_mobile.mkv',
+          headers: const {'Cookie': '__puus=free_uc'},
+          isVip: false,
+        );
+        final mOffStats = mobileOffPeak.getStats(
+          LocalStreamProxy.tokenFromUrl(mOffUri.toString()),
+        );
+        expect(mOffStats.isNonVipBoost, isTrue);
+        expect(mOffStats.maxConcurrency, 24);
+        expect(mOffStats.chunkSize, 65536);
+        expect(mOffStats.maxBufferedChunks, 160);
 
-          // 4. Mobile evening peak (19:00-23:59): 16 workers x 64 KB.
-          final mobilePeak = LocalStreamProxy(
-            clock: () => peakTime,
-            isDesktopOverride: false,
-          );
-          addTearDown(mobilePeak.dispose);
-          final mPeakUri = await mobilePeak.registerStream(
-            upstreamUrl: 'https://dl-pc.uc.cn/file/nonvip_mobile_peak.mkv',
-            headers: const {'Cookie': '__puus=free_uc'},
-            isVip: false,
-          );
-          final mPeakStats =
-              mobilePeak.getStats(LocalStreamProxy.tokenFromUrl(mPeakUri.toString()));
-          expect(mPeakStats.isNonVipBoost, isTrue);
-          expect(mPeakStats.maxConcurrency, 16);
-          expect(mPeakStats.chunkSize, 65536);
+        // 4. Mobile evening peak (19:00-23:59): 16 workers x 64 KB.
+        final mobilePeak = LocalStreamProxy(
+          clock: () => peakTime,
+          isDesktopOverride: false,
+        );
+        addTearDown(mobilePeak.dispose);
+        final mPeakUri = await mobilePeak.registerStream(
+          upstreamUrl: 'https://dl-pc.uc.cn/file/nonvip_mobile_peak.mkv',
+          headers: const {'Cookie': '__puus=free_uc'},
+          isVip: false,
+        );
+        final mPeakStats = mobilePeak.getStats(
+          LocalStreamProxy.tokenFromUrl(mPeakUri.toString()),
+        );
+        expect(mPeakStats.isNonVipBoost, isTrue);
+        expect(mPeakStats.maxConcurrency, 16);
+        expect(mPeakStats.chunkSize, 65536);
 
-          // 5. True VIP (isVip == true) & unconfirmed (isVip == null):
-          //    100% untouched large 4 MB desktop / 8-worker fast path!
-          final vipUri = await desktopOffPeak.registerStream(
-            upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/vip_4k.mkv',
-            headers: const {'Cookie': '__puus=vip_tok'},
-            isVip: true,
-          );
-          final vipStats =
-              desktopOffPeak.getStats(LocalStreamProxy.tokenFromUrl(vipUri.toString()));
-          expect(vipStats.isNonVipBoost, isFalse);
-          expect(vipStats.maxConcurrency, LocalStreamProxy.defaultMaxConcurrency);
-          expect(vipStats.chunkSize, LocalStreamProxy.desktopDefaultChunkSize);
+        // 5. True VIP (isVip == true) & unconfirmed (isVip == null):
+        //    100% untouched large 4 MB desktop / 8-worker fast path!
+        final vipUri = await desktopOffPeak.registerStream(
+          upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/vip_4k.mkv',
+          headers: const {'Cookie': '__puus=vip_tok'},
+          isVip: true,
+        );
+        final vipStats = desktopOffPeak.getStats(
+          LocalStreamProxy.tokenFromUrl(vipUri.toString()),
+        );
+        expect(vipStats.isNonVipBoost, isFalse);
+        expect(vipStats.maxConcurrency, LocalStreamProxy.defaultMaxConcurrency);
+        expect(vipStats.chunkSize, LocalStreamProxy.desktopDefaultChunkSize);
 
-          final unknownUri = await desktopOffPeak.registerStream(
-            upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/unknown_4k.mkv',
-            headers: const {'Cookie': '__puus=unk_tok'},
-            isVip: null,
-          );
-          final unknownStats = desktopOffPeak
-              .getStats(LocalStreamProxy.tokenFromUrl(unknownUri.toString()));
-          expect(unknownStats.isNonVipBoost, isFalse);
-          expect(
-            unknownStats.maxConcurrency,
-            LocalStreamProxy.defaultMaxConcurrency,
-          );
-          expect(
-            unknownStats.chunkSize,
-            LocalStreamProxy.desktopDefaultChunkSize,
-          );
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
+        final unknownUri = await desktopOffPeak.registerStream(
+          upstreamUrl: 'https://dl-pc-zb.pds.quark.cn/file/unknown_4k.mkv',
+          headers: const {'Cookie': '__puus=unk_tok'},
+          isVip: null,
+        );
+        final unknownStats = desktopOffPeak.getStats(
+          LocalStreamProxy.tokenFromUrl(unknownUri.toString()),
+        );
+        expect(unknownStats.isNonVipBoost, isFalse);
+        expect(
+          unknownStats.maxConcurrency,
+          LocalStreamProxy.defaultMaxConcurrency,
+        );
+        expect(
+          unknownStats.chunkSize,
+          LocalStreamProxy.desktopDefaultChunkSize,
+        );
+      }, _DirectLoopbackHttpOverrides());
+    });
 
-    test(
-      'real local 32-way x 64KB simulation under strict 120 KB/s per-connection throttling hits >= 3.0 MB/s with 0 timeouts & 0 Origin header',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          // 6 MB payload = 96 exact 64 KB chunks; each TCP connection is strictly
-          // capped at ~120 KB/s (8 KB every 66 ms). 32 concurrent workers must
-          // aggregate >= 3.0 MB/s with zero timeouts and 100% byte fidelity.
-          const totalSize = 6 * 1024 * 1024;
-          final payload = Uint8List(totalSize);
-          for (var i = 0; i < totalSize; i += 211) {
-            payload[i] = (i * 29 + 11) & 0xFF;
+    test('real local 32-way x 64KB simulation under strict 120 KB/s per-connection throttling hits >= 3.0 MB/s with 0 timeouts & 0 Origin header', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        // 6 MB payload = 96 exact 64 KB chunks; each TCP connection is strictly
+        // capped at ~120 KB/s (8 KB every 66 ms). 32 concurrent workers must
+        // aggregate >= 3.0 MB/s with zero timeouts and 100% byte fidelity.
+        const totalSize = 6 * 1024 * 1024;
+        final payload = Uint8List(totalSize);
+        for (var i = 0; i < totalSize; i += 211) {
+          payload[i] = (i * 29 + 11) & 0xFF;
+        }
+
+        var activeConns = 0;
+        var peakActiveConns = 0;
+        var upstreamAborted = 0;
+        var dataChunkCount = 0;
+        var maxObservedChunkLen = 0;
+        var sawOriginHeader = false;
+
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => upstream.close(force: true));
+
+        upstream.listen((req) async {
+          if (req.headers.value('origin') != null) {
+            sawOriginHeader = true;
+          }
+          final res = req.response;
+          res.bufferOutput = false;
+          res.persistentConnection = true;
+          final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
+          final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
+          final start = match != null ? int.parse(match.group(1)!) : 0;
+          final end = (match != null && (match.group(2) ?? '').isNotEmpty)
+              ? int.parse(match.group(2)!).clamp(start, totalSize - 1)
+              : totalSize - 1;
+          final sliceLen = end - start + 1;
+
+          res.statusCode = HttpStatus.partialContent;
+          res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
+          res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          res.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$totalSize',
+          );
+          res.headers.set(HttpHeaders.contentLengthHeader, '$sliceLen');
+
+          // Initial small probe (4 KB) responds immediately.
+          if (sliceLen <= 4096) {
+            res.add(Uint8List.sublistView(payload, start, end + 1));
+            await res.close();
+            return;
           }
 
-          var activeConns = 0;
-          var peakActiveConns = 0;
-          var upstreamAborted = 0;
-          var dataChunkCount = 0;
-          var maxObservedChunkLen = 0;
-          var sawOriginHeader = false;
+          dataChunkCount++;
+          if (sliceLen > maxObservedChunkLen) maxObservedChunkLen = sliceLen;
+          activeConns++;
+          if (activeConns > peakActiveConns) peakActiveConns = activeConns;
 
-          final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => upstream.close(force: true));
-
-          upstream.listen((req) async {
-            if (req.headers.value('origin') != null) {
-              sawOriginHeader = true;
+          // Strict ~120 KB/s per-connection throttle: 8 KB per 66 ms.
+          const step = 8 * 1024;
+          var pos = start;
+          try {
+            while (pos <= end) {
+              final nextEnd = (pos + step - 1) > end ? end : (pos + step - 1);
+              await Future<void>.delayed(const Duration(milliseconds: 66));
+              res.add(Uint8List.sublistView(payload, pos, nextEnd + 1));
+              pos = nextEnd + 1;
             }
-            final res = req.response;
-            res.bufferOutput = false;
-            res.persistentConnection = true;
-            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
-            final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
-            final start = match != null ? int.parse(match.group(1)!) : 0;
-            final end = (match != null && (match.group(2) ?? '').isNotEmpty)
-                ? int.parse(match.group(2)!).clamp(start, totalSize - 1)
-                : totalSize - 1;
-            final sliceLen = end - start + 1;
+            await res.close();
+          } catch (_) {
+            upstreamAborted++;
+          } finally {
+            activeConns--;
+          }
+        });
 
-            res.statusCode = HttpStatus.partialContent;
-            res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
-            res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-            res.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes $start-$end/$totalSize',
-            );
-            res.headers.set(HttpHeaders.contentLengthHeader, '$sliceLen');
+        final proxy = LocalStreamProxy(
+          clock: () => DateTime(2026, 12, 16, 14, 0), // off-peak -> 32 workers
+          isDesktopOverride: true,
+          probeReadBytes: 4096,
+        );
+        addTearDown(proxy.dispose);
 
-            // Initial small probe (4 KB) responds immediately.
-            if (sliceLen <= 4096) {
-              res.add(Uint8List.sublistView(payload, start, end + 1));
-              await res.close();
-              return;
+        final proxyUri = await proxy.registerStream(
+          upstreamUrl: 'http://127.0.0.1:${upstream.port}/quark_nonvip_64k.mkv',
+          headers: const {
+            'Cookie': '__puus=pg_64k_tok',
+            'Referer': 'https://pan.quark.cn/',
+            'Origin': 'https://pan.quark.cn', // must be stripped
+            'User-Agent': 'quark-cloud-drive/2.5.20',
+          },
+          isVip: false,
+        );
+        final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
+
+        final client = HttpClient()..autoUncompress = false;
+        addTearDown(() => client.close(force: true));
+
+        final sw = Stopwatch()..start();
+        final req = await client.getUrl(proxyUri);
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
+        final res = await req.close();
+        expect(res.statusCode, HttpStatus.partialContent);
+
+        final builder = BytesBuilder(copy: false);
+        await for (final c in res) {
+          builder.add(c);
+        }
+        sw.stop();
+
+        final downloaded = builder.takeBytes();
+        expect(downloaded.length, totalSize);
+        expect(downloaded, orderedEquals(payload));
+
+        final mbPerSec =
+            (totalSize / (1024 * 1024)) / (sw.elapsedMilliseconds / 1000.0);
+        debugPrint(
+          '[v1.0.28 PG 32x64KB Bench] ${mbPerSec.toStringAsFixed(2)} MB/s '
+          '(${sw.elapsedMilliseconds} ms, peakConns=$peakActiveConns, chunks=$dataChunkCount)',
+        );
+        final stats = proxy.getStats(token);
+        expect(stats.isNonVipBoost, isTrue);
+        expect(stats.maxConcurrency, 32);
+        expect(stats.chunkSize, 65536);
+        expect(maxObservedChunkLen, 65536);
+        expect(dataChunkCount, 96); // 6 MB / 64 KB = 96 chunks, 0 retries!
+        expect(peakActiveConns, greaterThanOrEqualTo(24));
+        expect(upstreamAborted, 0);
+        expect(sawOriginHeader, isFalse);
+        expect(
+          mbPerSec,
+          greaterThanOrEqualTo(3.0),
+          reason:
+              'Measured PG 32-way x 64KB aggregate throughput: ${mbPerSec.toStringAsFixed(2)} MB/s '
+              '(${sw.elapsedMilliseconds} ms, peakConns=$peakActiveConns)',
+        );
+      }, _DirectLoopbackHttpOverrides());
+    });
+
+    test('suppresses HoL duplicate hedging under UID global-bucket throttling (< 750 KB/s) while keeping 100% fidelity', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        // 1.5 MB payload served through a shared account-level ~320 KB/s
+        // token bucket across 6 concurrent connections (~53 KB/s per worker).
+        // With hedgeDelay=250ms & hedgeMinBytesPerSecond=120 KB/s, naive
+        // per-worker hedging would fire on every head chunk; global-bucket
+        // suppression must keep hedgeCount == 0!
+        const totalSize = 1536 * 1024;
+        final payload = Uint8List(totalSize);
+        for (var i = 0; i < totalSize; i += 193) {
+          payload[i] = (i * 13 + 7) & 0xFF;
+        }
+
+        var globalBucketLock = Future<void>.value();
+        Future<void> paceGlobalBucket(int bytes) {
+          // ~320 KB/s global cap -> 4 KB takes ~12 ms across ALL workers,
+          // so every worker receives its first bytes in < 80 ms while
+          // per-worker speed stays ~53 KB/s (< 120 KB/s hedge threshold).
+          final delayMs = (bytes * 1000 / (320 * 1024)).round();
+          final next = globalBucketLock.then(
+            (_) => Future<void>.delayed(Duration(milliseconds: delayMs)),
+          );
+          globalBucketLock = next;
+          return next;
+        }
+
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => upstream.close(force: true));
+
+        upstream.listen((req) async {
+          final res = req.response;
+          res.bufferOutput = false;
+          final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
+          final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
+          final start = m != null ? int.parse(m.group(1)!) : 0;
+          final end = (m != null && (m.group(2) ?? '').isNotEmpty)
+              ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
+              : totalSize - 1;
+          final len = end - start + 1;
+
+          res.statusCode = HttpStatus.partialContent;
+          res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
+          res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          res.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$totalSize',
+          );
+          res.headers.set(HttpHeaders.contentLengthHeader, '$len');
+
+          if (len <= 4096) {
+            res.add(Uint8List.sublistView(payload, start, end + 1));
+            await res.close();
+            return;
+          }
+
+          const step = 4 * 1024;
+          var pos = start;
+          try {
+            while (pos <= end) {
+              final nextEnd = (pos + step - 1) > end ? end : (pos + step - 1);
+              final pieceLen = nextEnd - pos + 1;
+              await paceGlobalBucket(pieceLen);
+              res.add(Uint8List.sublistView(payload, pos, nextEnd + 1));
+              pos = nextEnd + 1;
             }
+            await res.close();
+          } catch (_) {}
+        });
 
-            dataChunkCount++;
-            if (sliceLen > maxObservedChunkLen) maxObservedChunkLen = sliceLen;
-            activeConns++;
-            if (activeConns > peakActiveConns) peakActiveConns = activeConns;
+        final proxy = LocalStreamProxy(
+          nonVipConcurrency: 6,
+          firstChunkSize: 256 * 1024,
+          chunkSize: 256 * 1024,
+          hedgeDelay: const Duration(milliseconds: 300),
+          hedgeMinBytesPerSecond: 120 * 1024.0,
+          probeReadBytes: 4096,
+        );
+        addTearDown(proxy.dispose);
 
-            // Strict ~120 KB/s per-connection throttle: 8 KB per 66 ms.
-            const step = 8 * 1024;
-            var pos = start;
-            try {
-              while (pos <= end) {
-                final nextEnd = (pos + step - 1) > end ? end : (pos + step - 1);
-                await Future<void>.delayed(const Duration(milliseconds: 66));
-                res.add(Uint8List.sublistView(payload, pos, nextEnd + 1));
-                pos = nextEnd + 1;
-              }
-              await res.close();
-            } catch (_) {
-              upstreamAborted++;
-            } finally {
-              activeConns--;
-            }
-          });
+        final proxyUri = await proxy.registerStream(
+          upstreamUrl: 'http://127.0.0.1:${upstream.port}/uid_bucket.mkv',
+          headers: const {'Cookie': '__puus=uid_throttled'},
+          isVip: false,
+        );
+        final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
 
-          final proxy = LocalStreamProxy(
-            clock: () => DateTime(2026, 12, 16, 14, 0), // off-peak -> 32 workers
-            isDesktopOverride: true,
-            probeReadBytes: 4096,
-          );
-          addTearDown(proxy.dispose);
+        final client = HttpClient()..autoUncompress = false;
+        addTearDown(() => client.close(force: true));
 
-          final proxyUri = await proxy.registerStream(
-            upstreamUrl: 'http://127.0.0.1:${upstream.port}/quark_nonvip_64k.mkv',
-            headers: const {
-              'Cookie': '__puus=pg_64k_tok',
-              'Referer': 'https://pan.quark.cn/',
-              'Origin': 'https://pan.quark.cn', // must be stripped
-              'User-Agent': 'quark-cloud-drive/2.5.20',
-            },
-            isVip: false,
-          );
-          final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
+        final req = await client.getUrl(proxyUri);
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
+        final res = await req.close();
+        expect(res.statusCode, HttpStatus.partialContent);
 
-          final client = HttpClient()..autoUncompress = false;
-          addTearDown(() => client.close(force: true));
+        final builder = BytesBuilder(copy: false);
+        await for (final c in res) {
+          builder.add(c);
+        }
+        expect(builder.takeBytes(), orderedEquals(payload));
 
-          final sw = Stopwatch()..start();
-          final req = await client.getUrl(proxyUri);
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
-          final res = await req.close();
-          expect(res.statusCode, HttpStatus.partialContent);
-
-          final builder = BytesBuilder(copy: false);
-          await for (final c in res) {
-            builder.add(c);
-          }
-          sw.stop();
-
-          final downloaded = builder.takeBytes();
-          expect(downloaded.length, totalSize);
-          expect(downloaded, orderedEquals(payload));
-
-          final mbPerSec =
-              (totalSize / (1024 * 1024)) / (sw.elapsedMilliseconds / 1000.0);
-          debugPrint(
-            '[v1.0.28 PG 32x64KB Bench] ${mbPerSec.toStringAsFixed(2)} MB/s '
-            '(${sw.elapsedMilliseconds} ms, peakConns=$peakActiveConns, chunks=$dataChunkCount)',
-          );
-          final stats = proxy.getStats(token);
-          expect(stats.isNonVipBoost, isTrue);
-          expect(stats.maxConcurrency, 32);
-          expect(stats.chunkSize, 65536);
-          expect(maxObservedChunkLen, 65536);
-          expect(dataChunkCount, 96); // 6 MB / 64 KB = 96 chunks, 0 retries!
-          expect(peakActiveConns, greaterThanOrEqualTo(24));
-          expect(upstreamAborted, 0);
-          expect(sawOriginHeader, isFalse);
-          expect(
-            mbPerSec,
-            greaterThanOrEqualTo(3.0),
-            reason:
-                'Measured PG 32-way x 64KB aggregate throughput: ${mbPerSec.toStringAsFixed(2)} MB/s '
-                '(${sw.elapsedMilliseconds} ms, peakConns=$peakActiveConns)',
-          );
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
-
-    test(
-      'suppresses HoL duplicate hedging under UID global-bucket throttling (< 750 KB/s) while keeping 100% fidelity',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          // 1.5 MB payload served through a shared account-level ~320 KB/s
-          // token bucket across 6 concurrent connections (~53 KB/s per worker).
-          // With hedgeDelay=250ms & hedgeMinBytesPerSecond=120 KB/s, naive
-          // per-worker hedging would fire on every head chunk; global-bucket
-          // suppression must keep hedgeCount == 0!
-          const totalSize = 1536 * 1024;
-          final payload = Uint8List(totalSize);
-          for (var i = 0; i < totalSize; i += 193) {
-            payload[i] = (i * 13 + 7) & 0xFF;
-          }
-
-          var globalBucketLock = Future<void>.value();
-          Future<void> paceGlobalBucket(int bytes) {
-            // ~320 KB/s global cap -> 4 KB takes ~12 ms across ALL workers,
-            // so every worker receives its first bytes in < 80 ms while
-            // per-worker speed stays ~53 KB/s (< 120 KB/s hedge threshold).
-            final delayMs = (bytes * 1000 / (320 * 1024)).round();
-            final next = globalBucketLock.then(
-              (_) => Future<void>.delayed(Duration(milliseconds: delayMs)),
-            );
-            globalBucketLock = next;
-            return next;
-          }
-
-          final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => upstream.close(force: true));
-
-          upstream.listen((req) async {
-            final res = req.response;
-            res.bufferOutput = false;
-            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
-            final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
-            final start = m != null ? int.parse(m.group(1)!) : 0;
-            final end = (m != null && (m.group(2) ?? '').isNotEmpty)
-                ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
-                : totalSize - 1;
-            final len = end - start + 1;
-
-            res.statusCode = HttpStatus.partialContent;
-            res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
-            res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-            res.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes $start-$end/$totalSize',
-            );
-            res.headers.set(HttpHeaders.contentLengthHeader, '$len');
-
-            if (len <= 4096) {
-              res.add(Uint8List.sublistView(payload, start, end + 1));
-              await res.close();
-              return;
-            }
-
-            const step = 4 * 1024;
-            var pos = start;
-            try {
-              while (pos <= end) {
-                final nextEnd = (pos + step - 1) > end ? end : (pos + step - 1);
-                final pieceLen = nextEnd - pos + 1;
-                await paceGlobalBucket(pieceLen);
-                res.add(Uint8List.sublistView(payload, pos, nextEnd + 1));
-                pos = nextEnd + 1;
-              }
-              await res.close();
-            } catch (_) {}
-          });
-
-          final proxy = LocalStreamProxy(
-            nonVipConcurrency: 6,
-            firstChunkSize: 256 * 1024,
-            chunkSize: 256 * 1024,
-            hedgeDelay: const Duration(milliseconds: 300),
-            hedgeMinBytesPerSecond: 120 * 1024.0,
-            probeReadBytes: 4096,
-          );
-          addTearDown(proxy.dispose);
-
-          final proxyUri = await proxy.registerStream(
-            upstreamUrl: 'http://127.0.0.1:${upstream.port}/uid_bucket.mkv',
-            headers: const {'Cookie': '__puus=uid_throttled'},
-            isVip: false,
-          );
-          final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
-
-          final client = HttpClient()..autoUncompress = false;
-          addTearDown(() => client.close(force: true));
-
-          final req = await client.getUrl(proxyUri);
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
-          final res = await req.close();
-          expect(res.statusCode, HttpStatus.partialContent);
-
-          final builder = BytesBuilder(copy: false);
-          await for (final c in res) {
-            builder.add(c);
-          }
-          expect(builder.takeBytes(), orderedEquals(payload));
-
-          final stats = proxy.getStats(token);
-          expect(
-            stats.hedgeCount,
-            0,
-            reason: 'Global UID bucket throttle must suppress duplicate HoL hedging',
-          );
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
+        final stats = proxy.getStats(token);
+        expect(
+          stats.hedgeCount,
+          0,
+          reason:
+              'Global UID bucket throttle must suppress duplicate HoL hedging',
+        );
+      }, _DirectLoopbackHttpOverrides());
+    });
   });
 
   group('v1.0.27 AccountThrottleAutoSwitchGuard sliding window & CatVod proxy takeover', () {
-    test(
-      'triggers after >= 6s cumulative throttling inside 12s window including speed == 0 stalls and intermittent 1s play blips',
-      () {
-        final guard = AccountThrottleAutoSwitchGuard();
-        var t = 0;
-        bool step({
-          required bool isBuffering,
-          required double speedBps,
-          int activeWorkers = 6,
-        }) {
-          t += 500;
-          return guard.recordSample(
-            isBuffering: isBuffering,
-            speedBps: speedBps,
-            activeWorkers: activeWorkers,
-            timestampMs: t,
-          );
-        }
-
-        // 3s buffering at 400 KB/s (6 ticks = 3000ms)
-        for (var i = 0; i < 6; i++) {
-          expect(step(isBuffering: true, speedBps: 400 * 1024), isFalse);
-        }
-        // Brief 1s playback blip at 700 KB/s (2 ticks not throttled -> must NOT reset!)
-        expect(step(isBuffering: false, speedBps: 700 * 1024), isFalse);
-        expect(step(isBuffering: false, speedBps: 700 * 1024), isFalse);
-        // 3s total stall at speed == 0 KB/s while buffering (6 ticks = +3000ms -> 6000ms total -> TRIGGER!)
-        for (var i = 0; i < 5; i++) {
-          expect(step(isBuffering: true, speedBps: 0), isFalse);
-        }
-        expect(step(isBuffering: true, speedBps: 0), isTrue);
-
-        // Sustained healthy playback (>= 1.2 MB/s for 3 ticks) clears window.
-        guard.reset();
-        expect(step(isBuffering: true, speedBps: 300 * 1024), isFalse);
-        expect(guard.accumulatedThrottledMs, 500);
-        for (var i = 0; i < 3; i++) {
-          expect(step(isBuffering: false, speedBps: 2.0 * 1024 * 1024), isFalse);
-        }
-        expect(guard.accumulatedThrottledMs, 0);
-
-        // P1-1: Pause, slider scrub, error, or resolving must gate off sampling.
-        expect(
-          AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
-            isPlaying: false,
-            isDraggingSlider: false,
-            hasError: false,
-            isResolving: false,
-          ),
-          isFalse,
+    test('triggers after >= 6s cumulative throttling inside 12s window including speed == 0 stalls and intermittent 1s play blips', () {
+      final guard = AccountThrottleAutoSwitchGuard();
+      var t = 0;
+      bool step({
+        required bool isBuffering,
+        required double speedBps,
+        int activeWorkers = 6,
+      }) {
+        t += 500;
+        return guard.recordSample(
+          isBuffering: isBuffering,
+          speedBps: speedBps,
+          activeWorkers: activeWorkers,
+          timestampMs: t,
         );
-        expect(
-          AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
-            isPlaying: true,
-            isDraggingSlider: true,
-            hasError: false,
-            isResolving: false,
-          ),
-          isFalse,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
-            isPlaying: true,
-            isDraggingSlider: false,
-            hasError: true,
-            isResolving: false,
-          ),
-          isFalse,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
-            isPlaying: true,
-            isDraggingSlider: false,
-            hasError: false,
-            isResolving: false,
-          ),
-          isTrue,
-        );
+      }
 
-        // P1-1: Low-bitrate original video with ample forward buffer (e.g. 30s
-        // cached -> proxy backpressure slows speed to 300 KB/s) MUST NOT trigger!
-        guard.reset();
-        for (var i = 0; i < 20; i++) {
-          t += 500;
-          final trig = guard.recordSample(
-            isBuffering: false,
-            speedBps: 300 * 1024,
-            activeWorkers: 2,
-            bufferedAhead: const Duration(seconds: 30),
-            timestampMs: t,
-          );
-          expect(trig, isFalse);
-        }
-        expect(guard.accumulatedThrottledMs, 0);
+      // 3s buffering at 400 KB/s (6 ticks = 3000ms)
+      for (var i = 0; i < 6; i++) {
+        expect(step(isBuffering: true, speedBps: 400 * 1024), isFalse);
+      }
+      // Brief 1s playback blip at 700 KB/s (2 ticks not throttled -> must NOT reset!)
+      expect(step(isBuffering: false, speedBps: 700 * 1024), isFalse);
+      expect(step(isBuffering: false, speedBps: 700 * 1024), isFalse);
+      // 3s total stall at speed == 0 KB/s while buffering (6 ticks = +3000ms -> 6000ms total -> TRIGGER!)
+      for (var i = 0; i < 5; i++) {
+        expect(step(isBuffering: true, speedBps: 0), isFalse);
+      }
+      expect(step(isBuffering: true, speedBps: 0), isTrue);
 
-        // When forward buffer drops below 4s headroom while active speed stays
-        // < 650 KB/s, it still accumulates and triggers at >= 6s.
-        guard.reset();
-        for (var i = 0; i < 11; i++) {
-          t += 500;
-          expect(
-            guard.recordSample(
-              isBuffering: false,
-              speedBps: 350 * 1024,
-              activeWorkers: 6,
-              bufferedAhead: const Duration(seconds: 2),
-              timestampMs: t,
-            ),
-            isFalse,
-          );
-        }
+      // Sustained healthy playback (>= 1.2 MB/s for 3 ticks) clears window.
+      guard.reset();
+      expect(step(isBuffering: true, speedBps: 300 * 1024), isFalse);
+      expect(guard.accumulatedThrottledMs, 500);
+      for (var i = 0; i < 3; i++) {
+        expect(step(isBuffering: false, speedBps: 2.0 * 1024 * 1024), isFalse);
+      }
+      expect(guard.accumulatedThrottledMs, 0);
+
+      // P1-1: Pause, slider scrub, error, or resolving must gate off sampling.
+      expect(
+        AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
+          isPlaying: false,
+          isDraggingSlider: false,
+          hasError: false,
+          isResolving: false,
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
+          isPlaying: true,
+          isDraggingSlider: true,
+          hasError: false,
+          isResolving: false,
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
+          isPlaying: true,
+          isDraggingSlider: false,
+          hasError: true,
+          isResolving: false,
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.shouldSamplePlayback(
+          isPlaying: true,
+          isDraggingSlider: false,
+          hasError: false,
+          isResolving: false,
+        ),
+        isTrue,
+      );
+
+      // P1-1: Low-bitrate original video with ample forward buffer (e.g. 30s
+      // cached -> proxy backpressure slows speed to 300 KB/s) MUST NOT trigger!
+      guard.reset();
+      for (var i = 0; i < 20; i++) {
+        t += 500;
+        final trig = guard.recordSample(
+          isBuffering: false,
+          speedBps: 300 * 1024,
+          activeWorkers: 2,
+          bufferedAhead: const Duration(seconds: 30),
+          timestampMs: t,
+        );
+        expect(trig, isFalse);
+      }
+      expect(guard.accumulatedThrottledMs, 0);
+
+      // When forward buffer drops below 4s headroom while active speed stays
+      // < 650 KB/s, it still accumulates and triggers at >= 6s.
+      guard.reset();
+      for (var i = 0; i < 11; i++) {
         t += 500;
         expect(
           guard.recordSample(
@@ -1199,394 +1173,379 @@ void main() {
             bufferedAhead: const Duration(seconds: 2),
             timestampMs: t,
           ),
-          isTrue,
+          isFalse,
         );
-      },
-    );
+      }
+      t += 500;
+      expect(
+        guard.recordSample(
+          isBuffering: false,
+          speedBps: 350 * 1024,
+          activeWorkers: 6,
+          bufferedAhead: const Duration(seconds: 2),
+          timestampMs: t,
+        ),
+        isTrue,
+      );
+    });
 
-    test(
-      'findTranscodedFallbackIndex covers all resolutions, protects 原画 labels & strictly matches HTTP 429/403',
-      () {
-        final variants = <StreamVariant>[
-          const StreamVariant(
-            label: '4K 原画',
-            url: 'https://dl-pc-zb.pds.quark.cn/orig.mkv',
-            useLocalProxy: true,
-            isOriginalDownload: true,
-          ),
-          const StreamVariant(
-            label: '高清',
-            url: 'https://cdn.quark.cn/v2/fmp4_high.mp4',
-            useLocalProxy: true,
-            isTranscoded: true,
-          ),
-          const StreamVariant(
-            label: '标清',
-            url: 'https://cdn.quark.cn/v2/fmp4_normal.mp4',
-            useLocalProxy: true,
-            isTranscoded: true,
-          ),
-        ];
+    test('findTranscodedFallbackIndex covers all resolutions, protects 原画 labels & strictly matches HTTP 429/403', () {
+      final variants = <StreamVariant>[
+        const StreamVariant(
+          label: '4K 原画',
+          url: 'https://dl-pc-zb.pds.quark.cn/orig.mkv',
+          useLocalProxy: true,
+          isOriginalDownload: true,
+        ),
+        const StreamVariant(
+          label: '高清',
+          url: 'https://cdn.quark.cn/v2/fmp4_high.mp4',
+          useLocalProxy: true,
+          isTranscoded: true,
+        ),
+        const StreamVariant(
+          label: '标清',
+          url: 'https://cdn.quark.cn/v2/fmp4_normal.mp4',
+          useLocalProxy: true,
+          isTranscoded: true,
+        ),
+      ];
 
-        expect(
-          AccountThrottleAutoSwitchGuard.findTranscodedFallbackIndex(
-            variants,
-            currentIndex: 0,
-          ),
-          1,
-        );
+      expect(
+        AccountThrottleAutoSwitchGuard.findTranscodedFallbackIndex(
+          variants,
+          currentIndex: 0,
+        ),
+        1,
+      );
 
-        // P2: Untagged variants whose label contains `原画` must never be
-        // misclassified as transcoded streams.
-        expect(
-          AccountThrottleAutoSwitchGuard.isTranscodedVariant(
-            const StreamVariant(
-              label: '1080P 原画',
-              url: 'https://dl-pc-zb.pds.quark.cn/orig_1080.mkv',
+      // P2: Untagged variants whose label contains `原画` must never be
+      // misclassified as transcoded streams.
+      expect(
+        AccountThrottleAutoSwitchGuard.isTranscodedVariant(
+          const StreamVariant(
+            label: '1080P 原画',
+            url: 'https://dl-pc-zb.pds.quark.cn/orig_1080.mkv',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isTranscodedVariant(
+          const StreamVariant(
+            label: '4K 原画 流畅',
+            url: 'https://dl-pc-zb.pds.quark.cn/orig_4k.m3u8',
+          ),
+        ),
+        isFalse,
+      );
+
+      // P2: Strict HTTP/status 429/403 matching (no false matches on ports/timestamps).
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError(
+          'tcp: HTTP error 429 Too Many Requests',
+        ),
+        isTrue,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError(
+          'HTTP error 403 Forbidden',
+        ),
+        isTrue,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError('upstream status=429'),
+        isTrue,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError('403 Forbidden'),
+        isTrue,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError(
+          'Failed to recognize file format',
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError(
+          'Socket timeout at 14:03:429 on 127.0.0.1:4030',
+        ),
+        isFalse,
+      );
+      expect(
+        AccountThrottleAutoSwitchGuard.isRateLimitError(
+          'Audio packet pts=429 dropped after 403 ms',
+        ),
+        isFalse,
+      );
+    });
+
+    test('CatVod spider returning direct Quark/UC/Baidu cloud CDN URLs automatically enables useLocalProxy = true', () async {
+      expect(
+        SourceManager.isCloudDriveDirectStreamUrl(
+          'https://dl-pc-zb.pds.quark.cn/file/movie.mkv',
+        ),
+        isTrue,
+      );
+      expect(
+        SourceManager.isCloudDriveDirectStreamUrl(
+          'https://drive.uc.cn/1/clouddrive/file/abc.mp4',
+        ),
+        isTrue,
+      );
+      expect(
+        SourceManager.isCloudDriveDirectStreamUrl(
+          'https://d.pcs.baidu.com/file/xyz.mkv',
+        ),
+        isTrue,
+      );
+      expect(
+        SourceManager.isCloudDriveDirectStreamUrl(
+          'https://video.example.com/hls/index.m3u8',
+        ),
+        isFalse,
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final tempDir = Directory.systemTemp.createTempSync('cupox_catvod_pan_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final storage = StorageService(supportDirectory: tempDir);
+      await storage.init();
+
+      const catSite = SiteConfig(
+        key: 'cat_quark_direct',
+        name: '猫源夸克直出',
+        apiUrl: 'https://example.com/spider.js',
+      );
+      final stubCat = _StubCatVodDirectPanEngine(
+        const CatVodPlayResult(
+          url: 'https://dl-pc-zb.pds.quark.cn/direct/ep01.mkv',
+          headers: {'Cookie': '__puus=cat_tok'},
+          variants: [
+            StreamVariant(
+              label: '原画',
+              url: 'https://dl-pc-zb.pds.quark.cn/direct/ep01.mkv',
             ),
-          ),
-          isFalse,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isTranscodedVariant(
-            const StreamVariant(
-              label: '4K 原画 流畅',
-              url: 'https://dl-pc-zb.pds.quark.cn/orig_4k.m3u8',
+            StreamVariant(
+              label: '普通源',
+              url: 'https://cdn.example.com/normal.m3u8',
             ),
-          ),
-          isFalse,
-        );
+          ],
+        ),
+      );
+      final manager = SourceManager(storage: storage, catvodJsEngine: stubCat);
+      await manager.init();
+      await manager.addCustomSite(catSite);
 
-        // P2: Strict HTTP/status 429/403 matching (no false matches on ports/timestamps).
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError(
-            'tcp: HTTP error 429 Too Many Requests',
-          ),
-          isTrue,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError('HTTP error 403 Forbidden'),
-          isTrue,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError('upstream status=429'),
-          isTrue,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError('403 Forbidden'),
-          isTrue,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError(
-            'Failed to recognize file format',
-          ),
-          isFalse,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError(
-            'Socket timeout at 14:03:429 on 127.0.0.1:4030',
-          ),
-          isFalse,
-        );
-        expect(
-          AccountThrottleAutoSwitchGuard.isRateLimitError(
-            'Audio packet pts=429 dropped after 403 ms',
-          ),
-          isFalse,
-        );
-      },
-    );
-
-    test(
-      'CatVod spider returning direct Quark/UC/Baidu cloud CDN URLs automatically enables useLocalProxy = true',
-      () async {
-        expect(
-          SourceManager.isCloudDriveDirectStreamUrl(
-            'https://dl-pc-zb.pds.quark.cn/file/movie.mkv',
-          ),
-          isTrue,
-        );
-        expect(
-          SourceManager.isCloudDriveDirectStreamUrl(
-            'https://drive.uc.cn/1/clouddrive/file/abc.mp4',
-          ),
-          isTrue,
-        );
-        expect(
-          SourceManager.isCloudDriveDirectStreamUrl(
-            'https://d.pcs.baidu.com/file/xyz.mkv',
-          ),
-          isTrue,
-        );
-        expect(
-          SourceManager.isCloudDriveDirectStreamUrl(
-            'https://video.example.com/hls/index.m3u8',
-          ),
-          isFalse,
-        );
-
-        SharedPreferences.setMockInitialValues({});
-        final tempDir = Directory.systemTemp.createTempSync('cupox_catvod_pan_');
-        addTearDown(() => tempDir.deleteSync(recursive: true));
-        final storage = StorageService(supportDirectory: tempDir);
-        await storage.init();
-
-        const catSite = SiteConfig(
-          key: 'cat_quark_direct',
-          name: '猫源夸克直出',
-          apiUrl: 'https://example.com/spider.js',
-          type: SiteType.catvodJs,
-        );
-        final stubCat = _StubCatVodDirectPanEngine(
-          const CatVodPlayResult(
-            url: 'https://dl-pc-zb.pds.quark.cn/direct/ep01.mkv',
-            headers: {'Cookie': '__puus=cat_tok'},
-            variants: [
-              StreamVariant(
-                label: '原画',
-                url: 'https://dl-pc-zb.pds.quark.cn/direct/ep01.mkv',
-              ),
-              StreamVariant(
-                label: '普通源',
-                url: 'https://cdn.example.com/normal.m3u8',
-              ),
-            ],
-          ),
-        );
-        final manager = SourceManager(
-          storage: storage,
-          catvodJsEngine: stubCat,
-        );
-        await manager.init();
-        await manager.addCustomSite(catSite);
-
-        final resolved = await manager.resolveEpisodeStream(
-          const PlayEpisode(
-            name: '第01集',
-            url: 'vod_id_01',
-            siteKey: 'cat_quark_direct',
-            playFlag: '夸克',
-          ),
-        );
-        expect(resolved.useLocalProxy, isTrue);
-        expect(resolved.variants[0].useLocalProxy, isTrue);
-        expect(resolved.variants[1].useLocalProxy, isFalse);
-      },
-    );
+      final resolved = await manager.resolveEpisodeStream(
+        const PlayEpisode(
+          name: '第01集',
+          url: 'vod_id_01',
+          siteKey: 'cat_quark_direct',
+          playFlag: '夸克',
+        ),
+      );
+      expect(resolved.useLocalProxy, isTrue);
+      expect(resolved.variants[0].useLocalProxy, isTrue);
+      expect(resolved.variants[1].useLocalProxy, isFalse);
+    });
   });
 
   group('v1.0.28 DoH multi-edge Round-Robin & Quark/UC __puus serialization + clean headers', () {
-    test(
-      'DohResolver distributes multi-IP edge dials round-robin, fails over on dead IP, handles IPv6 & preserves single-IP behavior',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          final dohDio = Dio()
-            ..httpClientAdapter = _MockAdapter((options) async {
-              final host = options.queryParameters['name']?.toString() ?? '';
-              if (host == 'dl-multi.pds.quark.cn') {
-                return ResponseBody.fromString(
-                  jsonEncode({
-                    'Status': 0,
-                    'Answer': [
-                      {'type': 1, 'data': '114.80.10.1'},
-                      {'type': 1, 'data': '114.80.10.2'},
-                      {'type': 1, 'data': '114.80.10.3'},
-                    ],
-                  }),
-                  200,
-                );
-              }
-              if (host == 'dl-v6.pds.quark.cn') {
-                return ResponseBody.fromString(
-                  jsonEncode({
-                    'Status': 0,
-                    'Answer': [
-                      {'type': 28, 'data': '240e:928:1400::1'},
-                      {'type': 1, 'data': '114.80.10.9'},
-                    ],
-                  }),
-                  200,
-                );
-              }
+    test('DohResolver distributes multi-IP edge dials round-robin, fails over on dead IP, handles IPv6 & preserves single-IP behavior', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final dohDio = Dio()
+          ..httpClientAdapter = _MockAdapter((options) async {
+            final host = options.queryParameters['name']?.toString() ?? '';
+            if (host == 'dl-multi.pds.quark.cn') {
               return ResponseBody.fromString(
                 jsonEncode({
                   'Status': 0,
                   'Answer': [
-                    {'type': 1, 'data': '114.80.20.1'},
+                    {'type': 1, 'data': '114.80.10.1'},
+                    {'type': 1, 'data': '114.80.10.2'},
+                    {'type': 1, 'data': '114.80.10.3'},
                   ],
                 }),
                 200,
               );
-            });
-
-          // Spin up a local loopback HTTP server with `persistentConnection = false`
-          // so each `HttpClient.getUrl` opens a fresh socket via `connectionFactory`.
-          final edgeServer =
-              await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => edgeServer.close(force: true));
-          edgeServer.listen((req) async {
-            req.response.persistentConnection = false;
-            req.response.statusCode = HttpStatus.ok;
-            req.response.write('ok');
-            await req.response.close();
-          });
-
-          final dialedTargets = <String>[];
-          final dialedSources = <({String target, Object? source})>[];
-          final deadIps = <String>{};
-
-          final resolver = DohResolver(
-            dohDio: dohDio,
-            discoverInterfaces: () async => [
-              (name: 'en0', address: InternetAddress('192.168.1.50')),
-            ],
-            socketStartConnect: (host, port, {sourceAddress}) async {
-              final target = host.toString();
-              dialedTargets.add(target);
-              dialedSources.add((target: target, source: sourceAddress));
-              if (deadIps.contains(target)) {
-                throw SocketException('Simulated timeout/refused on $target');
-              }
-              return Socket.startConnect(
-                InternetAddress.loopbackIPv4,
-                edgeServer.port,
-              );
-            },
-          );
-
-          final client = HttpClient();
-          addTearDown(() => client.close(force: true));
-          resolver.configureDirectHttpClient(client, directAll: true);
-
-          Future<void> fetchOnce(String url) async {
-            final req = await client.getUrl(Uri.parse(url));
-            req.persistentConnection = false;
-            final res = await req.close();
-            await res.drain<void>();
-            expect(res.statusCode, HttpStatus.ok);
-          }
-
-          // 1. Round-Robin across 3 healthy edge IPs over 6 dials -> each hit twice!
-          for (var i = 0; i < 6; i++) {
-            await fetchOnce('http://dl-multi.pds.quark.cn/file.mkv');
-          }
-          expect(
-            dialedTargets.take(6).toList(),
-            [
-              '114.80.10.1',
-              '114.80.10.2',
-              '114.80.10.3',
-              '114.80.10.1',
-              '114.80.10.2',
-              '114.80.10.3',
-            ],
-          );
-
-          // 2. When 114.80.10.1 fails, automatically switches to next healthy IP
-          //    and skips 114.80.10.1 during cooldown!
-          dialedTargets.clear();
-          deadIps.add('114.80.10.1');
-          for (var i = 0; i < 3; i++) {
-            await fetchOnce('http://dl-multi.pds.quark.cn/file.mkv');
-          }
-          // First dial tries 114.80.10.1 (fails) -> switches to 114.80.10.2;
-          // subsequent dials skip 114.80.10.1 and alternate 114.80.10.3 / 114.80.10.2.
-          expect(dialedTargets.first, '114.80.10.1');
-          expect(dialedTargets[1], '114.80.10.2');
-          expect(
-            dialedTargets.skip(2).every((ip) => ip != '114.80.10.1'),
-            isTrue,
-          );
-
-          // 3. Single-IP list preserves exact single-IP behavior.
-          dialedTargets.clear();
-          await fetchOnce('http://dl-single.pds.quark.cn/file.mkv');
-          expect(dialedTargets, ['114.80.20.1']);
-
-          // 4. IPv6 edge IP never receives an IPv4 sourceAddress binding.
-          dialedSources.clear();
-          deadIps.add('114.80.10.9');
-          await fetchOnce('http://dl-v6.pds.quark.cn/file.mkv');
-          final v6Attempt = dialedSources.firstWhere(
-            (e) => e.target == '240e:928:1400::1',
-          );
-          expect(v6Attempt.source, isNull);
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
-
-    test(
-      'Quark & UC strictly serialize file/download before v2/play (no __puus race) and omit redundant Origin header',
-      () async {
-        // Static header check: clean PG/OpenList headers without Origin.
-        final qHeaders = QuarkDriveEngine.playbackHeadersFor('__pus=u1; __puus=p1');
-        expect(
-          qHeaders.keys.map((k) => k.toLowerCase()),
-          isNot(contains('origin')),
-        );
-        expect(qHeaders['Referer'], 'https://pan.quark.cn/');
-        expect(qHeaders['Cookie'], '__pus=u1; __puus=p1');
-        expect(qHeaders['User-Agent'], contains('quark-cloud-drive/2.5.20'));
-
-        final ucHeaders = UcDriveEngine.playbackHeadersFor('__pus=u2; __puus=p2');
-        expect(
-          ucHeaders.keys.map((k) => k.toLowerCase()),
-          isNot(contains('origin')),
-        );
-        expect(ucHeaders['Referer'], 'https://drive.uc.cn/');
-        expect(ucHeaders['Cookie'], '__pus=u2; __puus=p2');
-
-        // Live serialization check on QuarkDriveEngine.resolveDirectStream:
-        // `file/download` intentionally takes 35ms and returns `__puus=from_dl`.
-        // `v2/play` must NOT start until `file/download` finishes, must send
-        // `__puus=from_dl`, and even if `v2/play` rolls `__puus=from_play`,
-        // original stream headers keep `__puus=from_dl` without overwrite!
-        final callOrder = <String>[];
-        String? playRequestCookie;
-        bool sawOriginOnAnyCall = false;
-        final persistedCookies = <String>[];
-
-        final dio = Dio()
-          ..httpClientAdapter = _MockAdapter((options) async {
-            if (options.headers.keys.any((k) => k.toLowerCase() == 'origin')) {
-              sawOriginOnAnyCall = true;
             }
-            final u = options.uri.toString();
-            if (u.contains('pan.quark.cn/account/info')) {
-              return ResponseBody.fromString(
-                jsonEncode({'success': true, 'data': {'nickname': 'SeqUser'}}),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/member')) {
+            if (host == 'dl-v6.pds.quark.cn') {
               return ResponseBody.fromString(
                 jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': {'member_type': 'NORMAL'},
+                  'Status': 0,
+                  'Answer': [
+                    {'type': 28, 'data': '240e:928:1400::1'},
+                    {'type': 1, 'data': '114.80.10.9'},
+                  ],
                 }),
                 200,
               );
             }
-            if (u.contains('/1/clouddrive/file/sort')) {
-              if (u.contains('pdir_fid=0')) {
-                return ResponseBody.fromString(
-                  jsonEncode({
-                    'status': 200,
-                    'code': 0,
-                    'data': {
-                      'list': [
-                        {
-                          'fid': 'dir_temp',
-                          'file_name': QuarkDriveEngine.tempFolderName,
-                          'dir': true,
-                        },
-                      ],
-                    },
-                  }),
-                  200,
-                );
-              }
+            return ResponseBody.fromString(
+              jsonEncode({
+                'Status': 0,
+                'Answer': [
+                  {'type': 1, 'data': '114.80.20.1'},
+                ],
+              }),
+              200,
+            );
+          });
+
+        // Spin up a local loopback HTTP server with `persistentConnection = false`
+        // so each `HttpClient.getUrl` opens a fresh socket via `connectionFactory`.
+        final edgeServer = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        addTearDown(() => edgeServer.close(force: true));
+        edgeServer.listen((req) async {
+          req.response.persistentConnection = false;
+          req.response.statusCode = HttpStatus.ok;
+          req.response.write('ok');
+          await req.response.close();
+        });
+
+        final dialedTargets = <String>[];
+        final dialedSources = <({String target, Object? source})>[];
+        final deadIps = <String>{};
+
+        final resolver = DohResolver(
+          dohDio: dohDio,
+          discoverInterfaces: () async => [
+            (name: 'en0', address: InternetAddress('192.168.1.50')),
+          ],
+          socketStartConnect: (host, port, {sourceAddress}) async {
+            final target = host.toString();
+            dialedTargets.add(target);
+            dialedSources.add((target: target, source: sourceAddress));
+            if (deadIps.contains(target)) {
+              throw SocketException('Simulated timeout/refused on $target');
+            }
+            return Socket.startConnect(
+              InternetAddress.loopbackIPv4,
+              edgeServer.port,
+            );
+          },
+        );
+
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        resolver.configureDirectHttpClient(client, directAll: true);
+
+        Future<void> fetchOnce(String url) async {
+          final req = await client.getUrl(Uri.parse(url));
+          req.persistentConnection = false;
+          final res = await req.close();
+          await res.drain<void>();
+          expect(res.statusCode, HttpStatus.ok);
+        }
+
+        // 1. Round-Robin across 3 healthy edge IPs over 6 dials -> each hit twice!
+        for (var i = 0; i < 6; i++) {
+          await fetchOnce('http://dl-multi.pds.quark.cn/file.mkv');
+        }
+        expect(dialedTargets.take(6).toList(), [
+          '114.80.10.1',
+          '114.80.10.2',
+          '114.80.10.3',
+          '114.80.10.1',
+          '114.80.10.2',
+          '114.80.10.3',
+        ]);
+
+        // 2. When 114.80.10.1 fails, automatically switches to next healthy IP
+        //    and skips 114.80.10.1 during cooldown!
+        dialedTargets.clear();
+        deadIps.add('114.80.10.1');
+        for (var i = 0; i < 3; i++) {
+          await fetchOnce('http://dl-multi.pds.quark.cn/file.mkv');
+        }
+        // First dial tries 114.80.10.1 (fails) -> switches to 114.80.10.2;
+        // subsequent dials skip 114.80.10.1 and alternate 114.80.10.3 / 114.80.10.2.
+        expect(dialedTargets.first, '114.80.10.1');
+        expect(dialedTargets[1], '114.80.10.2');
+        expect(
+          dialedTargets.skip(2).every((ip) => ip != '114.80.10.1'),
+          isTrue,
+        );
+
+        // 3. Single-IP list preserves exact single-IP behavior.
+        dialedTargets.clear();
+        await fetchOnce('http://dl-single.pds.quark.cn/file.mkv');
+        expect(dialedTargets, ['114.80.20.1']);
+
+        // 4. IPv6 edge IP never receives an IPv4 sourceAddress binding.
+        dialedSources.clear();
+        deadIps.add('114.80.10.9');
+        await fetchOnce('http://dl-v6.pds.quark.cn/file.mkv');
+        final v6Attempt = dialedSources.firstWhere(
+          (e) => e.target == '240e:928:1400::1',
+        );
+        expect(v6Attempt.source, isNull);
+      }, _DirectLoopbackHttpOverrides());
+    });
+
+    test('Quark & UC strictly serialize file/download before v2/play (no __puus race) and omit redundant Origin header', () async {
+      // Static header check: clean PG/OpenList headers without Origin.
+      final qHeaders = QuarkDriveEngine.playbackHeadersFor(
+        '__pus=u1; __puus=p1',
+      );
+      expect(
+        qHeaders.keys.map((k) => k.toLowerCase()),
+        isNot(contains('origin')),
+      );
+      expect(qHeaders['Referer'], 'https://pan.quark.cn/');
+      expect(qHeaders['Cookie'], '__pus=u1; __puus=p1');
+      expect(qHeaders['User-Agent'], contains('quark-cloud-drive/2.5.20'));
+
+      final ucHeaders = UcDriveEngine.playbackHeadersFor('__pus=u2; __puus=p2');
+      expect(
+        ucHeaders.keys.map((k) => k.toLowerCase()),
+        isNot(contains('origin')),
+      );
+      expect(ucHeaders['Referer'], 'https://drive.uc.cn/');
+      expect(ucHeaders['Cookie'], '__pus=u2; __puus=p2');
+
+      // Live serialization check on QuarkDriveEngine.resolveDirectStream:
+      // `file/download` intentionally takes 35ms and returns `__puus=from_dl`.
+      // `v2/play` must NOT start until `file/download` finishes, must send
+      // `__puus=from_dl`, and even if `v2/play` rolls `__puus=from_play`,
+      // original stream headers keep `__puus=from_dl` without overwrite!
+      final callOrder = <String>[];
+      String? playRequestCookie;
+      bool sawOriginOnAnyCall = false;
+      final persistedCookies = <String>[];
+
+      final dio = Dio()
+        ..httpClientAdapter = _MockAdapter((options) async {
+          if (options.headers.keys.any((k) => k.toLowerCase() == 'origin')) {
+            sawOriginOnAnyCall = true;
+          }
+          final u = options.uri.toString();
+          if (u.contains('pan.quark.cn/account/info')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'success': true,
+                'data': {'nickname': 'SeqUser'},
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/member')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {'member_type': 'NORMAL'},
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/sort')) {
+            if (u.contains('pdir_fid=0')) {
               return ResponseBody.fromString(
                 jsonEncode({
                   'status': 200,
@@ -1594,10 +1553,9 @@ void main() {
                   'data': {
                     'list': [
                       {
-                        'fid': 'saved_seq_01',
-                        'pdir_fid': 'dir_temp',
-                        'file_name': 'SeqMovie.4K.mkv',
-                        'dir': false,
+                        'fid': 'dir_temp',
+                        'file_name': QuarkDriveEngine.tempFolderName,
+                        'dir': true,
                       },
                     ],
                   },
@@ -1605,177 +1563,152 @@ void main() {
                 200,
               );
             }
-            if (u.contains('/1/clouddrive/file/download')) {
-              callOrder.add('download:start');
-              await Future<void>.delayed(const Duration(milliseconds: 35));
-              callOrder.add('download:end');
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': [
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'list': [
                     {
-                      'download_url':
-                          'https://dl-pc-zb.pds.quark.cn/file/seq_original.mkv',
+                      'fid': 'saved_seq_01',
+                      'pdir_fid': 'dir_temp',
+                      'file_name': 'SeqMovie.4K.mkv',
+                      'dir': false,
                     },
                   ],
-                }),
-                200,
-                headers: {
-                  'set-cookie': ['__puus=from_dl; Path=/; HttpOnly'],
                 },
-              );
-            }
-            if (u.contains('/1/clouddrive/file/v2/play')) {
-              callOrder.add('play:start');
-              playRequestCookie = options.headers['Cookie']?.toString();
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': {
-                    'video_list': [
-                      {
-                        'resolution': 'high',
-                        'video_info': {
-                          'url': 'https://cdn.quark.cn/v2/seq_high.m3u8',
-                        },
-                      },
-                    ],
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/download')) {
+            callOrder.add('download:start');
+            await Future<void>.delayed(const Duration(milliseconds: 35));
+            callOrder.add('download:end');
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': [
+                  {
+                    'download_url':
+                        'https://dl-pc-zb.pds.quark.cn/file/seq_original.mkv',
                   },
-                }),
-                200,
-                headers: {
-                  'set-cookie': ['__puus=from_play; Path=/; HttpOnly'],
+                ],
+              }),
+              200,
+              headers: {
+                'set-cookie': ['__puus=from_dl; Path=/; HttpOnly'],
+              },
+            );
+          }
+          if (u.contains('/1/clouddrive/file/v2/play')) {
+            callOrder.add('play:start');
+            playRequestCookie = options.headers['Cookie']?.toString();
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'video_list': [
+                    {
+                      'resolution': 'high',
+                      'video_info': {
+                        'url': 'https://cdn.quark.cn/v2/seq_high.m3u8',
+                      },
+                    },
+                  ],
                 },
-              );
-            }
-            return ResponseBody.fromString('{"status":200,"code":0}', 200);
-          });
+              }),
+              200,
+              headers: {
+                'set-cookie': ['__puus=from_play; Path=/; HttpOnly'],
+              },
+            );
+          }
+          return ResponseBody.fromString('{"status":200,"code":0}', 200);
+        });
 
-        final engine = QuarkDriveEngine(
-          httpClient: cupo_http.HttpClient(dio: dio),
-          transcodeRetryDelay: Duration.zero,
-        );
-        final stream = await engine.resolveDirectStream(
-          pwdId: 'pwd_seq',
-          passcode: '',
-          fid: 'f_seq',
-          shareFidToken: 'tok_seq',
-          fileName: 'SeqMovie.4K.mkv',
-          cookie: '__pus=user_seq; __puus=initial_old',
-          stoken: 'st_seq',
-          onCookieUpdated: (updated) async {
-            persistedCookies.add(updated);
-          },
-        );
+      final engine = QuarkDriveEngine(
+        httpClient: cupo_http.HttpClient(dio: dio),
+        transcodeRetryDelay: Duration.zero,
+      );
+      final stream = await engine.resolveDirectStream(
+        pwdId: 'pwd_seq',
+        passcode: '',
+        fid: 'f_seq',
+        shareFidToken: 'tok_seq',
+        fileName: 'SeqMovie.4K.mkv',
+        cookie: '__pus=user_seq; __puus=initial_old',
+        stoken: 'st_seq',
+        onCookieUpdated: (updated) async {
+          persistedCookies.add(updated);
+        },
+      );
 
-        expect(sawOriginOnAnyCall, isFalse);
-        expect(callOrder, ['download:start', 'download:end', 'play:start']);
-        expect(playRequestCookie, contains('__puus=from_dl'));
-        // Original stream locks `file/download`'s __puus without being overwritten
-        // by `v2/play`, while transcoded variant receives `from_play`.
-        expect(stream.headers['Cookie'], contains('__puus=from_dl'));
-        expect(
-          stream.headers.keys.map((k) => k.toLowerCase()),
-          isNot(contains('origin')),
-        );
-        expect(stream.variants.first.headers['Cookie'], contains('__puus=from_dl'));
-        expect(stream.variants[1].headers['Cookie'], contains('__puus=from_play'));
-        expect(persistedCookies.last, contains('__puus=from_play'));
-      },
-    );
+      expect(sawOriginOnAnyCall, isFalse);
+      expect(callOrder, ['download:start', 'download:end', 'play:start']);
+      expect(playRequestCookie, contains('__puus=from_dl'));
+      // Original stream locks `file/download`'s __puus without being overwritten
+      // by `v2/play`, while transcoded variant receives `from_play`.
+      expect(stream.headers['Cookie'], contains('__puus=from_dl'));
+      expect(
+        stream.headers.keys.map((k) => k.toLowerCase()),
+        isNot(contains('origin')),
+      );
+      expect(
+        stream.variants.first.headers['Cookie'],
+        contains('__puus=from_dl'),
+      );
+      expect(
+        stream.variants[1].headers['Cookie'],
+        contains('__puus=from_play'),
+      );
+      expect(persistedCookies.last, contains('__puus=from_play'));
+    });
   });
 
   group('v1.0.28 Review P1/P2 fixes (64KB AIMD 429 cooldown/2MB, DoH Pass1 budget, VIP 21002 0-retry, 512KB hot lookahead)', () {
-    test(
-      'P1-1: 64KB micro-chunk AIMD forbids climbing during 429 cooldown, resets on repeat 429 & requires >= 2 MB (32x64KB) post-cooldown to climb',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          // 5 MB payload = 80 exact 64 KB chunks.
-          // Chunks 0..3 hit 429 at t=0 (32 -> 16, starts 3s cooldown).
-          // While inside cooldown (first 24 clean 64KB chunks = 1.5 MB),
-          // effectiveConcurrency MUST stay locked at 16 (zero climb!).
-          // Then advance clock past cooldown: next 32 clean 64KB chunks (2 MB)
-          // unlock a single +1 climb (16 -> 17), never oscillating back to 32!
-          const chunkSz = 64 * 1024;
-          const totalSize = chunkSz * 80; // 5 MB
-          final payload = Uint8List(totalSize);
-          for (var i = 0; i < totalSize; i += 251) {
-            payload[i] = (i * 17 + 5) & 0xFF;
-          }
+    test('P1-1: 64KB micro-chunk AIMD forbids climbing during 429 cooldown, resets on repeat 429 & requires >= 2 MB (32x64KB) post-cooldown to climb', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        // 5 MB payload = 80 exact 64 KB chunks.
+        // Chunks 0..3 hit 429 at t=0 (32 -> 16, starts 3s cooldown).
+        // While inside cooldown (first 24 clean 64KB chunks = 1.5 MB),
+        // effectiveConcurrency MUST stay locked at 16 (zero climb!).
+        // Then advance clock past cooldown: next 32 clean 64KB chunks (2 MB)
+        // unlock a single +1 climb (16 -> 17), never oscillating back to 32!
+        const chunkSz = 64 * 1024;
+        const totalSize = chunkSz * 80; // 5 MB
+        final payload = Uint8List(totalSize);
+        for (var i = 0; i < totalSize; i += 251) {
+          payload[i] = (i * 17 + 5) & 0xFF;
+        }
 
-          var fakeNow = DateTime(2026, 12, 16, 14, 0, 0);
-          var injectedInitial429s = 0;
-          var injectedRepeat429 = false;
-          var cleanServed = 0;
-          int? effAfterCooldownCleanChunks;
-          int? effAfterPostCooldown30Chunks;
+        var fakeNow = DateTime(2026, 12, 16, 14, 0, 0);
+        var injectedInitial429s = 0;
+        var injectedRepeat429 = false;
+        var cleanServed = 0;
+        int? effAfterCooldownCleanChunks;
+        int? effAfterPostCooldown30Chunks;
 
-          final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => upstream.close(force: true));
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => upstream.close(force: true));
 
-          late LocalStreamProxy proxy;
-          String? streamToken;
+        late LocalStreamProxy proxy;
+        String? streamToken;
 
-          upstream.listen((req) async {
-            final res = req.response;
-            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
-            final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
-            final start = m != null ? int.parse(m.group(1)!) : 0;
-            final end = (m != null && (m.group(2) ?? '').isNotEmpty)
-                ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
-                : totalSize - 1;
-            final len = end - start + 1;
+        upstream.listen((req) async {
+          final res = req.response;
+          final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
+          final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
+          final start = m != null ? int.parse(m.group(1)!) : 0;
+          final end = (m != null && (m.group(2) ?? '').isNotEmpty)
+              ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
+              : totalSize - 1;
+          final len = end - start + 1;
 
-            // Initial 4 KB probe succeeds immediately.
-            if (len <= 4096) {
-              res.statusCode = HttpStatus.partialContent;
-              res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
-              res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-              res.headers.set(
-                HttpHeaders.contentRangeHeader,
-                'bytes $start-$end/$totalSize',
-              );
-              res.headers.set(HttpHeaders.contentLengthHeader, '$len');
-              res.add(Uint8List.sublistView(payload, start, end + 1));
-              await res.close();
-              return;
-            }
-
-            // First 4 requests get 429 -> drops 32 -> 16 (cooldown 3s).
-            if (injectedInitial429s < 4) {
-              injectedInitial429s++;
-              res.statusCode = HttpStatus.tooManyRequests;
-              res.headers.contentType = ContentType.json;
-              res.write('{"code":429}');
-              await res.close();
-              return;
-            }
-
-            // Inject another 429 inside cooldown after 10 clean chunks to verify
-            // repeat 429 resets progress without double-halving inside cooldown.
-            if (!injectedRepeat429 && cleanServed == 10) {
-              injectedRepeat429 = true;
-              res.statusCode = HttpStatus.tooManyRequests;
-              res.headers.contentType = ContentType.json;
-              res.write('{"code":429}');
-              await res.close();
-              return;
-            }
-
-            cleanServed++;
-            if (cleanServed == 24 && streamToken != null) {
-              effAfterCooldownCleanChunks =
-                  proxy.getStats(streamToken).effectiveConcurrency;
-              // Now advance clock past the 3s cooldown!
-              fakeNow = fakeNow.add(const Duration(seconds: 4));
-            } else if (cleanServed == 52 && streamToken != null) {
-              // 28 chunks post-cooldown (< 32 chunks / 2 MB) -> still 16!
-              effAfterPostCooldown30Chunks =
-                  proxy.getStats(streamToken).effectiveConcurrency;
-            }
-
+          // Initial 4 KB probe succeeds immediately.
+          if (len <= 4096) {
             res.statusCode = HttpStatus.partialContent;
             res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
             res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
@@ -1786,308 +1719,218 @@ void main() {
             res.headers.set(HttpHeaders.contentLengthHeader, '$len');
             res.add(Uint8List.sublistView(payload, start, end + 1));
             await res.close();
-          });
-
-          proxy = LocalStreamProxy(
-            clock: () => fakeNow,
-            isDesktopOverride: true,
-            probeReadBytes: 4096,
-            backoffCooldown: const Duration(seconds: 3),
-          );
-          addTearDown(proxy.dispose);
-
-          final proxyUri = await proxy.registerStream(
-            upstreamUrl: 'http://127.0.0.1:${upstream.port}/aimd_64k.mkv',
-            headers: const {
-              'Cookie': '__puus=aimd64k',
-              'Referer': 'https://pan.quark.cn/',
-            },
-            isVip: false,
-          );
-          streamToken = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
-
-          final client = HttpClient()..autoUncompress = false;
-          addTearDown(() => client.close(force: true));
-
-          final req = await client.getUrl(proxyUri);
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
-          final res = await req.close();
-          final builder = BytesBuilder(copy: false);
-          await for (final c in res) {
-            builder.add(c);
+            return;
           }
-          expect(builder.takeBytes(), orderedEquals(payload));
 
-          // During cooldown (even after 24 clean 64KB chunks), MUST NOT climb!
-          expect(effAfterCooldownCleanChunks, 16);
-          // Before 32 post-cooldown 64KB chunks (2 MB), MUST NOT climb!
-          expect(effAfterPostCooldown30Chunks, 16);
-          // After 56 post-cooldown 64KB chunks (3.5 MB -> 1 full 2 MB step),
-          // climbs gradually by +1 (16 -> 17), never jumping back to 32!
-          final finalStats = proxy.getStats(streamToken);
-          expect(finalStats.effectiveConcurrency, 17);
-          expect(finalStats.maxConcurrency, 32);
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
+          // First 4 requests get 429 -> drops 32 -> 16 (cooldown 3s).
+          if (injectedInitial429s < 4) {
+            injectedInitial429s++;
+            res.statusCode = HttpStatus.tooManyRequests;
+            res.headers.contentType = ContentType.json;
+            res.write('{"code":429}');
+            await res.close();
+            return;
+          }
 
-    test(
-      'P1-2: DoH Pass 1 physical-NIC bind tries at most 2 IPs within <= 5s budget and immediately falls through to Pass 2 unbound',
-      () async {
-        expect(DohResolver.maxPass1PhysicalBindIps, 2);
-        expect(DohResolver.pass1PhysicalBindBudget, const Duration(seconds: 5));
+          // Inject another 429 inside cooldown after 10 clean chunks to verify
+          // repeat 429 resets progress without double-halving inside cooldown.
+          if (!injectedRepeat429 && cleanServed == 10) {
+            injectedRepeat429 = true;
+            res.statusCode = HttpStatus.tooManyRequests;
+            res.headers.contentType = ContentType.json;
+            res.write('{"code":429}');
+            await res.close();
+            return;
+          }
 
-        await HttpOverrides.runWithHttpOverrides(() async {
-          final dohDio = Dio()
-            ..httpClientAdapter = _MockAdapter((options) async {
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'Status': 0,
-                  'Answer': [
-                    {'type': 1, 'data': '114.80.30.1'},
-                    {'type': 1, 'data': '114.80.30.2'},
-                    {'type': 1, 'data': '114.80.30.3'},
-                    {'type': 1, 'data': '114.80.30.4'},
-                  ],
-                }),
-                200,
-              );
-            });
+          cleanServed++;
+          if (cleanServed == 24 && streamToken != null) {
+            effAfterCooldownCleanChunks = proxy
+                .getStats(streamToken)
+                .effectiveConcurrency;
+            // Now advance clock past the 3s cooldown!
+            fakeNow = fakeNow.add(const Duration(seconds: 4));
+          } else if (cleanServed == 52 && streamToken != null) {
+            // 28 chunks post-cooldown (< 32 chunks / 2 MB) -> still 16!
+            effAfterPostCooldown30Chunks = proxy
+                .getStats(streamToken)
+                .effectiveConcurrency;
+          }
 
-          final edgeServer =
-              await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => edgeServer.close(force: true));
-          edgeServer.listen((req) async {
-            req.response.persistentConnection = false;
-            req.response.statusCode = HttpStatus.ok;
-            req.response.write('pass2_ok');
-            await req.response.close();
-          });
-
-          final pass1Dialed = <String>[];
-          final pass2Dialed = <String>[];
-
-          final resolver = DohResolver(
-            dohDio: dohDio,
-            pass1Budget: const Duration(milliseconds: 350),
-            edgeDialTimeout: const Duration(milliseconds: 220),
-            discoverInterfaces: () async => [
-              (name: 'en0', address: InternetAddress('192.168.1.50')),
-            ],
-            socketStartConnect: (host, port, {sourceAddress}) async {
-              final target = host.toString();
-              if (sourceAddress != null) {
-                pass1Dialed.add(target);
-                // Simulate blackholed physical NIC bind that hangs indefinitely
-                // until cancelled by the Pass 1 timeout/budget!
-                final hung = Completer<Socket>();
-                return ConnectionTask.fromSocket(hung.future, () {});
-              }
-              pass2Dialed.add(target);
-              return Socket.startConnect(
-                InternetAddress.loopbackIPv4,
-                edgeServer.port,
-              );
-            },
+          res.statusCode = HttpStatus.partialContent;
+          res.headers.set(HttpHeaders.contentTypeHeader, 'video/x-matroska');
+          res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          res.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$totalSize',
           );
+          res.headers.set(HttpHeaders.contentLengthHeader, '$len');
+          res.add(Uint8List.sublistView(payload, start, end + 1));
+          await res.close();
+        });
 
-          final client = HttpClient();
-          addTearDown(() => client.close(force: true));
-          resolver.configureDirectHttpClient(client, directAll: true);
+        proxy = LocalStreamProxy(
+          clock: () => fakeNow,
+          isDesktopOverride: true,
+          probeReadBytes: 4096,
+          backoffCooldown: const Duration(seconds: 3),
+        );
+        addTearDown(proxy.dispose);
 
-          final sw = Stopwatch()..start();
-          final req = await client.getUrl(
-            Uri.parse('http://dl-budget.pds.quark.cn/file.mkv'),
-          );
-          req.persistentConnection = false;
-          final res = await req.close();
-          final body = await utf8.decodeStream(res);
-          sw.stop();
+        final proxyUri = await proxy.registerStream(
+          upstreamUrl: 'http://127.0.0.1:${upstream.port}/aimd_64k.mkv',
+          headers: const {
+            'Cookie': '__puus=aimd64k',
+            'Referer': 'https://pan.quark.cn/',
+          },
+          isVip: false,
+        );
+        streamToken = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
 
-          expect(res.statusCode, HttpStatus.ok);
-          expect(body, 'pass2_ok');
-          // Pass 1 tried at most 2 IPs and NEVER touched IP 3 or IP 4!
-          expect(pass1Dialed.length, lessThanOrEqualTo(2));
-          expect(pass1Dialed, ['114.80.30.1', '114.80.30.2']);
-          // Pass 2 unbound succeeded immediately on the first candidate!
-          expect(pass2Dialed, ['114.80.30.1']);
-          // Total wall time stayed tightly bounded near 350ms Pass 1 budget!
-          expect(sw.elapsedMilliseconds, lessThan(1200));
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
+        final client = HttpClient()..autoUncompress = false;
+        addTearDown(() => client.close(force: true));
 
-    test(
-      'P2-1: True VIP with original direct URL skips v2/play 21002 retry with 0 sleep for instant 4K first frame; non-VIP caps at 1 short retry -> play/project',
-      () async {
-        final futureMs = DateTime.now()
-            .add(const Duration(days: 60))
-            .millisecondsSinceEpoch;
-        var vipPlayCalls = 0;
-        var vipProjectCalls = 0;
+        final req = await client.getUrl(proxyUri);
+        req.headers.set(HttpHeaders.rangeHeader, 'bytes=0-');
+        final res = await req.close();
+        final builder = BytesBuilder(copy: false);
+        await for (final c in res) {
+          builder.add(c);
+        }
+        expect(builder.takeBytes(), orderedEquals(payload));
 
-        final vipDio = Dio()
+        // During cooldown (even after 24 clean 64KB chunks), MUST NOT climb!
+        expect(effAfterCooldownCleanChunks, 16);
+        // Before 32 post-cooldown 64KB chunks (2 MB), MUST NOT climb!
+        expect(effAfterPostCooldown30Chunks, 16);
+        // After 56 post-cooldown 64KB chunks (3.5 MB -> 1 full 2 MB step),
+        // climbs gradually by +1 (16 -> 17), never jumping back to 32!
+        final finalStats = proxy.getStats(streamToken);
+        expect(finalStats.effectiveConcurrency, 17);
+        expect(finalStats.maxConcurrency, 32);
+      }, _DirectLoopbackHttpOverrides());
+    });
+
+    test('P1-2: DoH Pass 1 physical-NIC bind tries at most 2 IPs within <= 5s budget and immediately falls through to Pass 2 unbound', () async {
+      expect(DohResolver.maxPass1PhysicalBindIps, 2);
+      expect(DohResolver.pass1PhysicalBindBudget, const Duration(seconds: 5));
+
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final dohDio = Dio()
           ..httpClientAdapter = _MockAdapter((options) async {
-            final u = options.uri.toString();
-            if (u.contains('pan.quark.cn/account/info')) {
-              return ResponseBody.fromString(
-                jsonEncode({'success': true, 'data': {'nickname': 'FastVip'}}),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/member')) {
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': {
-                    'member_type': 'SUPER_VIP',
-                    'super_vip_exp_at': futureMs,
-                    'member_status': {'SUPER_VIP': 'PAID'},
-                  },
-                }),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/sort')) {
-              if (u.contains('pdir_fid=0')) {
-                return ResponseBody.fromString(
-                  jsonEncode({
-                    'status': 200,
-                    'code': 0,
-                    'data': {
-                      'list': [
-                        {
-                          'fid': 'dir_temp',
-                          'file_name': QuarkDriveEngine.tempFolderName,
-                          'dir': true,
-                        },
-                      ],
-                    },
-                  }),
-                  200,
-                );
-              }
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': {
-                    'list': [
-                      {
-                        'fid': 'vip_fid_01',
-                        'pdir_fid': 'dir_temp',
-                        'file_name': 'VipFast.4K.mkv',
-                        'dir': false,
-                      },
-                    ],
-                  },
-                }),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/download')) {
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': [
-                    {'download_url': 'https://dl-pc.pds.quark.cn/vip_4k.mkv'},
-                  ],
-                }),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/v2/play/project')) {
-              vipProjectCalls++;
-              return ResponseBody.fromString(
-                '{"status":200,"code":0,"data":{"video_list":[]}}',
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/v2/play')) {
-              vipPlayCalls++;
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 21002,
-                  'message': 'video is transcoding',
-                }),
-                200,
-              );
-            }
-            return ResponseBody.fromString('{"status":200,"code":0}', 200);
+            return ResponseBody.fromString(
+              jsonEncode({
+                'Status': 0,
+                'Answer': [
+                  {'type': 1, 'data': '114.80.30.1'},
+                  {'type': 1, 'data': '114.80.30.2'},
+                  {'type': 1, 'data': '114.80.30.3'},
+                  {'type': 1, 'data': '114.80.30.4'},
+                ],
+              }),
+              200,
+            );
           });
 
-        // Use real 600ms retry delay to prove True VIP waits 0ms!
-        final vipEngine = QuarkDriveEngine(
-          httpClient: cupo_http.HttpClient(dio: vipDio),
-          transcodeRetryDelay: const Duration(milliseconds: 600),
+        final edgeServer = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
         );
+        addTearDown(() => edgeServer.close(force: true));
+        edgeServer.listen((req) async {
+          req.response.persistentConnection = false;
+          req.response.statusCode = HttpStatus.ok;
+          req.response.write('pass2_ok');
+          await req.response.close();
+        });
+
+        final pass1Dialed = <String>[];
+        final pass2Dialed = <String>[];
+
+        final resolver = DohResolver(
+          dohDio: dohDio,
+          pass1Budget: const Duration(milliseconds: 350),
+          edgeDialTimeout: const Duration(milliseconds: 220),
+          discoverInterfaces: () async => [
+            (name: 'en0', address: InternetAddress('192.168.1.50')),
+          ],
+          socketStartConnect: (host, port, {sourceAddress}) async {
+            final target = host.toString();
+            if (sourceAddress != null) {
+              pass1Dialed.add(target);
+              // Simulate blackholed physical NIC bind that hangs indefinitely
+              // until cancelled by the Pass 1 timeout/budget!
+              final hung = Completer<Socket>();
+              return ConnectionTask.fromSocket(hung.future, () {});
+            }
+            pass2Dialed.add(target);
+            return Socket.startConnect(
+              InternetAddress.loopbackIPv4,
+              edgeServer.port,
+            );
+          },
+        );
+
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        resolver.configureDirectHttpClient(client, directAll: true);
+
         final sw = Stopwatch()..start();
-        final vipStream = await vipEngine.resolveDirectStream(
-          pwdId: 'pwd_vip_fast',
-          passcode: '',
-          fid: 'f_vip_fast',
-          shareFidToken: 'tok_vip_fast',
-          fileName: 'VipFast.4K.mkv',
-          cookie: '__pus=vip_fast_01',
-          stoken: 'st_vip_fast',
+        final req = await client.getUrl(
+          Uri.parse('http://dl-budget.pds.quark.cn/file.mkv'),
         );
+        req.persistentConnection = false;
+        final res = await req.close();
+        final body = await utf8.decodeStream(res);
         sw.stop();
 
-        expect(vipStream.isVip, isTrue);
-        expect(vipStream.url, 'https://dl-pc.pds.quark.cn/vip_4k.mkv');
-        expect(vipPlayCalls, 1);
-        expect(vipProjectCalls, 0);
-        expect(
-          sw.elapsedMilliseconds,
-          lessThan(300),
-          reason: 'True VIP with original URL must not sleep on 21002 retry',
-        );
+        expect(res.statusCode, HttpStatus.ok);
+        expect(body, 'pass2_ok');
+        // Pass 1 tried at most 2 IPs and NEVER touched IP 3 or IP 4!
+        expect(pass1Dialed.length, lessThanOrEqualTo(2));
+        expect(pass1Dialed, ['114.80.30.1', '114.80.30.2']);
+        // Pass 2 unbound succeeded immediately on the first candidate!
+        expect(pass2Dialed, ['114.80.30.1']);
+        // Total wall time stayed tightly bounded near 350ms Pass 1 budget!
+        expect(sw.elapsedMilliseconds, lessThan(1200));
+      }, _DirectLoopbackHttpOverrides());
+    });
 
-        // Non-VIP with original URL + persistent 21002: at most 1 short retry
-        // (capped <= 500ms) then immediate fallback to `v2/play/project`.
-        var freePlayCalls = 0;
-        var freeProjectCalls = 0;
-        final freeDio = Dio()
-          ..httpClientAdapter = _MockAdapter((options) async {
-            final u = options.uri.toString();
-            if (u.contains('pan.quark.cn/account/info')) {
-              return ResponseBody.fromString(
-                jsonEncode({'success': true, 'data': {'nickname': 'FreeFast'}}),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/member')) {
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': {'member_type': 'NORMAL'},
-                }),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/sort')) {
-              if (u.contains('pdir_fid=0')) {
-                return ResponseBody.fromString(
-                  jsonEncode({
-                    'status': 200,
-                    'code': 0,
-                    'data': {
-                      'list': [
-                        {
-                          'fid': 'dir_temp',
-                          'file_name': QuarkDriveEngine.tempFolderName,
-                          'dir': true,
-                        },
-                      ],
-                    },
-                  }),
-                  200,
-                );
-              }
+    test('P2-1: True VIP with original direct URL skips v2/play 21002 retry with 0 sleep for instant 4K first frame; non-VIP caps at 1 short retry -> play/project', () async {
+      final futureMs = DateTime.now()
+          .add(const Duration(days: 60))
+          .millisecondsSinceEpoch;
+      var vipPlayCalls = 0;
+      var vipProjectCalls = 0;
+
+      final vipDio = Dio()
+        ..httpClientAdapter = _MockAdapter((options) async {
+          final u = options.uri.toString();
+          if (u.contains('pan.quark.cn/account/info')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'success': true,
+                'data': {'nickname': 'FastVip'},
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/member')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'member_type': 'SUPER_VIP',
+                  'super_vip_exp_at': futureMs,
+                  'member_status': {'SUPER_VIP': 'PAID'},
+                },
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/sort')) {
+            if (u.contains('pdir_fid=0')) {
               return ResponseBody.fromString(
                 jsonEncode({
                   'status': 200,
@@ -2095,10 +1938,9 @@ void main() {
                   'data': {
                     'list': [
                       {
-                        'fid': 'free_fid_01',
-                        'pdir_fid': 'dir_temp',
-                        'file_name': 'FreeFast.4K.mkv',
-                        'dir': false,
+                        'fid': 'dir_temp',
+                        'file_name': QuarkDriveEngine.tempFolderName,
+                        'dir': true,
                       },
                     ],
                   },
@@ -2106,31 +1948,122 @@ void main() {
                 200,
               );
             }
-            if (u.contains('/1/clouddrive/file/download')) {
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 0,
-                  'data': [
-                    {'download_url': 'https://dl-pc.pds.quark.cn/free_orig.mkv'},
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'list': [
+                    {
+                      'fid': 'vip_fid_01',
+                      'pdir_fid': 'dir_temp',
+                      'file_name': 'VipFast.4K.mkv',
+                      'dir': false,
+                    },
                   ],
-                }),
-                200,
-              );
-            }
-            if (u.contains('/1/clouddrive/file/v2/play/project')) {
-              freeProjectCalls++;
+                },
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/download')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': [
+                  {'download_url': 'https://dl-pc.pds.quark.cn/vip_4k.mkv'},
+                ],
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/v2/play/project')) {
+            vipProjectCalls++;
+            return ResponseBody.fromString(
+              '{"status":200,"code":0,"data":{"video_list":[]}}',
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/v2/play')) {
+            vipPlayCalls++;
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 21002,
+                'message': 'video is transcoding',
+              }),
+              200,
+            );
+          }
+          return ResponseBody.fromString('{"status":200,"code":0}', 200);
+        });
+
+      // Use real 600ms retry delay to prove True VIP waits 0ms!
+      final vipEngine = QuarkDriveEngine(
+        httpClient: cupo_http.HttpClient(dio: vipDio),
+        transcodeRetryDelay: const Duration(milliseconds: 600),
+      );
+      final sw = Stopwatch()..start();
+      final vipStream = await vipEngine.resolveDirectStream(
+        pwdId: 'pwd_vip_fast',
+        passcode: '',
+        fid: 'f_vip_fast',
+        shareFidToken: 'tok_vip_fast',
+        fileName: 'VipFast.4K.mkv',
+        cookie: '__pus=vip_fast_01',
+        stoken: 'st_vip_fast',
+      );
+      sw.stop();
+
+      expect(vipStream.isVip, isTrue);
+      expect(vipStream.url, 'https://dl-pc.pds.quark.cn/vip_4k.mkv');
+      expect(vipPlayCalls, 1);
+      expect(vipProjectCalls, 0);
+      expect(
+        sw.elapsedMilliseconds,
+        lessThan(300),
+        reason: 'True VIP with original URL must not sleep on 21002 retry',
+      );
+
+      // Non-VIP with original URL + persistent 21002: at most 1 short retry
+      // (capped <= 500ms) then immediate fallback to `v2/play/project`.
+      var freePlayCalls = 0;
+      var freeProjectCalls = 0;
+      final freeDio = Dio()
+        ..httpClientAdapter = _MockAdapter((options) async {
+          final u = options.uri.toString();
+          if (u.contains('pan.quark.cn/account/info')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'success': true,
+                'data': {'nickname': 'FreeFast'},
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/member')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {'member_type': 'NORMAL'},
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/sort')) {
+            if (u.contains('pdir_fid=0')) {
               return ResponseBody.fromString(
                 jsonEncode({
                   'status': 200,
                   'code': 0,
                   'data': {
-                    'video_list': [
+                    'list': [
                       {
-                        'resolution': 'high',
-                        'video_info': {
-                          'url': 'https://cdn.quark.cn/v2/project_fast.m3u8',
-                        },
+                        'fid': 'dir_temp',
+                        'file_name': QuarkDriveEngine.tempFolderName,
+                        'dir': true,
                       },
                     ],
                   },
@@ -2138,122 +2071,179 @@ void main() {
                 200,
               );
             }
-            if (u.contains('/1/clouddrive/file/v2/play')) {
-              freePlayCalls++;
-              return ResponseBody.fromString(
-                jsonEncode({
-                  'status': 200,
-                  'code': 21002,
-                  'message': 'video is transcoding',
-                }),
-                200,
-              );
-            }
-            return ResponseBody.fromString('{"status":200,"code":0}', 200);
-          });
-
-        final freeEngine = QuarkDriveEngine(
-          httpClient: cupo_http.HttpClient(dio: freeDio),
-          transcodeRetryDelay: const Duration(milliseconds: 50),
-        );
-        final freeStream = await freeEngine.resolveDirectStream(
-          pwdId: 'pwd_free_fast',
-          passcode: '',
-          fid: 'f_free_fast',
-          shareFidToken: 'tok_free_fast',
-          fileName: 'FreeFast.4K.mkv',
-          cookie: '__pus=free_fast_01',
-          stoken: 'st_free_fast',
-        );
-        expect(freeStream.url, 'https://dl-pc.pds.quark.cn/free_orig.mkv');
-        expect(freePlayCalls, 2); // 1 initial + at most 1 short retry
-        expect(freeProjectCalls, 1);
-        expect(freeStream.variants[1].url, 'https://cdn.quark.cn/v2/project_fast.m3u8');
-      },
-    );
-
-    test(
-      'P2-2: bounded 512 KB Range requests (AVPlayer style) preserve hot lookahead prefetch under 64 KB micro-chunks',
-      () async {
-        await HttpOverrides.runWithHttpOverrides(() async {
-          const totalSize = 2 * 1024 * 1024; // 2 MB
-          final payload = Uint8List(totalSize);
-          for (var i = 0; i < totalSize; i += 137) {
-            payload[i] = (i * 31 + 9) & 0xFF;
-          }
-
-          final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-          addTearDown(() => upstream.close(force: true));
-          upstream.listen((req) async {
-            final res = req.response;
-            final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
-            final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
-            final start = m != null ? int.parse(m.group(1)!) : 0;
-            final end = (m != null && (m.group(2) ?? '').isNotEmpty)
-                ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
-                : totalSize - 1;
-            res.statusCode = HttpStatus.partialContent;
-            res.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
-            res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-            res.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes $start-$end/$totalSize',
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'list': [
+                    {
+                      'fid': 'free_fid_01',
+                      'pdir_fid': 'dir_temp',
+                      'file_name': 'FreeFast.4K.mkv',
+                      'dir': false,
+                    },
+                  ],
+                },
+              }),
+              200,
             );
-            res.headers.set(HttpHeaders.contentLengthHeader, '${end - start + 1}');
-            res.add(Uint8List.sublistView(payload, start, end + 1));
-            await res.close();
-          });
-
-          final proxy = LocalStreamProxy(
-            clock: () => DateTime(2026, 12, 16, 14, 0),
-            isDesktopOverride: true,
-            probeReadBytes: 4096,
-          );
-          addTearDown(proxy.dispose);
-
-          final proxyUri = await proxy.registerStream(
-            upstreamUrl: 'http://127.0.0.1:${upstream.port}/avplayer_64k.mp4',
-            headers: const {
-              'Cookie': '__puus=avplayer_tok',
-              'Referer': 'https://pan.quark.cn/',
-            },
-            isVip: false,
-          );
-          final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
-
-          final client = HttpClient()..autoUncompress = false;
-          addTearDown(() => client.close(force: true));
-
-          Future<Uint8List> fetchSlice(int start, int end) async {
-            final req = await client.getUrl(proxyUri);
-            req.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
-            final res = await req.close();
-            expect(res.statusCode, HttpStatus.partialContent);
-            final b = BytesBuilder(copy: false);
-            await for (final c in res) {
-              b.add(c);
-            }
-            return b.takeBytes();
           }
+          if (u.contains('/1/clouddrive/file/download')) {
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': [
+                  {'download_url': 'https://dl-pc.pds.quark.cn/free_orig.mkv'},
+                ],
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/v2/play/project')) {
+            freeProjectCalls++;
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 0,
+                'data': {
+                  'video_list': [
+                    {
+                      'resolution': 'high',
+                      'video_info': {
+                        'url': 'https://cdn.quark.cn/v2/project_fast.m3u8',
+                      },
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (u.contains('/1/clouddrive/file/v2/play')) {
+            freePlayCalls++;
+            return ResponseBody.fromString(
+              jsonEncode({
+                'status': 200,
+                'code': 21002,
+                'message': 'video is transcoding',
+              }),
+              200,
+            );
+          }
+          return ResponseBody.fromString('{"status":200,"code":0}', 200);
+        });
 
-          // Fetch first bounded 512 KB slice -> triggers hot lookahead for next 512 KB!
-          final slice1 = await fetchSlice(0, 512 * 1024 - 1);
-          expect(slice1, orderedEquals(Uint8List.sublistView(payload, 0, 512 * 1024)));
+      final freeEngine = QuarkDriveEngine(
+        httpClient: cupo_http.HttpClient(dio: freeDio),
+        transcodeRetryDelay: const Duration(milliseconds: 50),
+      );
+      final freeStream = await freeEngine.resolveDirectStream(
+        pwdId: 'pwd_free_fast',
+        passcode: '',
+        fid: 'f_free_fast',
+        shareFidToken: 'tok_free_fast',
+        fileName: 'FreeFast.4K.mkv',
+        cookie: '__pus=free_fast_01',
+        stoken: 'st_free_fast',
+      );
+      expect(freeStream.url, 'https://dl-pc.pds.quark.cn/free_orig.mkv');
+      expect(freePlayCalls, 2); // 1 initial + at most 1 short retry
+      expect(freeProjectCalls, 1);
+      expect(
+        freeStream.variants[1].url,
+        'https://cdn.quark.cn/v2/project_fast.m3u8',
+      );
+    });
 
-          // Wait briefly for 8 x 64 KB lookahead pieces to populate hot cache.
-          await Future<void>.delayed(const Duration(milliseconds: 120));
+    test('P2-2: bounded 512 KB Range requests (AVPlayer style) preserve hot lookahead prefetch under 64 KB micro-chunks', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        const totalSize = 2 * 1024 * 1024; // 2 MB
+        final payload = Uint8List(totalSize);
+        for (var i = 0; i < totalSize; i += 137) {
+          payload[i] = (i * 31 + 9) & 0xFF;
+        }
 
-          // Fetch second bounded 512 KB slice -> MUST hit shared hot cache in <1ms!
-          final slice2 = await fetchSlice(512 * 1024, 1024 * 1024 - 1);
-          expect(
-            slice2,
-            orderedEquals(Uint8List.sublistView(payload, 512 * 1024, 1024 * 1024)),
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => upstream.close(force: true));
+        upstream.listen((req) async {
+          final res = req.response;
+          final rangeHeader = req.headers.value(HttpHeaders.rangeHeader) ?? '';
+          final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
+          final start = m != null ? int.parse(m.group(1)!) : 0;
+          final end = (m != null && (m.group(2) ?? '').isNotEmpty)
+              ? int.parse(m.group(2)!).clamp(start, totalSize - 1)
+              : totalSize - 1;
+          res.statusCode = HttpStatus.partialContent;
+          res.headers.set(HttpHeaders.contentTypeHeader, 'video/mp4');
+          res.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+          res.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/$totalSize',
           );
-          final stats = proxy.getStats(token);
-          expect(stats.chunkSize, 65536);
-          expect(stats.hotCacheHits, greaterThanOrEqualTo(1));
-        }, _DirectLoopbackHttpOverrides());
-      },
-    );
+          res.headers.set(
+            HttpHeaders.contentLengthHeader,
+            '${end - start + 1}',
+          );
+          res.add(Uint8List.sublistView(payload, start, end + 1));
+          await res.close();
+        });
+
+        final proxy = LocalStreamProxy(
+          clock: () => DateTime(2026, 12, 16, 14, 0),
+          isDesktopOverride: true,
+          probeReadBytes: 4096,
+        );
+        addTearDown(proxy.dispose);
+
+        final proxyUri = await proxy.registerStream(
+          upstreamUrl: 'http://127.0.0.1:${upstream.port}/avplayer_64k.mp4',
+          headers: const {
+            'Cookie': '__puus=avplayer_tok',
+            'Referer': 'https://pan.quark.cn/',
+          },
+          isVip: false,
+        );
+        final token = LocalStreamProxy.tokenFromUrl(proxyUri.toString());
+
+        final client = HttpClient()..autoUncompress = false;
+        addTearDown(() => client.close(force: true));
+
+        Future<Uint8List> fetchSlice(int start, int end) async {
+          final req = await client.getUrl(proxyUri);
+          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
+          final res = await req.close();
+          expect(res.statusCode, HttpStatus.partialContent);
+          final b = BytesBuilder(copy: false);
+          await for (final c in res) {
+            b.add(c);
+          }
+          return b.takeBytes();
+        }
+
+        // Fetch first bounded 512 KB slice -> triggers hot lookahead for next 512 KB!
+        final slice1 = await fetchSlice(0, 512 * 1024 - 1);
+        expect(
+          slice1,
+          orderedEquals(Uint8List.sublistView(payload, 0, 512 * 1024)),
+        );
+
+        // Wait briefly for 8 x 64 KB lookahead pieces to populate hot cache.
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+
+        // Fetch second bounded 512 KB slice -> MUST hit shared hot cache in <1ms!
+        final slice2 = await fetchSlice(512 * 1024, 1024 * 1024 - 1);
+        expect(
+          slice2,
+          orderedEquals(
+            Uint8List.sublistView(payload, 512 * 1024, 1024 * 1024),
+          ),
+        );
+        final stats = proxy.getStats(token);
+        expect(stats.chunkSize, 65536);
+        expect(stats.hotCacheHits, greaterThanOrEqualTo(1));
+      }, _DirectLoopbackHttpOverrides());
+    });
   });
 }

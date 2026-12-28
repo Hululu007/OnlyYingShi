@@ -124,9 +124,7 @@ abstract final class TitleCleaner {
     best = best.replaceAll(_multiSpace, ' ').replaceAll(_edgeDecor, '').trim();
     // Strip leading emoji/symbol prefixes (☁️⭐📌) — the rail already
     // renders its own type icon, the prefix only ate a line.
-    best = best
-        .replaceFirst(RegExp(r'^[^\u4e00-\u9fffA-Za-z0-9]+'), '')
-        .trim();
+    best = best.replaceFirst(RegExp(r'^[^\u4e00-\u9fffA-Za-z0-9]+'), '').trim();
     if (best.isEmpty) {
       best = raw.replaceAll(_angleTag, '').trim();
     }
@@ -171,7 +169,10 @@ abstract final class TitleCleaner {
     if (quality.isNotEmpty) return quality.take(2).join(' ');
     final year = RegExp(r'(19|20)\d{2}').firstMatch(s);
     // Drop rating-source noise (IMDb/豆瓣 + number) — score badge owns it.
-    s = s.replaceAll(RegExp(r'(IMDb|豆瓣|评分)\s*[:：]?\s*[0-9.]*', caseSensitive: false), ' ');
+    s = s.replaceAll(
+      RegExp(r'(IMDb|豆瓣|评分)\s*[:：]?\s*[0-9.]*', caseSensitive: false),
+      ' ',
+    );
     s = s.replaceAll(_multiSpace, ' ').replaceAll(_remarkEdgeSep, '').trim();
     if (s.isEmpty) return year?.group(0) ?? '';
     if (year != null && s.startsWith(year.group(0)!)) return year.group(0)!;
@@ -186,12 +187,6 @@ abstract final class TitleCleaner {
     final s = raw.trim();
     if (s.isEmpty) return false;
     return !_zeroRemark.hasMatch(s);
-  }
-
-  static bool isPureRatingRemark(String raw) {
-    if (raw.trim().isEmpty) return false;
-    final s = raw.trim().replaceAll(_angleTag, '').trim();
-    return s.isNotEmpty && _pureRatingRemark.hasMatch(s);
   }
 
   /// Returns true when [remarks] duplicates [genres] (for example,

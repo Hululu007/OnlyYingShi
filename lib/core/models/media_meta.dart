@@ -37,7 +37,6 @@ class MediaMeta {
   final bool isMiss;
 
   bool get isTempFailure => source == sourceTempFailure;
-  bool get hasValidBackdrop => backdropUrl.trim().isNotEmpty;
   bool get hasValidRating => rating > 0.05;
 
   bool isExpired([int? nowMs]) {
@@ -49,18 +48,18 @@ class MediaMeta {
   }
 
   factory MediaMeta.miss(String cleanTitle) => MediaMeta(
-        cleanTitle: cleanTitle,
-        cachedAt: DateTime.now().millisecondsSinceEpoch,
-        source: sourceMiss,
-        isMiss: true,
-      );
+    cleanTitle: cleanTitle,
+    cachedAt: DateTime.now().millisecondsSinceEpoch,
+    source: sourceMiss,
+    isMiss: true,
+  );
 
   factory MediaMeta.tempFailure(String cleanTitle) => MediaMeta(
-        cleanTitle: cleanTitle,
-        cachedAt: DateTime.now().millisecondsSinceEpoch,
-        source: sourceTempFailure,
-        isMiss: true,
-      );
+    cleanTitle: cleanTitle,
+    cachedAt: DateTime.now().millisecondsSinceEpoch,
+    source: sourceTempFailure,
+    isMiss: true,
+  );
 
   MediaMeta copyWith({
     String? cleanTitle,
@@ -93,19 +92,19 @@ class MediaMeta {
   }
 
   Map<String, dynamic> toJson() => {
-        'cleanTitle': cleanTitle,
-        'doubanId': doubanId,
-        'backdropUrl': backdropUrl,
-        'posterUrl': posterUrl,
-        'rating': rating,
-        'year': year,
-        'genres': genres,
-        'overview': overview,
-        'clearLogoUrl': clearLogoUrl,
-        'cachedAt': cachedAt,
-        'source': source,
-        'isMiss': isMiss,
-      };
+    'cleanTitle': cleanTitle,
+    'doubanId': doubanId,
+    'backdropUrl': backdropUrl,
+    'posterUrl': posterUrl,
+    'rating': rating,
+    'year': year,
+    'genres': genres,
+    'overview': overview,
+    'clearLogoUrl': clearLogoUrl,
+    'cachedAt': cachedAt,
+    'source': source,
+    'isMiss': isMiss,
+  };
 
   factory MediaMeta.fromJson(Map<String, dynamic> json) {
     final rawGenres = json['genres'];

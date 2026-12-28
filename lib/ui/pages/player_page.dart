@@ -39,6 +39,7 @@ import '../theme/cupo_theme.dart';
 import '../widgets/danmaku_overlay.dart';
 import '../widgets/dlna_cast_widgets.dart';
 import '../widgets/episode_picker_widgets.dart';
+import '../widgets/media_badge_chip.dart';
 import '../widgets/player_touch_gesture_layer.dart';
 import '../widgets/tv_focusable.dart';
 
@@ -6021,48 +6022,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  /// Persistent media badges (4K/HDR/杜比/码率/帧率） at top-right,
-  /// visible even when the OSD auto-hides (v1.2.0: previously only
-  /// inside the top OSD bar, so users never saw them).
+  /// Media badges (4K/HDR/杜比/码率/帧率） at top-right, shown and
+  /// hidden together with the control OSD on tap (v1.2.1: not
+  /// resident — v1.2.0 kept them always on screen). Same fade/slide
+  /// timing as the top/bottom bars; lock screen hides via _showOsd.
   Widget _buildMediaBadgeRow() {
-    if (!_showMediaBadges || _mediaBadges.isEmpty || _isScreenLocked) {
+    if (!_showMediaBadges || _mediaBadges.isEmpty) {
       return const SizedBox.shrink();
     }
     return IgnorePointer(
       child: SafeArea(
-        child: AnimatedPadding(
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-          padding: EdgeInsets.fromLTRB(12, _showOsd ? 72 : 12, 12, 0),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 72, 12, 0),
           child: Align(
             alignment: Alignment.topRight,
-            child: Wrap(
-              key: const ValueKey('player_media_badges'),
-              alignment: WrapAlignment.end,
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final badge in _mediaBadges)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: CupoColors.hairline),
-                    ),
-                    child: Text(
-                      badge,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
+            child: AnimatedOpacity(
+              key: const ValueKey('player_media_badges_opacity'),
+              opacity: _showOsd ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: AnimatedSlide(
+                offset: _showOsd ? Offset.zero : const Offset(0, -0.35),
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                child: Wrap(
+                  key: const ValueKey('player_media_badges'),
+                  alignment: WrapAlignment.end,
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final badge in _mediaBadges)
+                      MediaBadgeChip(label: badge),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

@@ -67,6 +67,14 @@ class BrowsePageState extends State<BrowsePage>
   double _swipeRaw = 0;
   bool _swipeAnimating = false;
 
+  /// Pill highlight cross-fade while swiping (v1.2.1): 0 = current
+  /// category fully highlighted, 1 = neighbour fully highlighted.
+  /// Frozen during the commit slide-out, reset at the switch, and
+  /// eased back with the content on rebound.
+  double _swipePillProgress = 0;
+  int _swipePillDelta = 0;
+  bool _swipeCommitting = false;
+
   String _selectedTypeId = '';
   String _settledTypeId = '';
   String _lastSourceId = '';
@@ -80,8 +88,6 @@ class BrowsePageState extends State<BrowsePage>
   bool _hasMore = true;
   bool _filterOpen = false;
 
-  bool get filterActive => _filterOpen || !_filters.isEmpty;
-  int get filterActiveCount => _filters.activeCount;
   void toggleFilter() {
     _guardSettledCategoryBeforeFilter();
     if (_filterOpen) {
@@ -469,7 +475,16 @@ class BrowsePageState extends State<BrowsePage>
   void _onSwipeDragStart(DragStartDetails _) {
     _swipeAnim.stop();
     _swipeAnimating = false;
+    _swipeCommitting = false;
     _swipeRaw = _swipeOffset.value;
+    _syncSwipePill(_swipeOffset.value);
+  }
+
+  void _syncSwipePill(double offset) {
+    _swipePillDelta = offset < 0 ? 1 : -1;
+    _swipePillProgress = _canSwipeTo(_swipePillDelta)
+        ? (offset.abs() / 180).clamp(0.0, 1.0)
+        : 0;
   }
 
   void _onSwipeDragUpdate(DragUpdateDetails details) {
@@ -480,6 +495,7 @@ class BrowsePageState extends State<BrowsePage>
     _swipeOffset.value = _canSwipeTo(delta)
         ? _swipeRaw.clamp(-420.0, 420.0)
         : (_swipeRaw * 0.35).clamp(-90.0, 90.0);
+    _syncSwipePill(_swipeOffset.value);
   }
 
   void _animateSwipeOffset(
@@ -494,7 +510,11 @@ class BrowsePageState extends State<BrowsePage>
       begin: _swipeOffset.value,
       end: target,
     ).animate(CurvedAnimation(parent: _swipeAnim, curve: curve));
-    void listener() => _swipeOffset.value = _swipeTween!.value;
+    void listener() {
+      _swipeOffset.value = _swipeTween!.value;
+      if (!_swipeCommitting) _syncSwipePill(_swipeOffset.value);
+    }
+
     _swipeTween!.addListener(listener);
     _swipeAnimating = true;
     _swipeAnim.forward(from: 0).whenComplete(() {
@@ -521,6 +541,7 @@ class BrowsePageState extends State<BrowsePage>
     }
     final categories = widget.sourceManager.homeData.categories;
     final next = _categoryIndex + delta;
+    _swipeCommitting = true;
     _animateSwipeOffset(
       delta > 0 ? -width : width,
       duration: const Duration(milliseconds: 190),
@@ -539,9 +560,14 @@ class BrowsePageState extends State<BrowsePage>
             curve: Curves.easeOutCubic,
           );
         }
+        _swipePillProgress = 0;
         _swipeOffset.value = delta > 0 ? width : -width;
         _swipeRaw = _swipeOffset.value;
-        _animateSwipeOffset(0, duration: const Duration(milliseconds: 280));
+        _animateSwipeOffset(
+          0,
+          duration: const Duration(milliseconds: 280),
+          onDone: () => _swipeCommitting = false,
+        );
       },
     );
   }
@@ -923,131 +949,165 @@ class BrowsePageState extends State<BrowsePage>
             if (categories.isNotEmpty)
               SliverToBoxAdapter(
                 key: const ValueKey('browse_category_strip'),
-                child: Padding(
-                  padding: EdgeInsets.only(top: preview == null ? topInset : 0),
-                  child: SizedBox(
-                    height: 56,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: ListView.separated(
-                            controller: _categoryScrollController,
-                            scrollDirection: Axis.horizontal,
-                            padding: EdgeInsets.fromLTRB(leftPad, 9, 16, 9),
-                            itemCount: categories.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 10),
-                            itemBuilder: (_, idx) {
-                              final cat = categories[idx];
-                              final selected = cat.typeId == _selectedTypeId;
-                              return CupoFocusPill(
-                                key: ValueKey('browse_cat_${cat.typeId}'),
-                                focusNode: _nodeForCategory(cat.typeId),
-                                label: cat.typeName,
-                                selected: selected,
-                                autoSelectOnFocus: true,
-                                autoSelectDelay: const Duration(
-                                  milliseconds: 280,
-                                ),
-                                onKeyEvent: _handleTopBarKeyEvent,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 15,
-                                  vertical: 8,
-                                ),
-                                onSelect: () {
-                                  if (cat.typeId == _selectedTypeId) {
-                                    _markCurrentCategorySettled();
-                                    if (_filterOpen) {
-                                      _focusFilterRow(0);
-                                    } else {
-                                      _openFilterDrawer(focusFirst: true);
-                                    }
-                                  } else {
-                                    _selectCategory(cat.typeId);
-                                  }
+                // Tags never displace while swiping (v1.2.1): the
+                // counter-transform cancels the whole-page content
+                // transform for the strip, only the selected pill
+                // highlight cross-fades to the neighbour.
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _swipeOffset,
+                  builder: (_, offset, _) => Transform.translate(
+                    key: const ValueKey('browse_category_strip_transform'),
+                    offset: Offset(-offset, 0),
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        top: preview == null ? topInset : 0,
+                      ),
+                      child: SizedBox(
+                        height: 56,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ListView.separated(
+                                controller: _categoryScrollController,
+                                scrollDirection: Axis.horizontal,
+                                padding: EdgeInsets.fromLTRB(leftPad, 9, 16, 9),
+                                itemCount: categories.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 10),
+                                itemBuilder: (_, idx) {
+                                  final cat = categories[idx];
+                                  final selected =
+                                      cat.typeId == _selectedTypeId;
+                                  final t = _swipePillProgress;
+                                  final isNeighbour =
+                                      idx == _categoryIndex + _swipePillDelta;
+                                  return Transform.scale(
+                                    scale: selected
+                                        ? 1 - 0.02 * t
+                                        : (isNeighbour ? 1 + 0.04 * t : 1),
+                                    child: CupoFocusPill(
+                                      key: ValueKey('browse_cat_${cat.typeId}'),
+                                      focusNode: _nodeForCategory(cat.typeId),
+                                      label: cat.typeName,
+                                      selected: selected,
+                                      autoSelectOnFocus: true,
+                                      autoSelectDelay: const Duration(
+                                        milliseconds: 280,
+                                      ),
+                                      onKeyEvent: _handleTopBarKeyEvent,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 15,
+                                        vertical: 8,
+                                      ),
+                                      selectedColor: Color.lerp(
+                                        CupoColors.red,
+                                        CupoColors.surface,
+                                        t,
+                                      )!,
+                                      backgroundColor: isNeighbour
+                                          ? Color.lerp(
+                                              CupoColors.surface,
+                                              CupoColors.red,
+                                              t,
+                                            )!
+                                          : CupoColors.surface,
+                                      onSelect: () {
+                                        if (cat.typeId == _selectedTypeId) {
+                                          _markCurrentCategorySettled();
+                                          if (_filterOpen) {
+                                            _focusFilterRow(0);
+                                          } else {
+                                            _openFilterDrawer(focusFirst: true);
+                                          }
+                                        } else {
+                                          _selectCategory(cat.typeId);
+                                        }
+                                      },
+                                    ),
+                                  );
                                 },
-                              );
-                            },
-                          ),
-                        ),
-                        if (widget.sourceManager.isMultiRepo)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: CupoFocusPill(
-                              key: const ValueKey(
-                                'browse_quick_switch_repo_btn',
                               ),
-                              label: '换仓',
-                              selected: false,
-                              autoSelectOnFocus: false,
-                              onKeyEvent: _handleTopBarKeyEvent,
-                              leading: const Icon(
-                                Icons.layers_rounded,
-                                size: 14,
-                                color: CupoColors.gold,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 8,
-                              ),
-                              onSelect: _showMultiRepoSwitcher,
                             ),
-                          ),
-                        if (isWide) const SizedBox(width: 4),
-                        if (isWide)
-                          Padding(
-                            padding: EdgeInsets.only(right: rightPad),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: CupoColors.canvas,
-                                borderRadius: BorderRadius.circular(999),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: CupoColors.canvas,
-                                    blurRadius: 8,
-                                    spreadRadius: 4,
+                            if (widget.sourceManager.isMultiRepo)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: CupoFocusPill(
+                                  key: const ValueKey(
+                                    'browse_quick_switch_repo_btn',
                                   ),
-                                ],
-                              ),
-                              child: CupoFocusPill(
-                                key: const ValueKey('browse_filter_toggle'),
-                                focusNode: _filterToggleNode,
-                                label: _filters.isEmpty
-                                    ? '筛选'
-                                    : '筛选 · ${_filters.activeCount}',
-                                selected: _filterOpen || !_filters.isEmpty,
-                                autoSelectOnFocus: false,
-                                onFocusChange: (focused) {
-                                  if (focused) {
-                                    _guardSettledCategoryBeforeFilter();
-                                  }
-                                },
-                                onKeyEvent: _handleTopBarKeyEvent,
-                                leading: Icon(
-                                  _filterOpen
-                                      ? Icons.filter_alt_rounded
-                                      : Icons.tune_rounded,
-                                  size: 15,
-                                  color: (_filterOpen || !_filters.isEmpty)
-                                      ? Colors.white
-                                      : CupoColors.textSecondary,
+                                  label: '换仓',
+                                  selected: false,
+                                  autoSelectOnFocus: false,
+                                  onKeyEvent: _handleTopBarKeyEvent,
+                                  leading: const Icon(
+                                    Icons.layers_rounded,
+                                    size: 14,
+                                    color: CupoColors.gold,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                    vertical: 8,
+                                  ),
+                                  onSelect: _showMultiRepoSwitcher,
                                 ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 13,
-                                  vertical: 8,
-                                ),
-                                onSelect: () {
-                                  _guardSettledCategoryBeforeFilter();
-                                  if (_filterOpen) {
-                                    setState(() => _filterOpen = false);
-                                  } else {
-                                    _openFilterDrawer(focusFirst: true);
-                                  }
-                                },
                               ),
-                            ),
-                          ),
-                      ],
+                            if (isWide) const SizedBox(width: 4),
+                            if (isWide)
+                              Padding(
+                                padding: EdgeInsets.only(right: rightPad),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: CupoColors.canvas,
+                                    borderRadius: BorderRadius.circular(999),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: CupoColors.canvas,
+                                        blurRadius: 8,
+                                        spreadRadius: 4,
+                                      ),
+                                    ],
+                                  ),
+                                  child: CupoFocusPill(
+                                    key: const ValueKey('browse_filter_toggle'),
+                                    focusNode: _filterToggleNode,
+                                    label: _filters.isEmpty
+                                        ? '筛选'
+                                        : '筛选 · ${_filters.activeCount}',
+                                    selected: _filterOpen || !_filters.isEmpty,
+                                    autoSelectOnFocus: false,
+                                    onFocusChange: (focused) {
+                                      if (focused) {
+                                        _guardSettledCategoryBeforeFilter();
+                                      }
+                                    },
+                                    onKeyEvent: _handleTopBarKeyEvent,
+                                    leading: Icon(
+                                      _filterOpen
+                                          ? Icons.filter_alt_rounded
+                                          : Icons.tune_rounded,
+                                      size: 15,
+                                      color: (_filterOpen || !_filters.isEmpty)
+                                          ? Colors.white
+                                          : CupoColors.textSecondary,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 13,
+                                      vertical: 8,
+                                    ),
+                                    onSelect: () {
+                                      _guardSettledCategoryBeforeFilter();
+                                      if (_filterOpen) {
+                                        setState(() => _filterOpen = false);
+                                      } else {
+                                        _openFilterDrawer(focusFirst: true);
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

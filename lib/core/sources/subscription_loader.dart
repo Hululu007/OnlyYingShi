@@ -150,7 +150,6 @@ class SubscriptionLoader {
       final site = SiteConfig(
         key: _makeSiteKey(cleanName.isNotEmpty ? cleanName : uri.host, 0),
         name: cleanName.isNotEmpty ? cleanName : uri.host,
-        type: SiteType.catvodJs,
         apiUrl: url,
       );
       return SubscriptionImportResult(sites: [site]);
@@ -839,7 +838,6 @@ class SubscriptionLoader {
         SiteConfig(
           key: _makeSiteKey(cleanName.isNotEmpty ? cleanName : uri.host, 0),
           name: cleanName.isNotEmpty ? cleanName : uri.host,
-          type: SiteType.catvodJs,
           apiUrl: jsUrl,
         ),
       ],
@@ -993,7 +991,6 @@ class SubscriptionLoader {
           final probe = SiteConfig(
             key: rawKey,
             name: cleanName.isNotEmpty ? cleanName : rawName,
-            type: SiteType.catvodJs,
             apiUrl: api,
           );
           if (probe.isLiveSite) {
@@ -1006,8 +1003,6 @@ class SubscriptionLoader {
           }
           continue;
         }
-
-        const siteType = SiteType.catvodJs;
 
         String resolvedApi;
         if (isCatPawRoute) {
@@ -1044,7 +1039,6 @@ class SubscriptionLoader {
           SiteConfig(
             key: key,
             name: cleanName.isNotEmpty ? cleanName : key,
-            type: siteType,
             apiUrl: resolvedApi,
             searchable: _toBool(item['searchable'], defaultValue: true),
             quickSearch: _toBool(item['quickSearch'], defaultValue: true),
@@ -1081,28 +1075,6 @@ class SubscriptionLoader {
       warnings: warnings,
     );
   }
-
-  /// Convenience helper to construct a single custom CatVod JS site.
-  SiteConfig buildCustomSite({
-    required String name,
-    required String apiUrl,
-    required SiteType type,
-    String? key,
-  }) {
-    final trimmedUrl = HttpClient.normalizeUrl(apiUrl);
-    final cleanName = TitleCleaner.cleanSiteName(name);
-    return SiteConfig(
-      key: (key != null && key.trim().isNotEmpty)
-          ? key.trim()
-          : _makeSiteKey(cleanName.isNotEmpty ? cleanName : trimmedUrl, 0),
-      name: cleanName.isNotEmpty ? cleanName : trimmedUrl,
-      type: type,
-      apiUrl: trimmedUrl,
-    );
-  }
-
-  /// Returns `true` when [raw] looks like a `.js` / `.mjs` script path or URL.
-  static bool isJsPath(String raw) => _isJsPath(raw);
 
   static bool _isJsPath(String raw) {
     final trimmed = raw.trim();

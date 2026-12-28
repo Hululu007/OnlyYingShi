@@ -145,11 +145,8 @@ const _video = VodItem(
   ],
 );
 
-SiteConfig _site(
-  String name,
-  String url, {
-  SiteType type = SiteType.catvodJs,
-}) => SiteConfig(key: name, name: name, type: type, apiUrl: url);
+SiteConfig _site(String name, String url) =>
+    SiteConfig(key: name, name: name, apiUrl: url);
 
 Future<_History> _storage(WidgetTester tester) async {
   SharedPreferences.setMockInitialValues({});

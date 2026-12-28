@@ -138,7 +138,6 @@ void main() {
       expect(res.sites, hasLength(3));
 
       expect(res.sites[0].key, 'cat_nodejs');
-      expect(res.sites[0].type, SiteType.catvodJs);
       expect(
         res.sites[0].apiUrl,
         'https://cat.example.com/repo/sub/nodejs/test_spider.js',
@@ -149,14 +148,12 @@ void main() {
       );
 
       expect(res.sites[1].key, 'cat_parent_rel');
-      expect(res.sites[1].type, SiteType.catvodJs);
       expect(
         res.sites[1].apiUrl,
         'https://cat.example.com/repo/js/parent_spider.js',
       );
 
       expect(res.sites[2].key, 'cat_ext_js');
-      expect(res.sites[2].type, SiteType.catvodJs);
       expect(
         res.sites[2].apiUrl,
         'https://cat.example.com/repo/sub/spiders/ext_spider.js',
@@ -201,7 +198,6 @@ void main() {
           );
           expect(pushRes.ok, isTrue);
           expect(pushRes.siteCount, 1);
-          expect(manager.sites.single.type, SiteType.catvodJs);
           expect(
             manager.sites.single.apiUrl,
             'https://cdn.example.com/spiders/demo_open.js',
@@ -636,7 +632,6 @@ export function __JS_SPIDER__() {
         );
         expect(imported.sites, hasLength(1));
         final site = imported.sites.single;
-        expect(site.type, SiteType.catvodJs);
         expect(site.apiUrl, '$baseUrl/sub/nodejs/test_spider.js');
 
         // 2. init -> home -> homeVod
@@ -869,7 +864,6 @@ export function __JS_SPIDER__() {
       final site = SiteConfig(
         key: 'evict_site',
         name: '并发淘汰测试站',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/spider.js',
       );
 
@@ -989,7 +983,6 @@ export function __JS_SPIDER__() {
       final site = SiteConfig(
         key: 'hang_site',
         name: '超时挂起测试站',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/hang.js',
       );
 
@@ -1088,7 +1081,6 @@ export function __jsEvalReturn() { return { init, home }; }
       final site = SiteConfig(
         key: 'cat_builtins',
         name: 'Cat全量导出测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/spider.js',
       );
       try {
@@ -1141,7 +1133,6 @@ export function __jsEvalReturn() { return { init, detail, play }; }
       final site = SiteConfig(
         key: 'cntv_like',
         name: '央视测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/cntv.js',
       );
       try {
@@ -1212,7 +1203,6 @@ export function __jsEvalReturn() { return { init, detail, play }; }
       final site = SiteConfig(
         key: 'min_obf',
         name: '压缩混淆源',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/min.js',
       );
       try {
@@ -1317,7 +1307,6 @@ export default {
       final site = SiteConfig(
         key: 'kkys_mock',
         name: '快看模拟',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/spider/kkys.js',
       );
       try {
@@ -1402,7 +1391,6 @@ export function __jsEvalReturn() { return { init, home }; }
       final site = SiteConfig(
         key: 'cheerio_deep',
         name: 'Cheerio深度测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/dom.js',
       );
       try {
@@ -1463,7 +1451,6 @@ export function __jsEvalReturn() { return { init, home }; }
       final site = SiteConfig(
         key: 'cookie_norm',
         name: 'Cookie数组标准化测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/cookie.js',
       );
       try {
@@ -1617,7 +1604,6 @@ export function __jsEvalReturn() { return { init, home }; }
       final site = SiteConfig(
         key: 'html_slash_guard',
         name: 'HTML防死循环测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/html.js',
       );
       try {
@@ -1682,7 +1668,6 @@ export function __jsEvalReturn() { return { init, home }; }
       final site = SiteConfig(
         key: 'esm_destructure',
         name: 'ESM解构多声明测试',
-        type: SiteType.catvodJs,
         apiUrl: '$baseUrl/entry.js',
       );
       try {
@@ -1889,7 +1874,6 @@ module.exports = {
         );
         expect(imported.sites, hasLength(2));
         final site = imported.sites.first;
-        expect(site.type, SiteType.catvodJs);
         expect(site.name, '合成聚合测试站');
         expect(CatPawBundleHost.isCatPawBundleSiteUrl(site.apiUrl), isTrue);
 

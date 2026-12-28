@@ -132,10 +132,6 @@ class SourceManager extends ChangeNotifier {
 
   CatVodJsEngine get catvodJsEngine => _catvodJsEngine;
 
-  /// Bundle host shared by loader + engine (config-center port,
-  /// running bundle queries).
-  CatPawBundleHost get catPawBundleHost => _catvodJsEngine.catPawHost;
-
   /// Distinct CatPawNode bundle URLs referenced by current sites,
   /// in site order (stripped of credentials; host restores them).
   List<String> get bundleUrls {
@@ -165,7 +161,6 @@ class SourceManager extends ChangeNotifier {
   PanResolver get panResolver => _panResolver;
   MediaMetaService get mediaMetaService => _mediaMetaService;
   SubscriptionLoader get subscriptionLoader => _subscriptionLoader;
-  PinyinSuggestService get pinyinSuggest => _pinyinSuggest;
   UpdateService get updateService => _updateService;
 
   List<SiteConfig> get sites => _sites;
@@ -1090,8 +1085,7 @@ class SourceManager extends ChangeNotifier {
   }) async {
     final site = siteOverride ?? activeSite;
     if (site == null) return BrowseFilterSelection.defaultGroups;
-    if (site.type == SiteType.catvodJs &&
-        !DoubanDiscoveryEngine.isDoubanSiteKey(site.key)) {
+    if (!DoubanDiscoveryEngine.isDoubanSiteKey(site.key)) {
       final groups = _catvodJsEngine.getCategoryFilters(
         site.key,
         category.typeId,
@@ -1249,7 +1243,7 @@ class SourceManager extends ChangeNotifier {
     final site = effectiveSiteKey.isNotEmpty
         ? _findSiteByKey(effectiveSiteKey)
         : null;
-    if (site != null && site.type == SiteType.catvodJs) {
+    if (site != null) {
       final effectiveFlag = (playFlag != null && playFlag.trim().isNotEmpty)
           ? playFlag.trim()
           : episode.playFlag;
@@ -1518,57 +1512,6 @@ class SourceManager extends ChangeNotifier {
     if (trimmed.isEmpty) return false;
     if (blockedUrls.contains(trimmed)) return false;
     return !PosterUrlSanitizer.isPlaceholderUrl(trimmed);
-  }
-
-  /// Borrows valid posters among sibling items sharing the same cleaned title
-  /// (plus optional [externalPosters], e.g. Douban fallback URLs), while
-  /// replacing any empty, placeholder, or runtime-failed ([blockedUrls]) URL.
-  static List<VodItem> backfillMissingPostersInItems(
-    List<VodItem> items, {
-    Set<String> blockedUrls = const {},
-    Map<String, String> externalPosters = const {},
-  }) {
-    if (items.isEmpty) return items;
-
-    final bestByKey = <String, String>{};
-    void registerCandidate(String key, String rawUrl) {
-      if (key.isEmpty) return;
-      final url = PosterUrlSanitizer.sanitize(rawUrl);
-      if (url.isEmpty || blockedUrls.contains(url)) return;
-      final existing = bestByKey[key];
-      if (existing == null ||
-          _posterQualityScore(url) > _posterQualityScore(existing)) {
-        bestByKey[key] = url;
-      }
-    }
-
-    for (final entry in externalPosters.entries) {
-      registerCandidate(entry.key, entry.value);
-    }
-    for (final item in items) {
-      if (_isUsablePosterUrl(item.posterUrl, blockedUrls)) {
-        registerCandidate(posterLookupKey(item.title), item.posterUrl);
-      }
-    }
-
-    var changed = false;
-    final out = <VodItem>[];
-    for (final item in items) {
-      final usable = _isUsablePosterUrl(item.posterUrl, blockedUrls);
-      if (usable) {
-        out.add(item);
-        continue;
-      }
-      final key = posterLookupKey(item.title);
-      final borrowed = bestByKey[key] ?? '';
-      if (borrowed != item.posterUrl) {
-        changed = true;
-        out.add(item.copyWith(posterUrl: borrowed));
-      } else {
-        out.add(item);
-      }
-    }
-    return changed ? out : items;
   }
 
   /// Cross-chunk sibling poster backfill for aggregated search results:

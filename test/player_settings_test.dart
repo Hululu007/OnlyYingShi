@@ -13,6 +13,7 @@ import 'package:only_yingshi/core/storage/storage_service.dart';
 import 'package:only_yingshi/core/utils/device_profile.dart';
 import 'package:only_yingshi/ui/pages/player_page.dart';
 import 'package:only_yingshi/ui/theme/cupo_theme.dart';
+import 'package:only_yingshi/ui/widgets/media_badge_chip.dart';
 import 'package:only_yingshi/ui/widgets/player_touch_gesture_layer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -699,6 +700,25 @@ void main() {
       );
       expect(badges, containsAll(['4K', 'HDR', '24fps', '25.0Mbps', '杜比5.1']));
       expect(PlayerPage.mediaBadgesFor(width: 0, height: 0), isEmpty);
+    });
+
+    test('badge chip icon style per kind (v1.2.1)', () {
+      expect(MediaBadgeChip.styleFor('4K').$1, Icons.monitor_rounded);
+      expect(MediaBadgeChip.styleFor('1080P').$1, Icons.monitor_rounded);
+      expect(MediaBadgeChip.styleFor('HDR').$1, Icons.wb_sunny_rounded);
+      expect(MediaBadgeChip.styleFor('杜比视界').$1, Icons.brightness_7_rounded);
+      expect(MediaBadgeChip.styleFor('25fps').$1, Icons.speed_rounded);
+      expect(
+        MediaBadgeChip.styleFor('25.0Mbps').$1,
+        Icons.network_check_rounded,
+      );
+      expect(MediaBadgeChip.styleFor('全景声').$1, Icons.surround_sound_rounded);
+      expect(MediaBadgeChip.styleFor('DTS').$1, Icons.speaker_rounded);
+      // Distinct accents per family.
+      expect(
+        MediaBadgeChip.styleFor('4K').$2,
+        isNot(MediaBadgeChip.styleFor('HDR').$2),
+      );
     });
   });
 }

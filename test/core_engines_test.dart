@@ -240,7 +240,6 @@ void main() {
       // only the catvod JS spider survives. Lives are ignored entirely.
       expect(result.sites, hasLength(1));
       expect(result.sites.single.name, '猫源JS站');
-      expect(result.sites.single.type, SiteType.catvodJs);
       expect(result.warnings, isNotEmpty);
     });
   });
@@ -250,7 +249,6 @@ void main() {
         SiteConfig(
           key: key,
           name: name,
-          type: SiteType.catvodJs,
           apiUrl: 'https://example.com/$key.js',
           indexs: indexs,
         );
@@ -2188,13 +2186,11 @@ CCTV-1,https://e.com/cctv1.m3u8
         SiteConfig(
           key: 'slow_cat',
           name: '慢猫源',
-          type: SiteType.catvodJs,
           apiUrl: 'http://slow.example.com/spider.js',
         ),
         SiteConfig(
           key: 'fast_cat',
           name: '快猫源',
-          type: SiteType.catvodJs,
           apiUrl: 'http://fast.example.com/spider.js',
         ),
       ];
@@ -2495,12 +2491,12 @@ CCTV-1,https://e.com/cctv1.m3u8
           (
             type: 'M3U8_AUTO_1080',
             label: '1080P(免限速)',
-            url: 'https://pan.baidu.com/api/streaming?path=/CupO_Temp/m.mkv&type=M3U8_AUTO_1080',
+            url: 'https://pan.baidu.com/api/streaming?path=/Only_Temp/m.mkv&type=M3U8_AUTO_1080',
           ),
           (
             type: 'M3U8_AUTO_720',
             label: '720P',
-            url: 'https://pan.baidu.com/api/streaming?path=/CupO_Temp/m.mkv&type=M3U8_AUTO_720',
+            url: 'https://pan.baidu.com/api/streaming?path=/Only_Temp/m.mkv&type=M3U8_AUTO_720',
           ),
         ];
 
@@ -2620,7 +2616,7 @@ https://cdn.example.invalid/ad/preroll.ts
           final proxy = LocalStreamProxy();
           addTearDown(() => proxy.dispose());
           final upstreamStreamingUrl =
-              'http://127.0.0.1:${upstream.port}/api/streaming?path=%2FCupO_Temp%2Fa.mkv&type=M3U8_AUTO_1080';
+              'http://127.0.0.1:${upstream.port}/api/streaming?path=%2FOnly_Temp%2Fa.mkv&type=M3U8_AUTO_1080';
 
           expect(LocalStreamProxy.isPlaylistUrl(upstreamStreamingUrl), isTrue);
 
@@ -2771,7 +2767,7 @@ https://cdn.example.invalid/ad/preroll.ts
             }
             if (u.contains('api/list')) {
               final dir = options.uri.queryParameters['dir'] ?? '';
-              if (dir == '/CupO_Temp') {
+              if (dir == '/Only_Temp') {
                 return ResponseBody.fromString(
                   jsonEncode({
                     'errno': 0,
@@ -2780,7 +2776,7 @@ https://cdn.example.invalid/ad/preroll.ts
                         {
                           'fs_id': 900 + i,
                           'server_filename': 'old_$i',
-                          'path': '/CupO_Temp/old_$i',
+                          'path': '/Only_Temp/old_$i',
                           'isdir': 1,
                         },
                     ],
@@ -2795,7 +2791,7 @@ https://cdn.example.invalid/ad/preroll.ts
                     {
                       'fs_id': 556677,
                       'server_filename': '第01集.mkv',
-                      'path': '/CupO_Temp/第01集/第01集.mkv',
+                      'path': '/Only_Temp/第01集/第01集.mkv',
                       'size': 2147483648,
                       'isdir': 0,
                     },
@@ -2932,8 +2928,8 @@ https://cdn.example.invalid/ad/preroll.ts
         //    - /share/list root succeeds ONLY when BDCLND is NOT double-encoded!
         //    - Subdir /share/list receives shareid + uk + sekey + shorturl
         //    - First gettemplatevariable returns -6 (passport STOKEN) -> auto-refreshes via auth -> /disk/home sets pan STOKEN -> retry succeeds!
-        //    - /CupO_Temp creation succeeds & verified; subfolder creation fails (-7) -> falls back safely to /CupO_Temp
-        //    - /share/transfer receives sekey + bdstoken + BDCLND + refreshed STOKEN + dest=/CupO_Temp
+        //    - /Only_Temp creation succeeds & verified; subfolder creation fails (-7) -> falls back safely to /Only_Temp
+        //    - /share/transfer receives sekey + bdstoken + BDCLND + refreshed STOKEN + dest=/Only_Temp
         //    - pcs locatedownload returns SVIP baidupcs direct link!
         var panStokenRefreshed = false;
         var cupoTempCreated = false;
@@ -3055,7 +3051,7 @@ https://cdn.example.invalid/ad/preroll.ts
             }
             if (u.contains('pan.baidu.com/api/list')) {
               final dir = options.uri.queryParameters['dir'] ?? '';
-              if (dir == '/CupO_Temp') {
+              if (dir == '/Only_Temp') {
                 if (!cupoTempCreated) {
                   return ResponseBody.fromString(
                     jsonEncode({'errno': -9}),
@@ -3065,13 +3061,13 @@ https://cdn.example.invalid/ad/preroll.ts
                 return ResponseBody.fromString(
                   jsonEncode({
                     'errno': 0,
-                    'list': capturedTransferPath == '/CupO_Temp'
+                    'list': capturedTransferPath == '/Only_Temp'
                         ? [
                             {
                               'fs_id': 555666,
                               'isdir': 0,
                               'server_filename': 'Movie.2026.2160p.mkv',
-                              'path': '/CupO_Temp/Movie.2026.2160p.mkv',
+                              'path': '/Only_Temp/Movie.2026.2160p.mkv',
                             },
                           ]
                         : [],
@@ -3084,7 +3080,7 @@ https://cdn.example.invalid/ad/preroll.ts
             if (u.contains('pan.baidu.com/api/create')) {
               final data = options.data as Map?;
               final createPath = (data?['path'] ?? '').toString();
-              if (createPath == '/CupO_Temp') {
+              if (createPath == '/Only_Temp') {
                 cupoTempCreated = true;
                 return ResponseBody.fromString(jsonEncode({'errno': 0}), 200);
               }
@@ -3151,7 +3147,7 @@ https://cdn.example.invalid/ad/preroll.ts
         expect(savedUpdatedCookie, contains('STOKEN=PAN_SCOPED_STOKEN_OK'));
         expect(cupoTempCreated, isTrue);
         expect(subdirAttempted, isTrue);
-        expect(capturedTransferPath, '/CupO_Temp');
+        expect(capturedTransferPath, '/Only_Temp');
         expect(capturedTransferSekey, '6S8KZRb+gZc/xU=');
         expect(capturedTransferCookie, contains('BDCLND=$rawEncodedRandsk'));
         expect(capturedTransferCookie, contains('STOKEN=PAN_SCOPED_STOKEN_OK'));

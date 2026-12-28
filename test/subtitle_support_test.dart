@@ -30,8 +30,7 @@ class _MockAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) =>
-      handler(options);
+  ) => handler(options);
 
   @override
   void close({bool force = false}) {}
@@ -48,15 +47,11 @@ class _StubCatVodEngine extends CatVodJsEngine {
     required String flag,
     required String id,
     List<String> flags = const [],
-  }) async =>
-      result;
+  }) async => result;
 }
 
 class _StubPanResolver extends PanResolver {
-  _StubPanResolver({
-    required super.storage,
-    required this.streamToReturn,
-  });
+  _StubPanResolver({required super.storage, required this.streamToReturn});
 
   final PlayableStream streamToReturn;
 
@@ -64,8 +59,7 @@ class _StubPanResolver extends PanResolver {
   Future<PlayableStream> resolvePlayableStream(
     PlayEpisode episode, {
     bool forceRefresh = false,
-  }) async =>
-      streamToReturn;
+  }) async => streamToReturn;
 }
 
 List<int> _encodeUtf16LeWithBom(String text) {
@@ -201,21 +195,44 @@ void main() {
   });
 
   group('3. Chinese-first automatic track selection', () {
-    test('ranks Simplified > Bilingual/General Chinese > Traditional > English', () {
-      const tracks = [
-        SubtitleTrackDescriptor(id: '1', title: 'English', language: 'eng', codec: 'subrip'),
-        SubtitleTrackDescriptor(id: '2', title: '繁体中文', language: 'zh-Hant', codec: 'subrip'),
-        SubtitleTrackDescriptor(id: '3', title: '中英双语', language: 'chi', codec: 'ass'),
-        SubtitleTrackDescriptor(id: '4', title: '简体中文', language: 'zh-Hans', codec: 'subrip'),
-      ];
-      expect(SubtitleSupport.pickPreferredSubtitleIndex(tracks), 3);
+    test(
+      'ranks Simplified > Bilingual/General Chinese > Traditional > English',
+      () {
+        const tracks = [
+          SubtitleTrackDescriptor(
+            id: '1',
+            title: 'English',
+            language: 'eng',
+            codec: 'subrip',
+          ),
+          SubtitleTrackDescriptor(
+            id: '2',
+            title: '繁体中文',
+            language: 'zh-Hant',
+            codec: 'subrip',
+          ),
+          SubtitleTrackDescriptor(
+            id: '3',
+            title: '中英双语',
+            language: 'chi',
+            codec: 'ass',
+          ),
+          SubtitleTrackDescriptor(
+            id: '4',
+            title: '简体中文',
+            language: 'zh-Hans',
+            codec: 'subrip',
+          ),
+        ];
+        expect(SubtitleSupport.pickPreferredSubtitleIndex(tracks), 3);
 
-      final noSimp = tracks.sublist(0, 3);
-      expect(SubtitleSupport.pickPreferredSubtitleIndex(noSimp), 2);
+        final noSimp = tracks.sublist(0, 3);
+        expect(SubtitleSupport.pickPreferredSubtitleIndex(noSimp), 2);
 
-      final tradAndEng = tracks.sublist(0, 2);
-      expect(SubtitleSupport.pickPreferredSubtitleIndex(tradAndEng), 1);
-    });
+        final tradAndEng = tracks.sublist(0, 2);
+        expect(SubtitleSupport.pickPreferredSubtitleIndex(tradAndEng), 1);
+      },
+    );
 
     test('prefers full dialogue Chinese over forced and commentary tracks', () {
       const tracks = [
@@ -242,44 +259,47 @@ void main() {
       expect(SubtitleSupport.pickPreferredSubtitleIndex(tracks), 2);
     });
 
-    test('bypasses unsupported PGS in favor of decodable text/external Chinese', () {
-      const tracks = [
-        SubtitleTrackDescriptor(
-          id: '1',
-          title: '简体中文 PGS',
-          language: 'zh-Hans',
-          codec: 'hdmv_pgs_subtitle',
-          isDefault: true,
-        ),
-        SubtitleTrackDescriptor(
-          id: '2',
-          title: '奥本海默.中英双语.ass',
-          language: 'zh',
-          codec: 'ass',
-          isExternal: true,
-        ),
-        SubtitleTrackDescriptor(
-          id: '3',
-          title: 'English',
-          language: 'eng',
-          codec: 'subrip',
-        ),
-      ];
-      expect(
-        SubtitleSupport.pickPreferredSubtitleIndex(
-          tracks,
-          supportsPgsDecoder: true,
-        ),
-        0,
-      );
-      expect(
-        SubtitleSupport.pickPreferredSubtitleIndex(
-          tracks,
-          supportsPgsDecoder: false,
-        ),
-        1,
-      );
-    });
+    test(
+      'bypasses unsupported PGS in favor of decodable text/external Chinese',
+      () {
+        const tracks = [
+          SubtitleTrackDescriptor(
+            id: '1',
+            title: '简体中文 PGS',
+            language: 'zh-Hans',
+            codec: 'hdmv_pgs_subtitle',
+            isDefault: true,
+          ),
+          SubtitleTrackDescriptor(
+            id: '2',
+            title: '奥本海默.中英双语.ass',
+            language: 'zh',
+            codec: 'ass',
+            isExternal: true,
+          ),
+          SubtitleTrackDescriptor(
+            id: '3',
+            title: 'English',
+            language: 'eng',
+            codec: 'subrip',
+          ),
+        ];
+        expect(
+          SubtitleSupport.pickPreferredSubtitleIndex(
+            tracks,
+            supportsPgsDecoder: true,
+          ),
+          0,
+        );
+        expect(
+          SubtitleSupport.pickPreferredSubtitleIndex(
+            tracks,
+            supportsPgsDecoder: false,
+          ),
+          1,
+        );
+      },
+    );
 
     test('still picks best Chinese PGS track when all tracks are PGS', () {
       const allPgs = [
@@ -369,80 +389,101 @@ void main() {
   });
 
   group('5. Text encoding & external payload normalization', () {
-    test('decodes UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM (with surrogates), and GBK', () {
-      expect(CupoTextDecoder.decodeBytes(utf8.encode('奥本海默 4K')), '奥本海默 4K');
-      expect(
-        CupoTextDecoder.decodeBytes([0xEF, 0xBB, 0xBF, ...utf8.encode('中文字幕')]),
-        '中文字幕',
-      );
-      const sampleWithEmoji = '奥本海默 🎬 简体中文';
-      expect(
-        CupoTextDecoder.decodeBytes(_encodeUtf16LeWithBom(sampleWithEmoji)),
-        sampleWithEmoji,
-      );
-      expect(
-        CupoTextDecoder.decodeBytes(_encodeUtf16BeWithBom(sampleWithEmoji)),
-        sampleWithEmoji,
-      );
-      // GBK bytes for "中文" (0xD6 0xD0 0xCE 0xC4) + "字幕" (0xD7 0xD6 0xC4 0xBB)
-      const gbkBytes = [0xD6, 0xD0, 0xCE, 0xC4, 0xD7, 0xD6, 0xC4, 0xBB];
-      expect(CupoTextDecoder.decodeBytes(gbkBytes), '中文字幕');
+    test(
+      'decodes UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM (with surrogates), and GBK',
+      () {
+        expect(CupoTextDecoder.decodeBytes(utf8.encode('奥本海默 4K')), '奥本海默 4K');
+        expect(
+          CupoTextDecoder.decodeBytes([
+            0xEF,
+            0xBB,
+            0xBF,
+            ...utf8.encode('中文字幕'),
+          ]),
+          '中文字幕',
+        );
+        const sampleWithEmoji = '奥本海默 🎬 简体中文';
+        expect(
+          CupoTextDecoder.decodeBytes(_encodeUtf16LeWithBom(sampleWithEmoji)),
+          sampleWithEmoji,
+        );
+        expect(
+          CupoTextDecoder.decodeBytes(_encodeUtf16BeWithBom(sampleWithEmoji)),
+          sampleWithEmoji,
+        );
+        // GBK bytes for "中文" (0xD6 0xD0 0xCE 0xC4) + "字幕" (0xD7 0xD6 0xC4 0xBB)
+        const gbkBytes = [0xD6, 0xD0, 0xCE, 0xC4, 0xD7, 0xD6, 0xC4, 0xBB];
+        expect(CupoTextDecoder.decodeBytes(gbkBytes), '中文字幕');
 
-      final normalizedGbk = SubtitleSupport.normalizeExternalSubtitlePayload(
-        fileName: 'movie.chs.srt',
-        bytes: gbkBytes,
-      );
-      expect(normalizedGbk.isBinary, isFalse);
-      expect(normalizedGbk.contentType, 'text/plain; charset=utf-8');
-      expect(utf8.decode(normalizedGbk.bytes), '中文字幕');
+        final normalizedGbk = SubtitleSupport.normalizeExternalSubtitlePayload(
+          fileName: 'movie.chs.srt',
+          bytes: gbkBytes,
+        );
+        expect(normalizedGbk.isBinary, isFalse);
+        expect(normalizedGbk.contentType, 'text/plain; charset=utf-8');
+        expect(utf8.decode(normalizedGbk.bytes), '中文字幕');
 
-      final normalizedVtt = SubtitleSupport.normalizeExternalSubtitlePayload(
-        fileName: 'movie.vtt',
-        bytes: utf8.encode('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n你好'),
-      );
-      expect(normalizedVtt.contentType, 'text/vtt; charset=utf-8');
-    });
+        final normalizedVtt = SubtitleSupport.normalizeExternalSubtitlePayload(
+          fileName: 'movie.vtt',
+          bytes: utf8.encode('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n你好'),
+        );
+        expect(normalizedVtt.contentType, 'text/vtt; charset=utf-8');
+      },
+    );
 
-    test('passes binary PGS .sup untouched and rejects HTML/JSON error payloads', () {
-      const pgsBytes = [0x50, 0x47, 0x00, 0x01, 0x02, 0x00, 0x16, 0x00, 0x00];
-      expect(
-        SubtitleSupport.isBinarySubtitlePayload(fileName: 'track.sup', bytes: pgsBytes),
-        isTrue,
-      );
-      final normalizedSup = SubtitleSupport.normalizeExternalSubtitlePayload(
-        fileName: 'track.sup',
-        bytes: pgsBytes,
-      );
-      expect(normalizedSup.isBinary, isTrue);
-      expect(normalizedSup.contentType, 'application/octet-stream');
-      expect(normalizedSup.bytes, orderedEquals(pgsBytes));
+    test(
+      'passes binary PGS .sup untouched and rejects HTML/JSON error payloads',
+      () {
+        const pgsBytes = [0x50, 0x47, 0x00, 0x01, 0x02, 0x00, 0x16, 0x00, 0x00];
+        expect(
+          SubtitleSupport.isBinarySubtitlePayload(
+            fileName: 'track.sup',
+            bytes: pgsBytes,
+          ),
+          isTrue,
+        );
+        final normalizedSup = SubtitleSupport.normalizeExternalSubtitlePayload(
+          fileName: 'track.sup',
+          bytes: pgsBytes,
+        );
+        expect(normalizedSup.isBinary, isTrue);
+        expect(normalizedSup.contentType, 'application/octet-stream');
+        expect(normalizedSup.bytes, orderedEquals(pgsBytes));
 
-      // UTF-16 LE BOM contains many NUL bytes for ASCII, must NOT be misclassified as binary.
-      final utf16Ascii = _encodeUtf16LeWithBom('1\n00:00:01,000 --> 00:00:02,000\nHello');
-      expect(
-        SubtitleSupport.isBinarySubtitlePayload(fileName: 'en.srt', bytes: utf16Ascii),
-        isFalse,
-      );
+        // UTF-16 LE BOM contains many NUL bytes for ASCII, must NOT be misclassified as binary.
+        final utf16Ascii = _encodeUtf16LeWithBom(
+          '1\n00:00:01,000 --> 00:00:02,000\nHello',
+        );
+        expect(
+          SubtitleSupport.isBinarySubtitlePayload(
+            fileName: 'en.srt',
+            bytes: utf16Ascii,
+          ),
+          isFalse,
+        );
 
-      expect(
-        SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
-          utf8.encode('<!DOCTYPE html><html><body>403 Forbidden</body></html>'),
-        ),
-        isTrue,
-      );
-      expect(
-        SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
-          utf8.encode('{"code":403,"message":"blocked"}'),
-        ),
-        isTrue,
-      );
-      expect(
-        SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
-          utf8.encode('1\n00:00:01,000 --> 00:00:02,000\n正常字幕'),
-        ),
-        isFalse,
-      );
-    });
+        expect(
+          SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
+            utf8.encode(
+              '<!DOCTYPE html><html><body>403 Forbidden</body></html>',
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
+            utf8.encode('{"code":403,"message":"blocked"}'),
+          ),
+          isTrue,
+        );
+        expect(
+          SubtitleSupport.looksLikeHtmlOrJsonErrorPayload(
+            utf8.encode('1\n00:00:01,000 --> 00:00:02,000\n正常字幕'),
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('6. LocalStreamProxy /sub end-to-end offline proxy tests', () {
@@ -477,7 +518,14 @@ void main() {
           // "1\n00:00:01,000 --> 00:00:03,000\n中文字幕" in GBK
           final payload = <int>[
             ...ascii.encode('1\n00:00:01,000 --> 00:00:03,000\n'),
-            0xD6, 0xD0, 0xCE, 0xC4, 0xD7, 0xD6, 0xC4, 0xBB,
+            0xD6,
+            0xD0,
+            0xCE,
+            0xC4,
+            0xD7,
+            0xD6,
+            0xC4,
+            0xBB,
           ];
           req.response.statusCode = HttpStatus.ok;
           req.response.add(payload);
@@ -505,7 +553,9 @@ void main() {
         }
         if (path == '/blocked.srt') {
           req.response.statusCode = HttpStatus.ok;
-          req.response.write('<!DOCTYPE html><html><body>WAF Blocked</body></html>');
+          req.response.write(
+            '<!DOCTYPE html><html><body>WAF Blocked</body></html>',
+          );
           await req.response.close();
           return;
         }
@@ -561,7 +611,10 @@ void main() {
       final res1 = await req1.close();
       final body1 = await utf8.decoder.bind(res1).join();
       expect(res1.statusCode, HttpStatus.ok);
-      expect(res1.headers.value(HttpHeaders.contentTypeHeader), contains('utf-8'));
+      expect(
+        res1.headers.value(HttpHeaders.contentTypeHeader),
+        contains('utf-8'),
+      );
       expect(body1, contains('中文字幕'));
       expect(lastCookie, 'sid=test-cookie');
       expect(lastReferer, 'https://pan.quark.cn/');
@@ -582,7 +635,10 @@ void main() {
       final rangeReq = await client.getUrl(subUri);
       rangeReq.headers.set(HttpHeaders.rangeHeader, 'bytes=0-9');
       final rangeRes = await rangeReq.close();
-      final rangeBytes = await rangeRes.fold<List<int>>([], (a, b) => a..addAll(b));
+      final rangeBytes = await rangeRes.fold<List<int>>(
+        [],
+        (a, b) => a..addAll(b),
+      );
       expect(rangeRes.statusCode, HttpStatus.partialContent);
       expect(rangeBytes.length, 10);
       expect(upstreamHits['/gbk.srt'], 1);
@@ -602,7 +658,10 @@ void main() {
       );
       final assRes = await (await client.getUrl(assUri)).close();
       expect(assRes.statusCode, HttpStatus.ok);
-      expect(await utf8.decoder.bind(assRes).join(), '[Script Info]\nTitle: 奥本海默');
+      expect(
+        await utf8.decoder.bind(assRes).join(),
+        '[Script Info]\nTitle: 奥本海默',
+      );
 
       final gzUri = await proxy.registerSubtitle(
         upstreamUrl: 'http://127.0.0.1:${upstream.port}/gzip.srt',
@@ -619,7 +678,10 @@ void main() {
       final supRes = await (await client.getUrl(supUri)).close();
       final supBytes = await supRes.fold<List<int>>([], (a, b) => a..addAll(b));
       expect(supRes.statusCode, HttpStatus.ok);
-      expect(supRes.headers.value(HttpHeaders.contentTypeHeader), 'application/octet-stream');
+      expect(
+        supRes.headers.value(HttpHeaders.contentTypeHeader),
+        'application/octet-stream',
+      );
       expect(supBytes, [0x50, 0x47, 0x00, 0x00, 0x16, 0xAA, 0xBB]);
 
       final blockedUri = await proxy.registerSubtitle(
@@ -669,7 +731,10 @@ void main() {
     });
 
     test('strips Cookie, Authorization and custom auth headers on cross-origin 302 redirects', () async {
-      final crossOrigin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final crossOrigin = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
       String? leakedCookie;
       String? leakedAuth;
       String? leakedApiKey;
@@ -776,7 +841,8 @@ void main() {
       final dio = Dio()
         ..httpClientAdapter = _MockAdapter((options) async {
           final url = options.uri.toString();
-          if (url.contains('share/sharepage/detail') && url.contains('pdir_fid=0')) {
+          if (url.contains('share/sharepage/detail') &&
+              url.contains('pdir_fid=0')) {
             return ResponseBody.fromString(
               jsonEncode({
                 'status': 200,
@@ -802,7 +868,9 @@ void main() {
                 },
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('share/sharepage/detail') &&
@@ -824,7 +892,9 @@ void main() {
                 },
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('file/sort') && url.contains('pdir_fid=0')) {
@@ -833,12 +903,14 @@ void main() {
                 'status': 200,
                 'data': {
                   'list': [
-                    {'fid': 'temp_dir', 'file_name': 'CupO-X_Temp', 'dir': true},
+                    {'fid': 'temp_dir', 'file_name': 'Only_Temp', 'dir': true},
                   ],
                 },
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('file/sort') && url.contains('pdir_fid=temp_dir')) {
@@ -847,12 +919,18 @@ void main() {
                 'status': 200,
                 'data': {
                   'list': [
-                    {'fid': 'saved_vid', 'file_name': 'Oppenheimer.4K.mkv', 'dir': false},
+                    {
+                      'fid': 'saved_vid',
+                      'file_name': 'Oppenheimer.4K.mkv',
+                      'dir': false,
+                    },
                   ],
                 },
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('account/info')) {
@@ -862,7 +940,9 @@ void main() {
                 'data': {'nickname': 'Tester'},
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('clouddrive/member')) {
@@ -872,7 +952,9 @@ void main() {
                 'data': {'member_type': 'SVIP', 'exp_at': 4102444800000},
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('share/sharepage/save')) {
@@ -882,7 +964,9 @@ void main() {
                 'data': {'task_id': 'task_sub_1'},
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('clouddrive/task')) {
@@ -897,7 +981,9 @@ void main() {
                 },
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('file/download')) {
@@ -905,9 +991,10 @@ void main() {
             final body = rawData is Map
                 ? rawData
                 : (rawData is String && rawData.isNotEmpty
-                    ? jsonDecode(rawData) as Map
-                    : null);
-            final fids = (body?['fids'] as List?)?.map((e) => '$e').toList() ?? [];
+                      ? jsonDecode(rawData) as Map
+                      : null);
+            final fids =
+                (body?['fids'] as List?)?.map((e) => '$e').toList() ?? [];
             if (fids.contains('saved_sub_1')) {
               return ResponseBody.fromString(
                 jsonEncode({
@@ -916,12 +1003,15 @@ void main() {
                     {
                       'fid': 'saved_sub_1',
                       'file_name': 'Oppenheimer.chs.ass',
-                      'download_url': 'https://dl.quark.example/sub/Oppenheimer.chs.ass',
+                      'download_url':
+                          'https://dl.quark.example/sub/Oppenheimer.chs.ass',
                     },
                   ],
                 }),
                 200,
-                headers: {Headers.contentTypeHeader: ['application/json']},
+                headers: {
+                  Headers.contentTypeHeader: ['application/json'],
+                },
               );
             }
             return ResponseBody.fromString(
@@ -930,19 +1020,27 @@ void main() {
                 'data': [
                   {
                     'fid': 'saved_vid',
-                    'download_url': 'https://dl.quark.example/video/Oppenheimer.4K.mkv',
+                    'download_url':
+                        'https://dl.quark.example/video/Oppenheimer.4K.mkv',
                   },
                 ],
               }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           if (url.contains('file/v2/play')) {
             return ResponseBody.fromString(
-              jsonEncode({'status': 200, 'data': {'video_list': []}}),
+              jsonEncode({
+                'status': 200,
+                'data': {'video_list': []},
+              }),
               200,
-              headers: {Headers.contentTypeHeader: ['application/json']},
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
             );
           }
           return ResponseBody.fromString('{}', 404);
@@ -1003,7 +1101,9 @@ void main() {
               },
             }),
             200,
-            headers: {Headers.contentTypeHeader: ['application/json']},
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+            },
           );
         });
       final uc = UcDriveEngine(httpClient: cupo_http.HttpClient(dio: ucDio));
@@ -1052,7 +1152,6 @@ void main() {
           key: 'cat_sub_site',
           name: 'CatVod Test',
           apiUrl: 'https://spider.example/index.js',
-          type: SiteType.catvodJs,
         );
         await storage.saveSites(const [site]);
 
@@ -1103,11 +1202,14 @@ void main() {
           ),
         );
         expect(resolved.subtitles, hasLength(2));
+        expect(resolved.subtitles.map((s) => s.url).toList(), [
+          'https://pan.example/sub1.srt',
+          'https://sub.example/spider.ass',
+        ]);
         expect(
-          resolved.subtitles.map((s) => s.url).toList(),
-          ['https://pan.example/sub1.srt', 'https://sub.example/spider.ass'],
+          resolved.subtitles.last.headers['Referer'],
+          'https://sub.example/',
         );
-        expect(resolved.subtitles.last.headers['Referer'], 'https://sub.example/');
       } finally {
         await tmpDir.delete(recursive: true);
       }

@@ -317,10 +317,6 @@ class CatPawBundleHost {
   Future<bool> hasNodeRuntime() async =>
       externalLauncher != null || (await _resolveNodeBin()) != null;
 
-  /// True when bundles boot through the external (Android) launcher,
-  /// which can only run one bundle at a time.
-  bool get usesExternalLauncher => externalLauncher != null;
-
   /// Current loopback port of the running bundle for [bundleUrl], or
   /// null when not running. Always read fresh — ports change across
   /// restarts and must never be cached by callers (config center).
@@ -335,12 +331,6 @@ class CatPawBundleHost {
     final running = await _ensureBundleRunning(bundleUrl);
     return running.port;
   }
-
-  /// Bundle URLs of currently alive instances (config-center picker).
-  List<String> get runningBundleUrls => [
-    for (final r in _running.values)
-      if (r.isAlive) r.bundleUrl,
-  ];
 
   /// Snapshot of cache keys currently running or starting on this host.
   Set<String> get activeBundleKeys => {..._running.keys, ..._starting.keys};
@@ -386,10 +376,6 @@ class CatPawBundleHost {
     if (running == null || !running.isAlive) return null;
     return running.process?.pid;
   }
-
-  @visibleForTesting
-  String? debugWorkDirPath(String bundleUrl) =>
-      _running[_bundleCacheKey(bundleUrl)]?.workDir.path;
 
   @visibleForTesting
   int? debugInstanceId(String bundleUrl) => getRunningInstanceId(bundleUrl);
@@ -651,9 +637,6 @@ class CatPawBundleHost {
       }
     }
   }
-
-  /// Backwards-compatible alias for [stopBundle].
-  Future<void> disposeBundle(String bundleUrl) => stopBundle(bundleUrl);
 
   /// Stops every running AND in-flight starting bundle process managed by this
   /// host, deletes their ephemeral temp directories, and prunes any stale

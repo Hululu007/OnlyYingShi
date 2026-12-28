@@ -20,7 +20,6 @@ class DoubanDiscoveryEngine {
   static const SiteConfig virtualSite = SiteConfig(
     key: siteKey,
     name: siteName,
-    type: SiteType.catvodJs,
     apiUrl: 'https://m.douban.com/rexxar/api/v2/subject_collection',
     searchable: false,
     quickSearch: false,
