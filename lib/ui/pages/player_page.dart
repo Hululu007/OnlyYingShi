@@ -5946,22 +5946,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   // No danmaku button here: the bottom OSD pill
                   // （弹幕设置） is the single entry (v1.2.0 de-dup).
                   railButton(
-                    'player_rail_tracks_btn',
-                    Icons.audiotrack_rounded,
-                    '音轨/字幕',
-                    _showTracksDialog,
-                  ),
-                  railButton(
                     'player_rail_pip_btn',
                     Icons.picture_in_picture_alt_rounded,
                     '画中画',
                     _enterPictureInPicture,
-                  ),
-                  railButton(
-                    'player_rail_episodes_btn',
-                    Icons.playlist_play_rounded,
-                    '选集',
-                    _showEpisodeDrawer,
                   ),
                   railButton(
                     'player_rail_sleep_btn',
@@ -6456,6 +6444,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   onTap: _cycleDoviMode,
                                 ),
                                 const SizedBox(width: 8),
+                                _OsdPillButton(
+                                  key: const ValueKey(
+                                    'player_osd_tracks_btn',
+                                  ),
+                                  label: '音轨/字幕',
+                                  onTap: () =>
+                                      unawaited(_showTracksDialog()),
+                                ),
+                                const SizedBox(width: 8),
                               ],
 
                               _OsdPillButton(
@@ -6466,6 +6463,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     _aspectMode !=
                                     PlayerAspectSpec.fitOriginal.id,
                                 onTap: _cycleAspectRatio,
+                              ),
+                              const SizedBox(width: 8),
+                              _OsdPillButton(
+                                key: const ValueKey('player_osd_drawer_btn'),
+                                label: '选集',
+                                onTap: () =>
+                                    unawaited(_showEpisodeDrawer()),
                               ),
                               if (_isDesktop && !isTv) ...[
                                 const SizedBox(width: 6),
