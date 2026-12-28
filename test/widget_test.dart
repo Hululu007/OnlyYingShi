@@ -184,7 +184,7 @@ void main() {
     );
     // Playback group is first/top by default in Master-Detail.
     expect(find.text('播放器与弹幕'), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+    await tester.tap(find.byKey(const ValueKey('settings_group_nav_6')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Only影视 v$kAppVersion · 猫源播放器'), findsOneWidget);
@@ -2766,7 +2766,7 @@ void main() {
       await tester.tap(find.text('去设置导入'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+      await tester.tap(find.byKey(const ValueKey('settings_group_nav_6')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -2971,10 +2971,10 @@ void main() {
 
       // Focus bottom check-update button, press Enter -> busy state must NOT drop focus!
       await tester.ensureVisible(
-        find.byKey(const ValueKey('settings_group_nav_5')),
+        find.byKey(const ValueKey('settings_group_nav_6')),
       );
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('settings_group_nav_5')));
+      await tester.tap(find.byKey(const ValueKey('settings_group_nav_6')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       final checkBtnFinder = find.byKey(

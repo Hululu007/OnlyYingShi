@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show utf8;
 import 'dart:io' show IOException, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -16,6 +17,7 @@ import '../../core/player/player_settings.dart';
 import '../../core/sources/lan_push_server.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/sources/subscription_loader.dart';
+import '../../core/storage/backup_service.dart';
 import '../../core/storage/storage_service.dart';
 import '../../core/update/update_service.dart';
 import '../../core/utils/crash_blackbox.dart';
@@ -661,6 +663,400 @@ class SettingsPageState extends State<SettingsPage> {
   void _toast(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  // --- 备份与恢复 (v1.2.3) -------------------------------------------------
+  // Plaintext sections never carry credentials; the optional encrypted
+  // section (pan cookies / TMDB / credential URLs) is password-locked
+  // and off by default. See docs/BACKUP-DESIGN-v1.2.3.md.
+
+  BackupService _backupService() {
+    final graft = widget.graft;
+    return BackupService(
+      widget.sourceManager.storage,
+      hooks: BackupCredentialHooks(
+        readPanCredentials: graft == null
+            ? null
+            : () async {
+                final out = <String, String>{};
+                for (final provider in kPanProviders) {
+                  try {
+                    final value = await graft.credentials.read(
+                      provider.storageKey,
+                    );
+                    if (value != null && value.trim().isNotEmpty) {
+                      out[provider.id] = value.trim();
+                    }
+                  } catch (_) {}
+                }
+                return out;
+              },
+        writePanCredentials: graft == null
+            ? null
+            : (values) async {
+                for (final entry in values.entries) {
+                  final provider = panProviderById(entry.key);
+                  if (provider == null) continue;
+                  await graft.credentials.save(
+                    provider.storageKey,
+                    entry.value,
+                  );
+                }
+              },
+        resolveCredentialUrl: graft?.vault.resolve,
+        rememberCredentialUrl: graft == null
+            ? null
+            : (url) async {
+                await graft.vault.remember(url);
+              },
+      ),
+    );
+  }
+
+  String _backupCountsText(Map<BackupCategory, int> counts) {
+    if (counts.isEmpty) return '（无内容）';
+    return [
+      for (final c in BackupCategory.values)
+        if (counts.containsKey(c)) '${c.label} ${counts[c]} 条',
+    ].join(' · ');
+  }
+
+  Future<void> _exportBackup() async {
+    final storage = widget.sourceManager.storage;
+    if (!storage.isInitialized) {
+      _toast('数据尚未初始化，请稍后再试');
+      return;
+    }
+    final selected = BackupCategory.values.toSet();
+    var includeCredentials = false;
+    final passwordController = TextEditingController();
+    final confirmController = TextEditingController();
+    String? errorText;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('导出备份'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('勾选要备份的类别（默认全选）：'),
+                  for (final category in BackupCategory.values)
+                    CheckboxListTile(
+                      key: ValueKey('backup_export_${category.name}'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(category.label),
+                      value: selected.contains(category),
+                      onChanged: (v) => setDialogState(() {
+                        if (v == true) {
+                          selected.add(category);
+                        } else {
+                          selected.remove(category);
+                        }
+                      }),
+                    ),
+                  const Divider(),
+                  SwitchListTile(
+                    key: const ValueKey('backup_export_credentials_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('包含网盘 Cookie（加密）'),
+                    subtitle: const Text(
+                      '默认关：文件不含任何凭据，可放心分享。开启后八家网盘登录凭据、'
+                      'TMDB 与带账号密码的订阅链接只进密码加密段。',
+                    ),
+                    value: includeCredentials,
+                    onChanged: (v) =>
+                        setDialogState(() => includeCredentials = v),
+                  ),
+                  if (includeCredentials) ...[
+                    TextField(
+                      key: const ValueKey('backup_export_password'),
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: '备份密码',
+                        helperText: '至少 6 位，建议 8 位以上字母+数字；忘记将无法恢复 Cookie 段',
+                      ),
+                    ),
+                    TextField(
+                      key: const ValueKey('backup_export_password_confirm'),
+                      controller: confirmController,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: '再次输入备份密码'),
+                    ),
+                  ],
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorText!,
+                      style: const TextStyle(color: CupoColors.red),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('backup_export_confirm'),
+              onPressed: () {
+                String? error;
+                if (selected.isEmpty) {
+                  error = '至少勾选一个类别';
+                } else if (includeCredentials &&
+                    passwordController.text.length < 6) {
+                  error = '备份密码至少 6 位';
+                } else if (includeCredentials &&
+                    passwordController.text != confirmController.text) {
+                  error = '两次输入的备份密码不一致';
+                }
+                if (error != null) {
+                  setDialogState(() => errorText = error);
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('导出'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final password = passwordController.text;
+    passwordController.dispose();
+    confirmController.dispose();
+    if (confirmed != true || !mounted) return;
+    try {
+      final result = await _backupService().export(
+        categories: selected,
+        includeCredentials: includeCredentials,
+        password: includeCredentials ? password : null,
+      );
+      if (!mounted) return;
+      final saved = await FilePicker.saveFile(
+        dialogTitle: '保存 Only影视 备份',
+        fileName: result.fileName,
+        bytes: utf8.encode(result.json),
+        mimeType: 'application/json',
+      );
+      if (!mounted) return;
+      if (saved == null) {
+        _toast('已取消导出');
+        return;
+      }
+      await _showBackupSummary('备份已导出', [
+        _backupCountsText(result.counts),
+        if (result.hasEncryptedSection)
+          '含加密 Cookie 段（导入时需输入备份密码）'
+        else if (result.credentialsRequestedButEmpty)
+          '未发现可带出的网盘凭据，文件不含加密段'
+        else
+          '不含任何凭据，可放心分享/存网盘',
+        if (result.strippedCredentialCount > 0)
+          '${result.strippedCredentialCount} 条订阅含账号密码未带出（开启「包含网盘 Cookie」可加密带出）',
+        if (result.localPackageNames.isNotEmpty)
+          '本地包只记引用未打包：${result.localPackageNames.join('、')}（导入后需重新选择本地包文件）',
+      ]);
+    } catch (e) {
+      if (mounted) {
+        _toast('导出失败：${HttpClient.redactCredentialsInText('$e')}');
+      }
+    }
+  }
+
+  Future<void> _importBackup() async {
+    final storage = widget.sourceManager.storage;
+    if (!storage.isInitialized) {
+      _toast('数据尚未初始化，请稍后再试');
+      return;
+    }
+    final picked = await FilePicker.pickFile(
+      dialogTitle: '选择 Only影视 备份文件',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (picked == null || !mounted) return;
+    final service = _backupService();
+    BackupPreview preview;
+    try {
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > BackupService.maxBackupBytes) {
+        _toast('备份文件过大（上限 20MB），已拒绝导入');
+        return;
+      }
+      preview = service.parse(utf8.decode(bytes));
+    } on FormatException catch (e) {
+      if (mounted) _toast('导入失败：${e.message}');
+      return;
+    } catch (e) {
+      if (mounted) {
+        _toast('导入失败：${HttpClient.redactCredentialsInText('$e')}');
+      }
+      return;
+    }
+    if (!mounted) return;
+
+    var mode = BackupImportMode.merge;
+    final passwordController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('导入备份预览'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '备份时间：${preview.exportedAt.isEmpty ? '未知' : preview.exportedAt}',
+                  ),
+                  Text(
+                    '来源版本：${preview.appVersion.isEmpty ? '旧版' : 'v${preview.appVersion}'}'
+                    '（备份格式 v${preview.backupVersion}）',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(_backupCountsText(preview.counts)),
+                  if (preview.skippedKeyCount > 0)
+                    Text('旧版备份中 ${preview.skippedKeyCount} 个敏感/未知键已跳过'),
+                  if (preview.localPackageNames.isNotEmpty)
+                    Text(
+                      '含本地包引用：${preview.localPackageNames.join('、')}'
+                      '（导入后需重新选择本地包文件）',
+                    ),
+                  const Divider(),
+                  RadioListTile<BackupImportMode>(
+                    key: const ValueKey('backup_import_merge'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('合并（推荐）'),
+                    subtitle: const Text('历史按进度取新、追剧/订阅/弹幕取并集、设置只补未设置项，不动当前订阅'),
+                    value: BackupImportMode.merge,
+                    // ignore: deprecated_member_use
+                    groupValue: mode,
+                    // ignore: deprecated_member_use
+                    onChanged: (v) => setDialogState(() => mode = v!),
+                  ),
+                  RadioListTile<BackupImportMode>(
+                    key: const ValueKey('backup_import_overwrite'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('覆盖'),
+                    subtitle: const Text('以备份为准全量替换所含类别；执行前自动在应用目录留一份当前数据回滚点'),
+                    value: BackupImportMode.overwrite,
+                    // ignore: deprecated_member_use
+                    groupValue: mode,
+                    // ignore: deprecated_member_use
+                    onChanged: (v) => setDialogState(() => mode = v!),
+                  ),
+                  if (preview.hasEncryptedSection) ...[
+                    const Divider(),
+                    const Text('此备份含加密 Cookie 段：'),
+                    TextField(
+                      key: const ValueKey('backup_import_password'),
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: '备份密码（留空则跳过 Cookie）',
+                        helperText: '密码错误只跳过 Cookie 段，其余照常恢复',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const ValueKey('backup_import_confirm'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('开始导入'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final password = passwordController.text;
+    passwordController.dispose();
+    if (confirmed != true || !mounted) return;
+    try {
+      final result = await service.import(
+        preview,
+        mode: mode,
+        password: password.isEmpty ? null : password,
+      );
+      if (result.subscriptionsChanged) {
+        // Reload persisted catalog so in-memory state cannot overwrite
+        // the imported subscriptions on the next publish.
+        await widget.sourceManager.init();
+      }
+      if (!mounted) return;
+      setState(() {});
+      await _showBackupSummary('备份导入完成', [
+        '${mode == BackupImportMode.merge ? '合并' : '覆盖'}恢复：'
+            '${_backupCountsText(result.appliedCounts)}',
+        if (result.skippedSettingsKeys > 0)
+          '设置 ${result.skippedSettingsKeys} 项本地已设置，保持本地值',
+        switch (result.credentialStatus) {
+          BackupCredentialStatus.restored => '网盘 Cookie 已恢复',
+          BackupCredentialStatus.wrongPassword =>
+            '备份密码错误，Cookie 段已跳过（其余已恢复），可重新导入并输入正确密码',
+          BackupCredentialStatus.skippedNoPassword => '未输入备份密码，Cookie 段已跳过',
+          BackupCredentialStatus.none => '备份不含凭据段',
+        },
+        if (result.localPackagesNeedingReimport.isNotEmpty)
+          '本地包需重新选择文件导入：${result.localPackagesNeedingReimport.join('、')}',
+        if (result.rollbackPath != null) '覆盖前回滚点已保存：${result.rollbackPath}',
+      ]);
+    } catch (e) {
+      if (mounted) {
+        _toast('导入失败：${HttpClient.redactCredentialsInText('$e')}');
+      }
+    }
+  }
+
+  Future<void> _showBackupSummary(String title, List<String> lines) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in lines) ...[
+                  Text(line),
+                  const SizedBox(height: 6),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   bool _openingConfigCenter = false;
@@ -2084,6 +2480,32 @@ class SettingsPageState extends State<SettingsPage> {
           ),
         ),
       (
+        title: '备份与恢复',
+        icon: Icons.backup_rounded,
+        child: SettingsGroupCard(
+          title: '备份与恢复',
+          subtitle: '免费 · 历史/追剧/订阅/弹幕/设置，Cookie 可选加密',
+          children: [
+            SettingsRow(
+              key: const ValueKey('settings_backup_export_row'),
+              icon: Icons.upload_file_rounded,
+              title: '导出备份',
+              subtitle: '勾选类别后保存为 JSON 文件；网盘 Cookie 默认不带，开启后用备份密码加密',
+              value: '导出',
+              onTap: _exportBackup,
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_backup_import_row'),
+              icon: Icons.download_rounded,
+              title: '导入备份',
+              subtitle: '选择备份文件，先预览再选合并（默认）或覆盖；含加密 Cookie 时输备份密码',
+              value: '导入',
+              onTap: _importBackup,
+            ),
+          ],
+        ),
+      ),
+      (
         title: '关于与更新',
         icon: Icons.info_outline_rounded,
         child: SettingsGroupCard(
@@ -2144,7 +2566,7 @@ class SettingsPageState extends State<SettingsPage> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '播放器 · 订阅管理 · 直播 · 弹幕服务 · 网盘 · 关于',
+                  '播放器 · 订阅管理 · 直播 · 弹幕服务 · 网盘 · 备份与恢复 · 关于',
                   style: TextStyle(
                     color: CupoColors.textSecondary,
                     fontSize: 13,

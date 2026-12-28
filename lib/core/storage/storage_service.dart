@@ -420,59 +420,84 @@ class StorageService {
     return freed;
   }
 
-  /// Backup export: sites/favorites/history/live/search + preferences.
-  /// Credentials (cloud cookies, TMDB token, subscription URL which may
-  /// embed user:pass) are deliberately excluded.
-  String exportBackupJson() {
+  // --- Backup support (see backup_service.dart, format v2) -----------------
+  // Raw pref access is deliberately narrow: BackupService classifies keys
+  // into categories and never dumps credentials into plaintext sections.
+
+  Set<String> get prefKeys => _requirePrefs.getKeys();
+  bool hasPref(String key) => _requirePrefs.containsKey(key);
+  Object? rawPref(String key) => _requirePrefs.get(key);
+
+  Future<void> setRawPref(String key, Object? value) async {
     final prefs = _requirePrefs;
-    final data = <String, Object?>{};
-    for (final key in prefs.getKeys()) {
-      if (key == _kQuarkCookie ||
-          key == _kUcCookie ||
-          key == _kBaiduCookie ||
-          key == _kTmdbToken ||
-          key == _kSubscriptionUrl ||
-          key == _kLanSyncDeviceId) {
-        continue;
-      }
-      data[key] = prefs.get(key);
+    if (value is bool) {
+      await prefs.setBool(key, value);
+    } else if (value is int) {
+      await prefs.setInt(key, value);
+    } else if (value is double) {
+      await prefs.setDouble(key, value);
+    } else if (value is String) {
+      await prefs.setString(key, value);
+    } else if (value is List) {
+      await prefs.setStringList(key, [for (final e in value) '$e']);
     }
-    return jsonEncode({
-      'app': 'OnlyYingShi',
-      'backupVersion': 1,
-      'exportedAt': DateTime.now().toIso8601String(),
-      'data': data,
-    });
   }
 
-  Future<int> importBackupJson(String raw) async {
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map || decoded['data'] is! Map) {
-      throw const FormatException('不是 Only影视 备份文件');
+  Future<void> removePref(String key) => _requirePrefs.remove(key);
+
+  Future<void> saveFavorites(List<FavoriteItem> items) async {
+    await _requirePrefs.setString(
+      _kFavoritesJson,
+      jsonEncode([for (final f in items) f.toJson()]),
+    );
+    watchHistoryRevision.value++;
+  }
+
+  /// Overwrite-mode history restore (backup wins wholesale). Merge mode
+  /// goes through [mergeWatchHistory] / [reconcileWatchHistory] instead.
+  Future<void> replaceWatchHistory(
+    List<WatchHistoryItem> items,
+    Map<String, int> tombstones,
+  ) async {
+    final sorted = [...items]..sort(_newestFirst);
+    await Future.wait([
+      _requirePrefs.setString(
+        _kWatchHistoryJson,
+        jsonEncode(sorted.take(maxWatchHistory).toList()),
+      ),
+      _requirePrefs.setString(
+        _kWatchHistoryTombstonesJson,
+        jsonEncode(tombstones),
+      ),
+    ]);
+    watchHistoryRevision.value++;
+    localWatchHistoryRevision.value++;
+  }
+
+  String get vodSkipSettingsJson =>
+      _prefs?.getString(_kVodSkipSettingsJson) ?? '';
+
+  Future<void> saveVodSkipSettingsJson(String json) async {
+    if (json.isEmpty || json == '{}') {
+      await _requirePrefs.remove(_kVodSkipSettingsJson);
+    } else {
+      await _requirePrefs.setString(_kVodSkipSettingsJson, json);
     }
-    final data = Map<String, dynamic>.from(decoded['data'] as Map);
-    var restored = 0;
-    for (final entry in data.entries) {
-      final value = entry.value;
-      if (value is bool) {
-        await _requirePrefs.setBool(entry.key, value);
-      } else if (value is int) {
-        await _requirePrefs.setInt(entry.key, value);
-      } else if (value is double) {
-        await _requirePrefs.setDouble(entry.key, value);
-      } else if (value is String) {
-        await _requirePrefs.setString(entry.key, value);
-      } else if (value is List) {
-        await _requirePrefs.setStringList(
-          entry.key,
-          value.map((e) => '$e').toList(),
-        );
-      } else {
-        continue;
-      }
-      restored++;
-    }
-    return restored;
+  }
+
+  /// Writes a pre-overwrite rollback snapshot into the app support
+  /// directory (never shared automatically) and returns its path.
+  Future<String> writeRollbackBackupFile(String content) async {
+    final dir = await _ensureSupportDir();
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .substring(0, 14);
+    final file = File(
+      '${dir.path}${Platform.pathSeparator}backup-rollback-$stamp.json',
+    );
+    await _atomicWriteString(file, content);
+    return file.path;
   }
 
   Future<void> clearFavorites() => _requirePrefs.remove(_kFavoritesJson);
