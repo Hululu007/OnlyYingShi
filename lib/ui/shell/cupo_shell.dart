@@ -1692,7 +1692,7 @@ class _CupoShellState extends State<CupoShell>
             Container(
               key: const ValueKey('cupo_desktop_titlebar'),
               height: 38,
-              color: const Color(0xFF07080A),
+              color: const Color(0xFF0D0E12),
               padding: EdgeInsets.only(left: 16, right: 10, top: topInset),
               child: Row(
                 children: [
@@ -1706,13 +1706,7 @@ class _CupoShellState extends State<CupoShell>
                           fontSize: 15,
                           showLogo: false,
                         ),
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 1,
-                          height: 14,
-                          color: CupoColors.hairline,
-                        ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Text(
                           _destinations[_selectedIndex].label,
                           key: const ValueKey('cupo_titlebar_page_name'),

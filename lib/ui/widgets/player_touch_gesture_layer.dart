@@ -21,8 +21,9 @@ enum _TouchDragAxis { none, undecided, ignored, brightness, volume, horizontal }
 ///   edge exclusion zones to prevent conflicts with Control Center / Home bar.
 /// - Enforces strict direction lock so horizontal swipes never trigger
 ///   brightness/volume (and optionally scrubs VOD progress cleanly).
-/// - Completely inactive on desktop (macOS/Windows/Linux) and Android TV so
-///   mouse & D-Pad experiences remain untouched.
+/// - Desktop: hold the left mouse button and drag horizontally to seek
+///   (快进/快退) with the same HUD; vertical mouse drags never change
+///   brightness/volume. Android TV D-Pad remains untouched.
 class PlayerTouchGestureLayer extends StatefulWidget {
   const PlayerTouchGestureLayer({
     super.key,
@@ -123,6 +124,9 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
   Size _viewportSize = Size.zero;
   _TouchDragAxis _activeAxis = _TouchDragAxis.none;
   Offset? _dragStartPos;
+  PointerDeviceKind? _pointerKind;
+  int _pointerButtons = 0;
+  bool get _isMouseDrag => _pointerKind == PointerDeviceKind.mouse;
   double _accumDx = 0;
   double _accumDy = 0;
 
@@ -292,6 +296,10 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
 
   void _handlePanDown(DragDownDetails details) {
     final pos = details.localPosition;
+    if (_isMouseDrag && (_pointerButtons & kPrimaryButton) == 0) {
+      _activeAxis = _TouchDragAxis.ignored;
+      return;
+    }
     _dragStartPos = pos;
     _accumDx = 0;
     _accumDy = 0;
@@ -323,6 +331,12 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
         return;
       }
 
+      if (_isMouseDrag &&
+          absDy > absDx * PlayerTouchGestureLayer._verticalDominanceRatio) {
+        // Mouse vertical drags do nothing (no brightness/volume on desktop).
+        _activeAxis = _TouchDragAxis.ignored;
+        return;
+      }
       if (absDy > absDx * PlayerTouchGestureLayer._verticalDominanceRatio) {
         final startX = _dragStartPos?.dx ?? details.localPosition.dx;
         final isLeftHalf = startX < (_viewportSize.width * 0.5);
@@ -456,6 +470,10 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
   Widget build(BuildContext context) {
     final enableMobileTouch =
         !widget.locked && CupoDeviceProfile.isMobileTouch(context);
+    // Desktop mouse: left-button horizontal drag seeks. Touch keeps the
+    // full brightness/volume/seek set; mouse never drives vertical axes.
+    final enablePan =
+        !widget.locked && (enableMobileTouch || widget.allowHorizontalSeek);
     final allowSpeed = enableMobileTouch && widget.allowLongPressSpeed;
 
     return LayoutBuilder(
@@ -464,23 +482,30 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
         return Stack(
           fit: StackFit.expand,
           children: [
-            GestureDetector(
-              key: const ValueKey('player_touch_gesture_detector'),
-              behavior: HitTestBehavior.translucent,
-              dragStartBehavior: DragStartBehavior.down,
-              onTap: widget.onTap,
-              onDoubleTapDown: widget.locked ? null : widget.onDoubleTapDown,
-              onLongPressStart: allowSpeed ? _startSpeed : null,
-              onLongPressEnd: allowSpeed ? (_) => _endSpeed() : null,
-              onLongPressCancel: allowSpeed ? _endSpeed : null,
-              onPanDown: enableMobileTouch ? _handlePanDown : null,
-              onPanUpdate: enableMobileTouch ? _handlePanUpdate : null,
-              onPanEnd: enableMobileTouch
-                  ? (_) => _finishPan(commitSeek: true)
-                  : null,
-              onPanCancel: enableMobileTouch
-                  ? () => _finishPan(commitSeek: false)
-                  : null,
+            Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (event) {
+                _pointerKind = event.kind;
+                _pointerButtons = event.buttons;
+              },
+              child: GestureDetector(
+                key: const ValueKey('player_touch_gesture_detector'),
+                behavior: HitTestBehavior.translucent,
+                dragStartBehavior: DragStartBehavior.down,
+                onTap: widget.onTap,
+                onDoubleTapDown: widget.locked ? null : widget.onDoubleTapDown,
+                onLongPressStart: allowSpeed ? _startSpeed : null,
+                onLongPressEnd: allowSpeed ? (_) => _endSpeed() : null,
+                onLongPressCancel: allowSpeed ? _endSpeed : null,
+                onPanDown: enablePan ? _handlePanDown : null,
+                onPanUpdate: enablePan ? _handlePanUpdate : null,
+                onPanEnd: enablePan
+                    ? (_) => _finishPan(commitSeek: true)
+                    : null,
+                onPanCancel: enablePan
+                    ? () => _finishPan(commitSeek: false)
+                    : null,
+              ),
             ),
             if (_isLongPressSpeedActive)
               IgnorePointer(
@@ -506,7 +531,7 @@ class _PlayerTouchGestureLayerState extends State<PlayerTouchGestureLayer>
                   ),
                 ),
               ),
-            if (enableMobileTouch)
+            if (enablePan)
               IgnorePointer(
                 child: Center(
                   child: AnimatedOpacity(

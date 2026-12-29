@@ -5,11 +5,11 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v145 version sync', () {
-    expect(kAppVersion, '1.4.9');
-    expect(kAppBuildNumber, 50);
+    expect(kAppVersion, '1.4.10');
+    expect(kAppBuildNumber, 51);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.9+50'),
+      contains('version: 1.4.10+51'),
     );
   });
 
@@ -19,7 +19,7 @@ void main() {
     expect(shell, contains('if (isDesktop && !Platform.isMacOS)'));
     final main = File('lib/main.dart').readAsStringSync();
     expect(main.contains('TitleBarStyle.hidden'), isFalse);
-    expect(main, contains('Color(0xFF07080A)'));
+    expect(main, contains('Color(0xFF0D0E12)'));
     final swift = File('macos/Runner/MainFlutterWindow.swift')
         .readAsStringSync();
     expect(swift, contains('titlebarAppearsTransparent = false'));
@@ -30,8 +30,8 @@ void main() {
       expect(swift, contains('standardWindowButton(.$b)?.isHidden = false'));
     }
     // Charcoal-black title bar, distinct from pure-black canvas.
-    expect(swift, contains('0x07 / 255.0'));
-    expect(swift, contains('0x0A / 255.0'));
+    expect(swift, contains('0x0D / 255.0'));
+    expect(swift, contains('0x12 / 255.0'));
   });
   test('landscape search left rail compact and aligned', () {
     final s = File('lib/ui/pages/search_page.dart').readAsStringSync();

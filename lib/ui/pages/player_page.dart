@@ -359,8 +359,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String _danmakuSearchPageUrl = '';
   final TextEditingController _danmakuSearchTitleController =
       TextEditingController();
-  final TextEditingController _danmakuSearchEpisodeController =
-      TextEditingController();
   String _lastAutoDanmakuSearchTitle = '';
   int _danmakuLoadSeq = 0;
   Timer? _danmakuRetryTimer;
@@ -2790,7 +2788,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _onDanmakuSettingsChanged,
     );
     _danmakuSearchTitleController.dispose();
-    _danmakuSearchEpisodeController.dispose();
     CrashBlackBox.instance.recordBreadcrumb('PLAYER', 'dispose');
     _isDisposing = true;
     final snapshot = PlaybackRegistry.instance.current;
@@ -3737,18 +3734,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showHwdecSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
-    // v1.4.6: manual danmaku search box shows the current title
-    // automatically (was empty with only a hint). Refresh when the
-    // box is empty or still holds the previous auto-filled title;
-    // a title the user typed themselves is kept.
-    final currentTitle = TitleCleaner.cleanTitle(widget.vod.title);
-    if (_danmakuSearchTitleController.text.trim().isEmpty ||
-        _danmakuSearchTitleController.text == _lastAutoDanmakuSearchTitle) {
-      _danmakuSearchTitleController.text = currentTitle;
-      _danmakuSearchTitleController.selection =
-          TextSelection.collapsed(offset: currentTitle.length);
-    }
-    _lastAutoDanmakuSearchTitle = currentTitle;
     final storage = widget.sourceManager.storage;
     try {
       await _showPlayerPanel<void>(
@@ -4087,6 +4072,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showDanmakuSettingsSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
+    // v1.4.10: manual danmaku search box shows the current title
+    // automatically (was empty with only a hint). Refresh when the
+    // box is empty or still holds the previous auto-filled title;
+    // a title the user typed themselves is kept.
+    final currentTitle = TitleCleaner.cleanTitle(widget.vod.title);
+    if (_danmakuSearchTitleController.text.trim().isEmpty ||
+        _danmakuSearchTitleController.text == _lastAutoDanmakuSearchTitle) {
+      _danmakuSearchTitleController.text = currentTitle;
+      _danmakuSearchTitleController.selection = TextSelection.collapsed(
+        offset: currentTitle.length,
+      );
+    }
+    _lastAutoDanmakuSearchTitle = currentTitle;
     final storage = widget.sourceManager.storage;
     var searching = false;
     String? searchError;
@@ -4299,21 +4297,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _danmakuSearchEpisodeController,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(
-                              color: CupoColors.textPrimary,
-                              fontSize: 13,
-                            ),
-                            decoration: const InputDecoration(
-                              hintText: '集数',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
                         FilledButton.icon(
                           key: const ValueKey('player_danmaku_search_btn'),
                           onPressed: searching
@@ -4337,10 +4320,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     manual: true,
                                     titleOverride:
                                         _danmakuSearchTitleController.text,
-                                    episodeOverride: int.tryParse(
-                                      _danmakuSearchEpisodeController.text
-                                          .trim(),
-                                    ),
+                                    // Single search box only: episode
+                                    // is taken from the current episode
+                                    // automatically.
+                                    episodeOverride: null,
                                   );
                                   if (!ctx.mounted) return;
                                   if (count > 0) {
@@ -4349,7 +4332,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     setSheetState(() {
                                       searching = false;
                                       searchError = count == 0
-                                          ? '未搜到弹幕，换片名或集数再试'
+                                          ? '未搜到弹幕，换片名再试'
                                           : '弹幕加载失败，请重试';
                                     });
                                   }
@@ -7058,15 +7041,53 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         tooltip: '静音 (M)',
                       ),
                       SizedBox(
-                        width: 88,
-                        child: Slider(
-                          value: _volume.clamp(0.0, _volumeMax.toDouble()),
-                          max: _volumeMax.toDouble(),
-                          onChanged: (v) {
-                            if (v > 0) _lastNonZeroVolume = v;
-                            unawaited(_setPlaybackVolume(v));
-                            _wakeOsd();
-                          },
+                        width: MediaQuery.sizeOf(context).width >= 640
+                            ? 104
+                            : 56,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            activeTrackColor: CupoColors.red,
+                            inactiveTrackColor: Colors.white.withValues(
+                              alpha: 0.24,
+                            ),
+                            thumbColor: Colors.white,
+                            overlayColor: CupoColors.red.withValues(
+                              alpha: 0.18,
+                            ),
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6,
+                            ),
+                            overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 13,
+                            ),
+                          ),
+                          child: Slider(
+                            key: const ValueKey('player_osd_volume_slider'),
+                            value: _volume.clamp(0.0, _volumeMax.toDouble()),
+                            max: _volumeMax.toDouble(),
+                            onChanged: (v) {
+                              if (v > 0) _lastNonZeroVolume = v;
+                              unawaited(_setPlaybackVolume(v));
+                              _wakeOsd();
+                            },
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 40,
+                        child: Text(
+                          '${_volume.round()}%',
+                          key: const ValueKey('player_osd_volume_percent'),
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            color: _volume > 100
+                                ? CupoColors.red
+                                : CupoColors.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ],

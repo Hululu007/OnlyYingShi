@@ -32,7 +32,9 @@ class MainFlutterWindow: NSWindow {
     if self.titlebarAccessoryViewControllers.isEmpty {
       let label = NSTextField(labelWithString: "Only影视")
       label.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-      label.textColor = NSColor.labelColor
+      label.textColor = NSColor(
+        srgbRed: 0x8E / 255.0, green: 0x8E / 255.0, blue: 0x96 / 255.0,
+        alpha: 1.0)
       label.alignment = .left
       let accessoryView = NSView(
         frame: NSRect(x: 0, y: 0, width: 92, height: 28))
@@ -43,10 +45,12 @@ class MainFlutterWindow: NSWindow {
       accessory.layoutAttribute = .leading
       self.addTitlebarAccessoryViewController(accessory)
     }
-    // Title bar near-black #07080A vs pure-black interface:
-    // difference is deliberately tiny, boundary just visible.
+    // v1.4.10: interface stays pure black unchanged; title bar is a
+    // touch lighter (#0D0E12) with NO separator line under it, and the
+    // Only影视 label is dark gray.
+    self.titlebarSeparatorStyle = .none
     self.backgroundColor = NSColor(
-      srgbRed: 0x07 / 255.0, green: 0x08 / 255.0, blue: 0x0A / 255.0,
+      srgbRed: 0x0D / 255.0, green: 0x0E / 255.0, blue: 0x12 / 255.0,
       alpha: 1.0)
     self.contentView?.wantsLayer = true
     self.contentView?.layer?.backgroundColor = self.backgroundColor.cgColor

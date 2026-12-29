@@ -535,11 +535,12 @@ void main() {
     await tap('+0.1s');
     await tap('0.1s · 归零');
     await tap('-10%');
-    expect(find.text('90%'), findsOneWidget);
+    // v1.4.10: OSD volume percent + tuning sheet percent both show 90%.
+    expect(find.text('90%'), findsWidgets);
     for (var i = 0; i < 5; i++) {
       await tap('+10%');
     }
-    expect(find.text('130%'), findsOneWidget);
+    expect(find.text('130%'), findsWidgets);
     await tap('-0.5s');
     await tap('-0.5s · 归零');
     expect(find.text('0.0s · 归零'), findsNWidgets(2));

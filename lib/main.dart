@@ -205,10 +205,9 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
     win.minimumSize = const Size(960, 620).toNative();
     win.setSize(const Size(1280, 780).toNative(), false);
     win.setTitleBarColors(
-      // Title bar is a near-black (#07080A), only a whisper above while the
-      // interface canvas stays pure black, so the seam is visible
-      // even though both read as black.
-      (Platform.isMacOS ? const Color(0xFF07080A) : Colors.black).toNative(),
+      // v1.4.10: interface canvas unchanged pure black; title bar a
+      // touch lighter (#0D0E12), no separator line (native side).
+      (Platform.isMacOS ? const Color(0xFF0D0E12) : Colors.black).toNative(),
       Colors.white.toNative(),
     );
     win.center();
