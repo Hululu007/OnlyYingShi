@@ -4772,10 +4772,7 @@ class _QuarkQrLoginDialogState extends State<_QuarkQrLoginDialog> {
               width: 224,
               height: 224,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-              ),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: CupoColors.red, width: 2)),
               alignment: Alignment.center,
               child: _loading
                   ? const CircularProgressIndicator(color: CupoColors.red)
@@ -4942,10 +4939,7 @@ class _BaiduQrLoginDialogState extends State<_BaiduQrLoginDialog> {
                 width: 224,
                 height: 224,
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: CupoColors.red, width: 2)),
                 alignment: Alignment.center,
                 child: _loading
                     ? const CircularProgressIndicator(color: CupoColors.red)

@@ -51,18 +51,18 @@ void main() {
 
   test('v1.3.7 calendar compact no big blank', () {
     final l = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(l.contains('cellHeight = wide ? 44.0 : 36.0'), isTrue);
+    expect(l.contains('cellHeight = wide ? 42.0 : 36.0'), isTrue);
     expect(l.contains('mainAxisExtent:58'), isFalse);
-    expect(l.contains('maxWidth:640'), isTrue);
+    expect(l.contains('maxWidth:640'), isFalse);
   });
 
   test('v1.3.7 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.5+46'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.6+47'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.5'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 46'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.6'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 47'), isTrue);
   });
 }

@@ -10,11 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('v143 version sync', () {
-    expect(kAppVersion, '1.4.5');
-    expect(kAppBuildNumber, 46);
+    expect(kAppVersion, '1.4.6');
+    expect(kAppBuildNumber, 47);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.5+46'),
+      contains('version: 1.4.6+47'),
     );
   });
 
@@ -66,9 +66,9 @@ void main() {
     expect(s, contains('minWidth: 24, minHeight: 20'));
     expect(s, contains('BorderRadius.circular(10)'));
     // Wide (Mac) layout: left-aligned, wider cap, taller cells.
-    expect(s, contains('Alignment.centerLeft'));
-    expect(s, contains('maxWidth:640'));
-    expect(s, contains('cellHeight = wide ? 44.0 : 36.0'));
+    expect(s, contains('Expanded(flex: 7')); // v1.4.6 two-column
+    expect(s, isNot(contains('maxWidth:640'))); // v1.4.6 calendar fills its column
+    expect(s, contains('cellHeight = wide ? 42.0 : 36.0'));
   });
 
   test('mac credentials: local encrypted file, no keychain', () async {

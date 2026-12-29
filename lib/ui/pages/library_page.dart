@@ -265,11 +265,31 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                _WatchTimeCard(history: history, favorites: favorites),
-                const SizedBox(height: 14),
-                _WatchHeatmapCard(history: history),
-                const SizedBox(height: 14),
-                _TrackingCalendarCard(history: history, favorites: favorites, onResume: widget.onResumeHistory, onOpenDetail: widget.onOpenDetail),
+                // v1.4.6 approved mock: wide = 观影时光 + 追剧日历
+                // side-by-side, heatmap full width below; portrait =
+                // single column 观影时光 -> 日历 -> 热力. No capped
+                // narrow card floating in wide blank space.
+                LayoutBuilder(builder: (context, constraints) {
+                  final calendar = _TrackingCalendarCard(history: history, favorites: favorites, onResume: widget.onResumeHistory, onOpenDetail: widget.onOpenDetail);
+                  if (constraints.maxWidth >= 900) {
+                    return Column(children: [
+                      IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(flex: 5, child: _WatchTimeCard(history: history, favorites: favorites)),
+                        const SizedBox(width: 14),
+                        Expanded(flex: 7, child: calendar),
+                      ])),
+                      const SizedBox(height: 14),
+                      _WatchHeatmapCard(history: history),
+                    ]);
+                  }
+                  return Column(children: [
+                    _WatchTimeCard(history: history, favorites: favorites),
+                    const SizedBox(height: 14),
+                    calendar,
+                    const SizedBox(height: 14),
+                    _WatchHeatmapCard(history: history),
+                  ]);
+                }),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -308,7 +328,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
                 if (continueItems.isNotEmpty) ...[
                   const SizedBox(height: 22),
-                  _buildContinueWatching(continueItems),
+                  _buildContinueWatching(continueItems, isWide),
                 ],
                 const SizedBox(height: 22),
                 KeyedSubtree(
@@ -410,7 +430,7 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _buildContinueWatching(List<WatchHistoryItem> items) {
+  Widget _buildContinueWatching(List<WatchHistoryItem> items, bool isWide) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -441,28 +461,26 @@ class _LibraryPageState extends State<LibraryPage> {
           ],
         ),
         const SizedBox(height: 10),
-        _GlassCard(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0)
-                  const Divider(
-                    height: 1,
-                    indent: 76,
-                    endIndent: 16,
-                    color: CupoColors.hairline,
-                  ),
-                _ContinueWatchingRow(
-                  item: items[i],
-                  onTap: () => widget.onResumeHistory(items[i]),
-                  onDelete: () => widget.sourceManager.storage
-                      .removeWatchHistory(items[i].vodKey),
-                ),
+        LayoutBuilder(builder: (context, constraints) {
+          Widget column(List<WatchHistoryItem> part) => _GlassCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(children: [
+              for (var i = 0; i < part.length; i++) ...[
+                if (i > 0) const Divider(height: 1, indent: 76, endIndent: 16, color: CupoColors.hairline),
+                _ContinueWatchingRow(item: part[i], onTap: () => widget.onResumeHistory(part[i]), onDelete: () => widget.sourceManager.storage.removeWatchHistory(part[i].vodKey)),
               ],
-            ],
-          ),
-        ),
+            ]),
+          );
+          if (isWide && constraints.maxWidth >= 900 && items.length > 1) {
+            final half = (items.length + 1) ~/ 2;
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: column(items.sublist(0, half))),
+              const SizedBox(width: 14),
+              Expanded(child: column(items.sublist(half))),
+            ]);
+          }
+          return column(items);
+        }),
       ],
     );
   }
@@ -600,9 +618,26 @@ class _WatchTimeCard extends StatelessWidget {
       const SizedBox(height:10),
       Text('${hours.toStringAsFixed(1)} 小时', style:const TextStyle(color:CupoColors.red,fontSize:28,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
-      Text('本月 ${month.length} 部 · 累计 ${history.length} 部 · 看完 $done 部 · 收藏 ${favorites.length} 部（按断点进度统计）', style:const TextStyle(color:CupoColors.textSecondary,fontSize:12.5)),
+      Text('按断点进度统计', style:const TextStyle(color:CupoColors.textSecondary,fontSize:12.5)),
+      const SizedBox(height:14),
+      Row(children:[Expanded(child:_MiniStat(value:'${month.length}',label:'本月作品')),const SizedBox(width:10),Expanded(child:_MiniStat(value:'${history.length}',label:'累计作品'))]),
+      const SizedBox(height:10),
+      Row(children:[Expanded(child:_MiniStat(value:'$done',label:'看完作品')),const SizedBox(width:10),Expanded(child:_MiniStat(value:'${favorites.length}',label:'收藏作品'))]),
     ]));
   }
+}
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({required this.value, required this.label});
+  final String value; final String label;
+  @override Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.04), borderRadius: BorderRadius.circular(12), border: Border.all(color: CupoColors.hairline)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(value, style: const TextStyle(color: CupoColors.textPrimary, fontSize: 19, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 2),
+      Text(label, style: const TextStyle(color: CupoColors.textMuted, fontSize: 11.5)),
+    ]),
+  );
 }
 class _TrackingCalendarCard extends StatefulWidget {
   const _TrackingCalendarCard({required this.history, required this.favorites, required this.onResume, required this.onOpenDetail});
@@ -623,9 +658,9 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
     // (was Center + 560 cap, floating narrow on Mac), wider cap and
     // taller cells on wide screens; phone keeps the compact 36dp row.
     return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 700;
-      final cellHeight = wide ? 44.0 : 36.0;
-      return Align(alignment: Alignment.centerLeft, child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:640), child:_GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
+      final wide = constraints.maxWidth >= 560;
+      final cellHeight = wide ? 42.0 : 36.0;
+      return _GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
       Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
         Text('${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontSize:17,fontWeight:FontWeight.w900)),Text(' ${_month.year}',style:const TextStyle(color:CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w600)),
@@ -721,7 +756,7 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
       if(_month.year==now.year&&_month.month==now.month&&(byDay[now.day]?.isNotEmpty??false))
         Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Container(width:6,height:6,decoration:const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle)),const SizedBox(width:6),Expanded(child:Text('今天更新 · ${byDay[now.day]!.map((e)=>e.title).join(' / ')}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:CupoColors.textSecondary,fontSize:12,fontWeight:FontWeight.w600)))])),
       if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:6),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),
-    ]))));
+    ]));
     });
   }
 }
@@ -854,7 +889,7 @@ class _WatchHeatmapCard extends StatelessWidget {
               const gap = 4.0;
               // Cap the cell so wide screens keep a compact GitHub-style
               // block instead of giant squares; stats fill the rest.
-              final cell = min(20.0, (constraints.maxWidth - gap * 9) / 10);
+              final cell = constraints.maxWidth >= 560 ? 26.0 : min(32.0, (constraints.maxWidth - gap * 9) / 10);
               final grid = SizedBox(
                 width: cell * 10 + gap * 9,
                 child: Column(
@@ -887,10 +922,13 @@ class _WatchHeatmapCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final stat in stats) ...[
-                            _HeatmapStat(value: stat.value, label: stat.label),
-                            const SizedBox(height: 12),
-                          ],
+                          Row(children: [
+                            for (var i = 0; i < stats.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 10),
+                              Expanded(child: _MiniStat(value: stats[i].value, label: stats[i].label)),
+                            ],
+                          ]),
+                          const SizedBox(height: 14),
                           const Text(
                             '每格为当天最后观看的作品数，按观影历史更新时间统计',
                             style: TextStyle(

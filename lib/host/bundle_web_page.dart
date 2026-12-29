@@ -9,6 +9,7 @@ library;
 
 import 'dart:convert' show base64Decode;
 import 'dart:io' show Platform, Process;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
@@ -290,123 +291,79 @@ class _BundleConfigCenterPageState extends State<BundleConfigCenterPage> {
     return Image.network(source, width: 220, height: 220, fit: BoxFit.contain);
   }
 
+  Widget _providerCard(PanProvider provider) {
+    final busy = _busyId == provider.id;
+    final qr = _qrImages[provider.id];
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xE61B1116), Color(0xE60C0D12)]),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: CupoColors.red.withValues(alpha: 0.28)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(width: 36, height: 36, decoration: BoxDecoration(color: CupoColors.red.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(11), border: Border.all(color: CupoColors.red.withValues(alpha: 0.35))), child: const Icon(Icons.cloud_outlined, color: CupoColors.red, size: 19)),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(provider.name, style: const TextStyle(color: CupoColors.textPrimary, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                if (provider.hint.isNotEmpty) Text(provider.hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: CupoColors.textMuted, fontSize: 11.5)),
+              ])),
+              if (busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: CupoColors.red)),
+            ]),
+            const SizedBox(height: 14),
+            if (qr != null) ...[
+              Center(child: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: CupoColors.red, width: 2)), child: _qrImage(qr))),
+              const SizedBox(height: 8),
+              const Center(child: Text('用对应网盘 App 扫码确认', style: TextStyle(color: CupoColors.textSecondary, fontSize: 12))),
+              const SizedBox(height: 12),
+            ],
+            Wrap(spacing: 10, runSpacing: 8, children: [
+              if (provider.qrEndpoint != null)
+                FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: CupoColors.red, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))), onPressed: busy ? null : () => _loadQr(provider), icon: const Icon(Icons.qr_code_2_rounded, size: 17), label: Text(qr == null ? '获取扫码二维码' : '刷新二维码')),
+              if (provider.qrEndpoint != null)
+                OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: CupoColors.textPrimary, side: BorderSide(color: CupoColors.red.withValues(alpha: 0.55)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))), onPressed: busy ? null : () => _confirmScanned(provider), icon: const Icon(Icons.check_circle_outline_rounded, size: 17), label: const Text('扫码后点我')),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: TextField(controller: _pasteControllers.putIfAbsent(provider.id, TextEditingController.new), obscureText: true, style: const TextStyle(color: CupoColors.textPrimary, fontSize: 13), decoration: InputDecoration(hintText: '或粘贴 ${provider.field} 入库', hintStyle: const TextStyle(color: CupoColors.textMuted, fontSize: 12.5), filled: true, fillColor: Colors.black.withValues(alpha: 0.35), isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: CupoColors.hairline)), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: CupoColors.red))))),
+              const SizedBox(width: 10),
+              OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: CupoColors.red, side: BorderSide(color: CupoColors.red.withValues(alpha: 0.55)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999))), onPressed: busy ? null : () => _savePasted(provider), child: const Text('入库')),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: CupoColors.canvas,
-      appBar: AppBar(
-        backgroundColor: CupoColors.surface,
-        foregroundColor: CupoColors.textPrimary,
-        title: const Text('源配置中心', style: TextStyle(fontSize: 16)),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text(
-            '该猫源未自带配置网页，已切换为内置扫码登录：用对应网盘 App 扫码，确认后点「扫码后点我」入库。',
-            style: TextStyle(color: CupoColors.textSecondary, height: 1.6),
-          ),
+      appBar: AppBar(backgroundColor: const Color(0xFF101216), foregroundColor: CupoColors.textPrimary, title: const Text('源配置中心 · 网盘扫码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+      body: LayoutBuilder(builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        final cardWidth = wide ? (constraints.maxWidth - 32 - 14) / 2 : constraints.maxWidth - 32;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF2A0D12), Color(0xFF0C0D12)]), borderRadius: BorderRadius.circular(20), border: Border.all(color: CupoColors.red.withValues(alpha: 0.3))), child: const Row(children: [
+            Icon(Icons.qr_code_scanner_rounded, color: CupoColors.red, size: 28),
+            SizedBox(width: 12),
+            Expanded(child: Text('内置扫码登录：用对应网盘 App 扫码，确认后点「扫码后点我」入库。凭据只保存在本机。', style: TextStyle(color: CupoColors.textSecondary, height: 1.55, fontSize: 13))),
+          ])),
           if (_status.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(
-              _status,
-              style: const TextStyle(color: CupoColors.gold, height: 1.5),
-            ),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), decoration: BoxDecoration(color: CupoColors.red.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999), border: Border.all(color: CupoColors.red.withValues(alpha: 0.4))), child: Text(_status, style: const TextStyle(color: CupoColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w700))),
           ],
-          const SizedBox(height: 16),
-          for (final provider in kPanProviders)
-            Card(
-              color: CupoColors.surface,
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      provider.name,
-                      style: const TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (provider.hint.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          provider.hint,
-                          style: const TextStyle(
-                            color: CupoColors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    const SizedBox(height: 10),
-                    if (_qrImages[provider.id] != null) ...[
-                      Center(child: _qrImage(_qrImages[provider.id]!)),
-                      const SizedBox(height: 10),
-                    ],
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        if (provider.qrEndpoint != null)
-                          FilledButton(
-                            onPressed: _busyId == provider.id
-                                ? null
-                                : () => _loadQr(provider),
-                            child: Text(
-                              _qrImages[provider.id] == null
-                                  ? '获取扫码二维码'
-                                  : '刷新二维码',
-                            ),
-                          ),
-                        if (provider.qrEndpoint != null)
-                          OutlinedButton(
-                            onPressed: _busyId == provider.id
-                                ? null
-                                : () => _confirmScanned(provider),
-                            child: const Text('扫码后点我'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _pasteControllers.putIfAbsent(
-                              provider.id,
-                              TextEditingController.new,
-                            ),
-                            obscureText: true,
-                            style: const TextStyle(
-                              color: CupoColors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: '或粘贴 ${provider.field} 入库',
-                              hintStyle: const TextStyle(
-                                color: CupoColors.textMuted,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        OutlinedButton(
-                          onPressed: _busyId == provider.id
-                              ? null
-                              : () => _savePasted(provider),
-                          child: const Text('入库'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
+          const SizedBox(height: 14),
+          Wrap(spacing: 14, runSpacing: 14, children: [
+            for (final provider in kPanProviders) SizedBox(width: cardWidth, child: _providerCard(provider)),
+          ]),
+        ]);
+      }),
     );
   }
 }
