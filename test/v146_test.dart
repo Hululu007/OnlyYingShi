@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 void main() {
   test('v1.4.6 version sync', () {
-    expect(kAppVersion, '1.4.6');
-    expect(kAppBuildNumber, 47);
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.6+47'));
+    expect(kAppVersion, '1.4.7');
+    expect(kAppBuildNumber, 48);
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.7+48'));
   });
   test('track wide two-column portrait single no blank caps', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();

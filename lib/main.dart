@@ -205,10 +205,10 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
     win.minimumSize = const Size(960, 620).toNative();
     win.setSize(const Size(1280, 780).toNative(), false);
     win.setTitleBarColors(
-      // Title bar is a lifted charcoal-black (#101216) while the
+      // Title bar is a near-black (#07080A), only a whisper above while the
       // interface canvas stays pure black, so the seam is visible
       // even though both read as black.
-      (Platform.isMacOS ? const Color(0xFF101216) : Colors.black).toNative(),
+      (Platform.isMacOS ? const Color(0xFF07080A) : Colors.black).toNative(),
       Colors.white.toNative(),
     );
     win.center();

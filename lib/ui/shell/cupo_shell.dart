@@ -1690,7 +1690,7 @@ class _CupoShellState extends State<CupoShell>
             Container(
               key: const ValueKey('cupo_desktop_titlebar'),
               height: 38,
-              color: const Color(0xFF101216),
+              color: const Color(0xFF07080A),
               padding: EdgeInsets.only(left: 16, right: 10, top: topInset),
               child: Row(
                 children: [

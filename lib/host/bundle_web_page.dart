@@ -199,11 +199,13 @@ class BundleConfigCenterPage extends StatefulWidget {
     required this.graft,
     required this.port,
     this.onClosed,
+    this.focusProviderId,
   });
 
   final BundleHostGraft graft;
   final int port;
   final VoidCallback? onClosed;
+  final String? focusProviderId;
 
   @override
   State<BundleConfigCenterPage> createState() =>
@@ -215,6 +217,17 @@ class _BundleConfigCenterPageState extends State<BundleConfigCenterPage> {
   final Map<String, TextEditingController> _pasteControllers = {};
   String _busyId = '';
   String _status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final focus = panProviderById(widget.focusProviderId ?? '');
+    if (focus != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadQr(focus);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -344,7 +357,7 @@ class _BundleConfigCenterPageState extends State<BundleConfigCenterPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: CupoColors.canvas,
-      appBar: AppBar(backgroundColor: const Color(0xFF101216), foregroundColor: CupoColors.textPrimary, title: const Text('源配置中心 · 网盘扫码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+      appBar: AppBar(backgroundColor: const Color(0xFF07080A), foregroundColor: CupoColors.textPrimary, title: const Text('源配置中心 · 网盘扫码', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
       body: LayoutBuilder(builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
         final cardWidth = wide ? (constraints.maxWidth - 32 - 14) / 2 : constraints.maxWidth - 32;
@@ -360,7 +373,7 @@ class _BundleConfigCenterPageState extends State<BundleConfigCenterPage> {
           ],
           const SizedBox(height: 14),
           Wrap(spacing: 14, runSpacing: 14, children: [
-            for (final provider in kPanProviders) SizedBox(width: cardWidth, child: _providerCard(provider)),
+            for (final provider in kPanProviders.where((p) => widget.focusProviderId == null || p.id == widget.focusProviderId)) SizedBox(width: widget.focusProviderId == null ? cardWidth : constraints.maxWidth - 32, child: _providerCard(provider)),
           ]),
         ]);
       }),

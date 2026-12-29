@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io' show IOException, Platform;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
@@ -1312,7 +1313,7 @@ class SettingsPageState extends State<SettingsPage> {
   /// host on every open — never cached, it changes across restarts.
   /// Desktop multi-bundle installs pick which bundle to configure;
   /// Android only ever has one.
-  Future<void> _openBundleConfigCenter() async {
+  Future<void> _openBundleConfigCenter({String? providerId}) async {
     if (_openingConfigCenter) return;
     final graft = widget.graft;
     final bundleUrls = widget.sourceManager.bundleUrls;
@@ -1380,7 +1381,8 @@ class SettingsPageState extends State<SettingsPage> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) =>
-              url.startsWith(
+              providerId != null ||
+                  url.startsWith(
                     '${BundleHostGraft.configCenterFallbackScheme}://',
                   ) ||
                   // Mac/desktop has no embedded WebView: use the
@@ -1390,6 +1392,7 @@ class SettingsPageState extends State<SettingsPage> {
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,
+                  focusProviderId: providerId,
                   onClosed: () =>
                       unawaited(graft.syncPanCredentialsFromBundle(port)),
                 )
@@ -2513,6 +2516,13 @@ class SettingsPageState extends State<SettingsPage> {
                           : '未绑定 · 支持 UC 分享链接原画直链'),
                 bound: initialized && storage.ucCookie.isNotEmpty,
                 actions: [
+                  FilledButton.icon(
+                    key: const ValueKey('settings_uc_qr_btn'),
+                    onPressed: () =>
+                        _openBundleConfigCenter(providerId: 'uc'),
+                    icon: const Icon(Icons.qr_code_rounded, size: 18),
+                    label: const Text('扫码登录'),
+                  ),
                   OutlinedButton.icon(
                     onPressed: () => _showPasteCookieDialog(isQuark: false),
                     icon: const Icon(Icons.key_rounded, size: 17),
@@ -2570,10 +2580,19 @@ class SettingsPageState extends State<SettingsPage> {
                   actions: [
                     FilledButton.icon(
                       key: ValueKey('settings_pan_login_${provider.id}'),
-                      onPressed: _openBundleConfigCenter,
+                      onPressed: () =>
+                          _openBundleConfigCenter(providerId: provider.id),
                       icon: const Icon(Icons.qr_code_rounded, size: 18),
-                      label: Text(
-                        provider.qrEndpoint != null ? '扫码 / 粘贴登录' : '账号密码登录',
+                      label: const Text('扫码登录'),
+                    ),
+                    OutlinedButton(
+                      key: ValueKey('settings_pan_paste_${provider.id}'),
+                      onPressed: () =>
+                          _openBundleConfigCenter(providerId: provider.id),
+                      child: Text(
+                        provider.field == 'account'
+                            ? '账号密码 / 粘贴登录'
+                            : '粘贴 Cookie',
                       ),
                     ),
                     if (_panBoundIds.contains(provider.id))
@@ -4489,51 +4508,112 @@ class _CloudBindCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              bound ? Icons.check_circle_rounded : Icons.cloud_outlined,
-              color: bound ? CupoColors.success : CupoColors.textSecondary,
-              size: 20,
+    // v1.4.7 pan settings new UI: each provider is its own obsidian-red
+    // frosted-glass card (not a plain row in one big grey card), with a
+    // red icon tile and a status pill. Same layout portrait/landscape;
+    // actions wrap so narrow screens never overflow.
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          key: const ValueKey('pan_settings_glass_card'),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                CupoColors.red.withValues(alpha: bound ? 0.16 : 0.10),
+                const Color(0xFF121218).withValues(alpha: 0.92),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: bound
+                  ? CupoColors.success.withValues(alpha: 0.55)
+                  : CupoColors.red.withValues(alpha: 0.38),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: CupoColors.red.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: CupoColors.red.withValues(alpha: 0.42),
+                      ),
+                    ),
+                    child: Icon(
+                      bound
+                          ? Icons.check_circle_rounded
+                          : Icons.cloud_outlined,
+                      color: bound ? CupoColors.success : CupoColors.red,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (bound ? CupoColors.success : CupoColors.red)
+                          .withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: (bound ? CupoColors.success : CupoColors.red)
+                            .withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      bound ? '已绑定' : '未绑定',
+                      style: TextStyle(
+                        color: bound
+                            ? CupoColors.success
+                            : CupoColors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                statusText,
                 style: const TextStyle(
-                  color: CupoColors.textPrimary,
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
+                  color: CupoColors.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.35,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              bound ? '已绑定' : '未绑定',
-              style: TextStyle(
-                color: bound ? CupoColors.success : CupoColors.textMuted,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          statusText,
-          style: const TextStyle(
-            color: CupoColors.textSecondary,
-            fontSize: 12.5,
+              const SizedBox(height: 12),
+              Wrap(spacing: 10, runSpacing: 8, children: actions),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
-        Wrap(spacing: 10, runSpacing: 8, children: actions),
-      ],
+      ),
     );
   }
 }

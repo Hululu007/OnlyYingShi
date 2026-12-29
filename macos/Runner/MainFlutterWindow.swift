@@ -27,10 +27,26 @@ class MainFlutterWindow: NSWindow {
     self.standardWindowButton(.closeButton)?.isHidden = false
     self.standardWindowButton(.miniaturizeButton)?.isHidden = false
     self.standardWindowButton(.zoomButton)?.isHidden = false
-    // Title bar charcoal-black #101216 vs pure-black interface:
-    // both black, but the boundary is clearly visible.
+    // v1.4.7: plain standard-font app name immediately right of
+    // the traffic lights — no decorative wordmark.
+    if self.titlebarAccessoryViewControllers.isEmpty {
+      let label = NSTextField(labelWithString: "Only影视")
+      label.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+      label.textColor = NSColor.labelColor
+      label.alignment = .left
+      let accessoryView = NSView(
+        frame: NSRect(x: 0, y: 0, width: 92, height: 28))
+      label.frame = NSRect(x: 8, y: 4, width: 84, height: 20)
+      accessoryView.addSubview(label)
+      let accessory = NSTitlebarAccessoryViewController()
+      accessory.view = accessoryView
+      accessory.layoutAttribute = .leading
+      self.addTitlebarAccessoryViewController(accessory)
+    }
+    // Title bar near-black #07080A vs pure-black interface:
+    // difference is deliberately tiny, boundary just visible.
     self.backgroundColor = NSColor(
-      srgbRed: 0x10 / 255.0, green: 0x12 / 255.0, blue: 0x16 / 255.0,
+      srgbRed: 0x07 / 255.0, green: 0x08 / 255.0, blue: 0x0A / 255.0,
       alpha: 1.0)
     self.contentView?.wantsLayer = true
     self.contentView?.layer?.backgroundColor = self.backgroundColor.cgColor
