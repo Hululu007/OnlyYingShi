@@ -361,6 +361,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final TextEditingController _danmakuSearchEpisodeController =
       TextEditingController();
   int _danmakuLoadSeq = 0;
+  Timer? _danmakuRetryTimer;
+  Completer<void>? _danmakuRetryWait;
   PlayableStream? _activePlayableStream;
   List<playback_models.SubtitleTrack> _externalSubtitles = const [];
   final List<String> _externalSubtitleProxyTokens = [];
@@ -2774,6 +2776,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       PlaybackRegistry.instance.clear();
     }
     _castPoll?.cancel();
+    _danmakuRetryTimer?.cancel();
+    if (_danmakuRetryWait != null && !_danmakuRetryWait!.isCompleted) {
+      _danmakuRetryWait!.complete();
+    }
     _dlna.dispose();
     if (_castDevice != null && _castMode.requiresForeground) {
       unawaited(_castProxy.stopLanRelay());
@@ -3583,7 +3589,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (result.items.isEmpty && !manual) {
         // Enabled danmaku must appear without manual search: one
         // delayed retry covers bundle-just-booted / transient empty.
-        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        _danmakuRetryTimer?.cancel();
+        _danmakuRetryWait = Completer<void>();
+        _danmakuRetryTimer = Timer(const Duration(milliseconds: 1500), () {
+          if (!_danmakuRetryWait!.isCompleted) _danmakuRetryWait!.complete();
+        });
+        await _danmakuRetryWait!.future;
         if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
         return await _loadDanmakuForCurrent(
           stream,
