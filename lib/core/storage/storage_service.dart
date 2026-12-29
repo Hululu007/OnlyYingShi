@@ -873,7 +873,8 @@ class StorageService {
   }
 
   /// Playback kernel: 'mpv' (default) or 'exoplayer' (Android
-  /// Media3, via video_player). Apple AE lands next version.
+  /// Media3, via video_player) or 'ae' (Apple, conditional on
+  /// iOS 17.4+ / macOS 14.4+, older systems resolve to mpv).
   String get playerKernel =>
       _requirePrefs.getString(_kPlayerKernel) ?? 'mpv';
 

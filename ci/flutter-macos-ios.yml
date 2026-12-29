@@ -62,8 +62,11 @@ jobs:
       # passed off as the other arch's build.
       # NOTE: unsigned/unnotarized build; if notarizing later, the node
       # binary needs same-team signing + hardened-runtime JIT entitlement.
-      # NOTE: macos/Runner/Release.entitlements currently has app-sandbox
-      # + network.client only (no network.server); whether the sandboxed
+      # NOTE: macos/Runner/Release.entitlements has app-sandbox,
+      # network client/server and files.user-selected.read-write
+      # (v1.4.3: without it file_picker throws ENTITLEMENT_NOT_FOUND
+      # and Mac local-package import silently did nothing); whether
+      # the sandboxed
       # node child may listen on localhost is UNVERIFIED on a real Mac.
       # See docs/MACOS_IOS_CI.md before claiming Mac source playback works.
       - name: Bundle desktop Node (arch follows runner)

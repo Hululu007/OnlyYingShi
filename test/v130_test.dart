@@ -23,7 +23,7 @@ void main() {
   });
   test('v1.3.0 version synced', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.2+43'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.3+44'),
       isTrue,
     );
   });

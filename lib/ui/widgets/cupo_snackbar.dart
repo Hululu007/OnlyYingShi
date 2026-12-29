@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Unified toast position for the whole app (v1.3.9).
@@ -14,12 +16,26 @@ import 'package:material_ui/material_ui.dart';
 /// clearance (safe + 88), so padding would double-count and push
 /// the toast far too high.
 ///
-/// Same unified spot on wide layouts too (the exit prompt already
-/// sat at 86 there; one position everywhere, per user directive).
+/// Wide layouts (v1.4.3): the toast used to stretch nearly the full
+/// window width (24px margins) and slid underneath the left
+/// navigation rail on Mac — an import-success prompt invading the
+/// sidebar. Now it is capped at 560 wide and centered inside the
+/// content area right of the collapsed rail (72), so it never
+/// enters the sidebar zone. Bottom stays unified at safe + 86.
 EdgeInsets cupoSnackBarMargin(BuildContext context) {
   final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
   final bottom = safeBottom + 86;
-  return EdgeInsets.fromLTRB(24, 0, 24, bottom);
+  final width = MediaQuery.sizeOf(context).width;
+  if (width < 840) {
+    return EdgeInsets.fromLTRB(24, 0, 24, bottom);
+  }
+  const railWidth = 72.0; // collapsed wide rail (cupo_shell)
+  const maxToastWidth = 560.0;
+  final contentWidth = width - railWidth;
+  final toastWidth = math.min(maxToastWidth, contentWidth - 48);
+  final left = railWidth + (contentWidth - toastWidth) / 2;
+  final right = width - left - toastWidth;
+  return EdgeInsets.fromLTRB(left, 0, right, bottom);
 }
 
 void showCupoSnackBar(

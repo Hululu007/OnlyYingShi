@@ -22,6 +22,10 @@ class MainFlutterWindow: NSWindow {
     // seam between the black title bar and the black interface.
     self.titlebarAppearsTransparent = true
     self.titleVisibility = .hidden
+    // v1.4.3: content extends into the title-bar area so the
+    // Flutter wordmark + page label sit in the SAME row as the
+    // traffic lights instead of a separate bar underneath them.
+    self.styleMask.insert(.fullSizeContentView)
     // 定版纯黑，与界面黑底一致无缝。
     self.backgroundColor = NSColor.black
     self.contentView?.wantsLayer = true

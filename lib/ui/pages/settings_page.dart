@@ -12,6 +12,7 @@ import '../../core/cloud/baidu_drive.dart';
 import '../../core/live/live_models.dart';
 import '../../core/cloud/quark_drive.dart';
 import '../../core/models/site_config.dart';
+import '../../core/player/ae_kernel.dart';
 import '../../core/player/danmaku.dart';
 import '../../core/player/player_aspect_mode.dart';
 import '../../core/player/player_settings.dart';
@@ -610,14 +611,41 @@ class SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _importLocalPackage({String? replaceEntryUrl}) async {
-    if (_isImporting) return;
-    final picked = await FilePicker.pickFile(
-      dialogTitle: replaceEntryUrl == null ? '选择本地包' : '选择新版本地包更新',
-      type: FileType.custom,
-      allowedExtensions: const ['zip', 'js', 'mjs', 'json'],
-    );
+    if (_isImporting) {
+      _toast('正在导入中，请稍候');
+      return;
+    }
+    // v1.4.3: pickFile used to run outside any try/catch. On macOS
+    // the sandboxed app lacked the user-selected files entitlement,
+    // so file_picker threw ENTITLEMENT_NOT_FOUND before the panel
+    // ever appeared and the tap looked like "no response at all".
+    // The entitlement is now declared; still surface every picker
+    // failure/cancel as a toast so this can never fail silently.
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        dialogTitle: replaceEntryUrl == null ? '选择本地包' : '选择新版本地包更新',
+        type: FileType.custom,
+        allowedExtensions: const ['zip', 'js', 'mjs', 'json'],
+      );
+    } catch (e) {
+      if (mounted) {
+        _toast(
+          '打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}',
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
     final path = picked?.path;
-    if (path == null || path.isEmpty || !mounted) return;
+    if (picked == null) {
+      _toast('未选择本地包文件，已取消导入');
+      return;
+    }
+    if (path == null || path.isEmpty) {
+      _toast('所选文件没有可读取的路径，请重新选择本地包');
+      return;
+    }
     setState(() => _isImporting = true);
     late final ({dynamic install, dynamic res}) imported;
     String? installedId;
@@ -1087,12 +1115,28 @@ class SettingsPageState extends State<SettingsPage> {
       _toast('数据尚未初始化，请稍后再试');
       return;
     }
-    final picked = await FilePicker.pickFile(
-      dialogTitle: '选择 Only影视 备份文件',
-      type: FileType.custom,
-      allowedExtensions: const ['json'],
-    );
-    if (picked == null || !mounted) return;
+    // Same v1.4.3 guard as local-package import: a picker failure
+    // (e.g. macOS sandbox entitlement) must toast, never vanish.
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile(
+        dialogTitle: '选择 Only影视 备份文件',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+    } catch (e) {
+      if (mounted) {
+        _toast(
+          '打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}',
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (picked == null) {
+      _toast('未选择备份文件，已取消导入');
+      return;
+    }
     final service = _backupService();
     BackupPreview preview;
     try {
@@ -1744,7 +1788,13 @@ class SettingsPageState extends State<SettingsPage> {
               subtitle: Platform.isAndroid
                   ? 'MPV / ExoPlayer（Media3）双内核，播放界面「内核」切换'
                   : Platform.isIOS || Platform.isMacOS
-                  ? '当前 MPV；AetherEngine（ae）下个版本接入，新系统可选、老系统自动回退 MPV'
+                  ? (AeKernel.isSupported(
+                        isIOS: Platform.isIOS,
+                        isMacOS: Platform.isMacOS,
+                        osVersion: Platform.operatingSystemVersion,
+                      )
+                      ? 'AetherEngine（ae）当前系统可用，播放界面「内核」切换，不兼容自动回退 MPV'
+                      : '当前系统过旧无 AetherEngine（需 iOS 17.4 / macOS 14.4+），自动回退 MPV')
                   : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
               value: storage.playerKernel == 'exoplayer'
                   ? 'ExoPlayer'
@@ -3173,7 +3223,13 @@ class SettingsPageState extends State<SettingsPage> {
       'mpv': 'MPV（libmpv）· 格式兼容最强',
       if (Platform.isAndroid) 'exoplayer': 'ExoPlayer（Media3）· 省电流畅',
       if (Platform.isIOS || Platform.isMacOS)
-        'ae': 'AetherEngine（ae）· 新系统可选，老系统自动回退 MPV',
+        'ae': AeKernel.isSupported(
+          isIOS: Platform.isIOS,
+          isMacOS: Platform.isMacOS,
+          osVersion: Platform.operatingSystemVersion,
+        )
+            ? 'AetherEngine（ae）· 当前系统可用，不兼容自动回退 MPV'
+            : 'AetherEngine（ae）· 当前系统过旧，选后自动回退 MPV',
     };
     final picked = await showCupoChoiceDialog<String>(
       context: context,

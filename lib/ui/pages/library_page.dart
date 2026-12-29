@@ -619,7 +619,13 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
     final days = DateTime(_month.year, _month.month+1, 0).day;
     final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
     final now = DateTime.now();
-    return Center(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:560), child:_GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
+    // v1.4.3 wide layout: left-aligned with the cards above/below
+    // (was Center + 560 cap, floating narrow on Mac), wider cap and
+    // taller cells on wide screens; phone keeps the compact 36dp row.
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 700;
+      final cellHeight = wide ? 44.0 : 36.0;
+      return Align(alignment: Alignment.centerLeft, child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:640), child:_GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
       Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
         Text('${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontSize:17,fontWeight:FontWeight.w900)),Text(' ${_month.year}',style:const TextStyle(color:CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w600)),
@@ -634,7 +640,7 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
         Row(children: [
           for (var col = 0; col < 7; col++) ...[
             if (col > 0) const SizedBox(width: 3),
-            Expanded(child: SizedBox(height: 36, child: Builder(builder: (_) {
+            Expanded(child: SizedBox(height: cellHeight, child: Builder(builder: (_) {
               final i = row * 7 + col;
               if (i < firstWeekday || i >= firstWeekday + days) {
                 return const SizedBox.shrink();
@@ -693,7 +699,12 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
                         CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
                       if (poster.isNotEmpty)
                         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
-                      Positioned(left: 4, top: 2, child: Container(width: 17, height: 17, alignment: Alignment.center, decoration: isToday ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: CupoColors.red, width: 1.5)) : null, child: Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)))),
+                      // v1.4.3: today badge is an auto-width red pill
+                      // (min 24x20, horizontal padding), never a fixed
+                      // 17px circle — two-digit days like 29 overflowed
+                      // the ring and the border pressed into the glyphs,
+                      // worst with wider Mac fonts. White on red fill.
+                      Positioned(left: 4, top: 3, child: Container(constraints: const BoxConstraints(minWidth: 24, minHeight: 20), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), alignment: Alignment.center, decoration: isToday ? BoxDecoration(color: CupoColors.red, borderRadius: BorderRadius.circular(10)) : null, child: Text('$day', softWrap: false, style: TextStyle(color: isToday ? Colors.white : CupoColors.textPrimary, fontSize: wide ? 12.5 : 11, height: 1.0, fontWeight: FontWeight.w800)))),
                       if (items.isNotEmpty)
                         Positioned(right: 4, top: 4, child: Container(width: 6, height: 6, decoration: const BoxDecoration(color: CupoColors.red, shape: BoxShape.circle))),
                       if (items.isNotEmpty)
@@ -711,6 +722,7 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
         Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Container(width:6,height:6,decoration:const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle)),const SizedBox(width:6),Expanded(child:Text('今天更新 · ${byDay[now.day]!.map((e)=>e.title).join(' / ')}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:CupoColors.textSecondary,fontSize:12,fontWeight:FontWeight.w600)))])),
       if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:6),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),
     ]))));
+    });
   }
 }
 

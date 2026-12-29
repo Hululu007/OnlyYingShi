@@ -1911,6 +1911,13 @@ enum DanmakuSourceKind {
   /// the page answers via `danmuPush`). Not fetched by the loader.
   configSearchPage,
 
+  /// Bundle built-in danmaku API behind the search page
+  /// (`/website/danmu/setting|search|comment`, measured on the
+  /// 9280-family CatPaw bundle): auto-searched by the loader so
+  /// built-in danmaku appears without opening the page — the page
+  /// itself loads React/antd from a CDN and can render blank.
+  bundleDanmuApi,
+
   /// A result chosen from a search response.
   searchResult,
 
@@ -2088,6 +2095,9 @@ abstract final class DanmakuSources {
       danmuSearchUrl,
       context,
       queryParameters: {
+        // The bundle danmu page reads ?keyword= (measured in its
+        // bundle.js); name/title alone left the search box empty.
+        'keyword': context.title,
         'name': context.title,
         'title': context.title,
         if (context.effectiveEpisodeNumber != null)
@@ -2095,6 +2105,20 @@ abstract final class DanmakuSources {
         if (context.episodeName.isNotEmpty) 'episodeName': context.episodeName,
       },
     );
+  }
+
+  /// API base for a bundle danmu search page:
+  /// `http://127.0.0.1:port/website/danmu/fe` ->
+  /// `http://127.0.0.1:port/website/danmu`. Null for other pages.
+  static String? bundleDanmuApiBase(String searchPageUrl) {
+    final uri = Uri.tryParse(searchPageUrl.trim());
+    if (uri == null || !uri.hasScheme) return null;
+    final idx = uri.path.indexOf('/website/danmu');
+    if (idx < 0) return null;
+    return uri
+        .replace(path: '${uri.path.substring(0, idx)}/website/danmu', query: '')
+        .toString()
+        .replaceAll(RegExp(r'\?$'), '');
   }
 
   /// Builds a custom-API URL from a template or bare endpoint.
@@ -2250,6 +2274,16 @@ abstract final class DanmakuSources {
     if (useCat && searchUrl.isNotEmpty) {
       final resolved = resolveUrl(searchUrl, baseUrl: baseUrl);
       if (looksLikeSearchPage(resolved)) {
+        final apiBase = bundleDanmuApiBase(resolved);
+        if (apiBase != null) {
+          candidates.add(
+            DanmakuCandidate(
+              url: apiBase,
+              kind: DanmakuSourceKind.bundleDanmuApi,
+              headers: headers,
+            ),
+          );
+        }
         candidates.add(
           DanmakuCandidate(
             url: buildSearchPageUrl(resolved, context),
@@ -2631,17 +2665,18 @@ class DanmakuLoader {
   final int maxSearchDepth;
   final int maxItems;
 
-  Future<String> _fetch(Uri url, Map<String, String> headers) async {
+  Future<String> _fetch(Uri url, Map<String, String> headers,
+      {Duration? timeout}) async {
     Future<String> once() {
       final fetcher = _fetcher;
       if (fetcher != null) {
-        return fetcher(url, headers).timeout(requestTimeout);
+        return fetcher(url, headers).timeout(timeout ?? requestTimeout);
       }
       final http = _http ?? cupo_http.HttpClient();
       return http.getTextSmartEncoding(
         url.toString(),
         headers: headers.isEmpty ? null : headers,
-        receiveTimeout: requestTimeout,
+        receiveTimeout: timeout ?? requestTimeout,
       );
     }
 
@@ -2663,6 +2698,132 @@ class DanmakuLoader {
       }
       rethrow;
     }
+  }
+
+
+  /// Bundle built-in danmaku API (9280-family): setting -> search
+  /// each enabled source -> best title/episode match -> comment XML.
+  /// Measured live: setting returns urls[{name,address,enabled}] +
+  /// format; search?source=&anime= returns animes[{animeTitle,
+  /// episodes[{episodeId,episodeTitle}]}]; comment?source=&
+  /// episodeId=&format=xml returns Bilibili XML.
+  Future<DanmakuLoadResult?> _attemptBundleDanmuApi(
+    DanmakuCandidate candidate, {
+    required DanmakuRequestContext context,
+    required DanmakuSettings settings,
+    required List<String> attempted,
+    required List<String> errors,
+    required String searchPageUrl,
+    required bool Function() consumeBudget,
+  }) async {
+    final base = candidate.url.replaceAll(RegExp(r'/+$'), '');
+    Future<String?> fetch(String url, {Duration? timeout}) async {
+      if (!consumeBudget()) return null;
+      if (attempted.contains(url)) return null;
+      attempted.add(url);
+      try {
+        return await _fetch(
+          Uri.parse(url),
+          candidate.headers,
+          timeout: timeout ?? const Duration(seconds: 20),
+        );
+      } catch (e) {
+        errors.add('bundleDanmuApi $url: $e');
+        return null;
+      }
+    }
+
+    final settingBody = await fetch('$base/setting');
+    if (settingBody == null) return null;
+    var format = 'xml';
+    final sources = <String>[];
+    try {
+      final decoded = jsonDecode(settingBody);
+      final data = decoded is Map ? decoded['data'] : null;
+      if (data is Map) {
+        format = (data['format'] ?? 'xml').toString();
+        final urls = data['urls'];
+        if (urls is List) {
+          for (final u in urls) {
+            if (u is Map && u['enabled'] != false) {
+              final address = (u['address'] ?? '').toString().trim();
+              if (address.isNotEmpty) sources.add(address);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      errors.add('bundleDanmuApi setting parse: $e');
+      return null;
+    }
+    if (sources.isEmpty) {
+      errors.add('bundleDanmuApi: no enabled danmaku source in setting');
+      return null;
+    }
+
+    // (score, commentUrl)
+    final matches = <(double, String)>[];
+    for (final source in sources.take(4)) {
+      final searchUrl = Uri.parse('$base/search').replace(
+        queryParameters: {'source': source, 'anime': context.title},
+      ).toString();
+      final body = await fetch(searchUrl);
+      if (body == null) continue;
+      try {
+        final decoded = jsonDecode(body);
+        final animes = decoded is Map ? decoded['animes'] : null;
+        if (animes is! List) continue;
+        for (final anime in animes) {
+          if (anime is! Map) continue;
+          final animeTitle = (anime['animeTitle'] ?? '').toString();
+          final episodes = anime['episodes'];
+          if (episodes is! List) continue;
+          for (final ep in episodes) {
+            if (ep is! Map) continue;
+            final episodeId = (ep['episodeId'] ?? '').toString();
+            if (episodeId.isEmpty) continue;
+            final score = DanmakuMatcher.score(
+              candidateTitle: animeTitle,
+              candidateEpisodeName: (ep['episodeTitle'] ?? '').toString(),
+              context: context,
+            );
+            if (score < 0) continue;
+            final commentUrl = Uri.parse('$base/comment').replace(
+              queryParameters: {
+                'source': source,
+                'episodeId': episodeId,
+                'format': format,
+              },
+            ).toString();
+            matches.add((score, commentUrl));
+          }
+        }
+      } catch (e) {
+        errors.add('bundleDanmuApi search parse: $e');
+      }
+    }
+    if (matches.isEmpty) {
+      errors.add('bundleDanmuApi: no title/episode match for ${context.title}');
+      return null;
+    }
+    matches.sort((a, b) => b.$1.compareTo(a.$1));
+    for (final (_, commentUrl) in matches.take(3)) {
+      final body = await fetch(commentUrl);
+      if (body == null) continue;
+      final parsed = DanmakuParser.parse(body, maxItems: maxItems);
+      if (parsed.isNotEmpty) {
+        return DanmakuLoadResult(
+          items: settings.filterItems(parsed),
+          sourceUrl: commentUrl,
+          kind: DanmakuSourceKind.bundleDanmuApi,
+          attemptedUrls: attempted,
+          errors: errors,
+          searchPageUrl: searchPageUrl,
+        );
+      }
+      errors.add('bundleDanmuApi $commentUrl: empty danmaku');
+    }
+    return null;
   }
 
   /// Loads danmaku for one playback. Never throws: failures are
@@ -2800,6 +2961,23 @@ class DanmakuLoader {
         continue;
       }
       if (budget <= 0) break;
+      if (candidate.kind == DanmakuSourceKind.bundleDanmuApi) {
+        final loaded = await _attemptBundleDanmuApi(
+          candidate,
+          context: context,
+          settings: settings,
+          attempted: attempted,
+          errors: errors,
+          searchPageUrl: searchPageUrl,
+          consumeBudget: () {
+            if (budget <= 0) return false;
+            budget--;
+            return true;
+          },
+        );
+        if (loaded != null && loaded.items.isNotEmpty) return loaded;
+        continue;
+      }
       if (candidate.kind == DanmakuSourceKind.customApi) {
         if (customRaced) continue;
         customRaced = true;

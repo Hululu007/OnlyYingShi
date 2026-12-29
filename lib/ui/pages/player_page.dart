@@ -19,6 +19,7 @@ import '../../core/models/playback_models.dart'
     as playback_models
     show SubtitleTrack;
 import '../../core/models/vod_item.dart';
+import '../../core/player/ae_kernel.dart';
 import '../../core/player/danmaku.dart';
 import '../../core/player/dovi_p5_shader.dart';
 import '../../core/player/mpv_error_classifier.dart';
@@ -518,6 +519,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   bool get _isApple => !kIsWeb && (Platform.isIOS || Platform.isMacOS);
 
+  /// AetherEngine conditional gate: iOS 17.4+ / macOS 14.4+ only;
+  /// older systems have no AE and fall back to libmpv.
+  bool get _aeSupported =>
+      _isApple &&
+      AeKernel.isSupported(
+        isIOS: Platform.isIOS,
+        isMacOS: Platform.isMacOS,
+        osVersion: Platform.operatingSystemVersion,
+      );
+
   bool get _isDesktop =>
       !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
 
@@ -567,6 +578,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
     final storage = widget.sourceManager.storage;
     _loadPlayerSettings();
+    if (storage.playerKernel == 'ae') {
+      _kernel = AeKernel.resolveKernel(
+        'ae',
+        isIOS: !kIsWeb && Platform.isIOS,
+        isMacOS: !kIsWeb && Platform.isMacOS,
+        osVersion: kIsWeb ? '' : Platform.operatingSystemVersion,
+      );
+      if (_kernel == 'ae') _doviPref = DoviEnginePreference.nativeEdr;
+    }
     _initEpisode();
     _speed = storage.defaultSpeed;
     // 画面填充 (explicit) wins over 默认画面比例; both rows stay in sync.
@@ -3860,20 +3880,29 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _switchKernel(String kernel) async {
+    if (kernel == 'ae' && !_aeSupported) {
+      _showHudHint('当前系统不支持 AetherEngine，已回退 MPV');
+      kernel = 'mpv';
+    }
     if (_kernel == kernel) return;
     final resumeMs = _position.inMilliseconds;
     setState(() => _kernel = kernel);
     await widget.sourceManager.storage.setPlayerKernel(kernel);
     if (kernel != 'exoplayer') await _disposeExoPlayer();
     if (resumeMs > 1500) _pendingSeekMs = resumeMs;
-    _showHudHint(kernel == 'exoplayer' ? '播放内核：ExoPlayer' : '播放内核：MPV');
+    _showHudHint(kernel == 'exoplayer'
+        ? '播放内核：ExoPlayer'
+        : kernel == 'ae'
+        ? '播放内核：AetherEngine（苹果原生路径）'
+        : '播放内核：MPV');
     await _loadCurrentMedia();
   }
 
   /// 播放内核选择 (v1.2.7): MPV (media_kit/libmpv) is the live
   /// kernel; Apple native EDR is selectable on Apple platforms for
-  /// supported DoVi content; AetherEngine stays listed but disabled
-  /// until the user confirms raising the Apple minimum OS.
+  /// supported DoVi content; AetherEngine is conditionally
+  /// selectable on iOS 17.4+ / macOS 14.4+, older systems fall
+  /// back to libmpv (minimum OS never raised).
   Future<void> _showKernelSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
@@ -3987,25 +4016,47 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     },
                   ),
                 if (_isApple)
-                  const ListTile(
-                    key: ValueKey('player_kernel_ae'),
+                  ListTile(
+                    key: const ValueKey('player_kernel_ae'),
                     contentPadding: EdgeInsets.zero,
-                    enabled: false,
+                    enabled: _aeSupported,
                     leading: Icon(
-                      Icons.hourglass_top_rounded,
-                      color: CupoColors.textMuted,
+                      Icons.auto_awesome_rounded,
+                      color: _aeSupported
+                          ? CupoColors.red
+                          : CupoColors.textMuted,
                     ),
                     title: Text(
                       'AetherEngine（ae）',
-                      style: TextStyle(color: CupoColors.textMuted),
+                      style: TextStyle(
+                        color: _aeSupported
+                            ? CupoColors.textPrimary
+                            : CupoColors.textMuted,
+                      ),
                     ),
                     subtitle: Text(
-                      '下个版本接入：新系统（iOS 17.4 / macOS 14.4+）可用，老系统无 AE 自动回退 libmpv，不抬高最低系统',
-                      style: TextStyle(
-                        color: CupoColors.textMuted,
+                      _aeSupported
+                          ? '当前系统可用（iOS 17.4 / macOS 14.4+），苹果原生路径播放，不兼容内容自动回退 MPV'
+                          : '当前系统过旧无 AE（需 iOS 17.4 / macOS 14.4+），已自动回退 libmpv，不抬高最低系统',
+                      style: const TextStyle(
+                        color: CupoColors.textSecondary,
                         fontSize: 12,
                       ),
                     ),
+                    trailing: _kernel == 'ae'
+                        ? const Icon(Icons.check_rounded, color: CupoColors.red)
+                        : null,
+                    onTap: _aeSupported
+                        ? () {
+                            Navigator.of(ctx).pop();
+                            setState(
+                              () => _doviPref =
+                                  DoviEnginePreference.nativeEdr,
+                            );
+                            _scheduleDoviSync();
+                            unawaited(_switchKernel('ae'));
+                          }
+                        : null,
                   ),
               ],
             ),

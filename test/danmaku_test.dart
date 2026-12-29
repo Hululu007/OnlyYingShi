@@ -410,6 +410,9 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
         DanmakuSourceKind.danmuPush,
         DanmakuSourceKind.customApi,
         DanmakuSourceKind.customApi,
+        // v1.4.3: bundle built-in danmaku API auto-searches before
+        // the manual search page (9280 family).
+        DanmakuSourceKind.bundleDanmuApi,
         DanmakuSourceKind.configSearchPage,
       ]);
       expect(candidates[3].url, contains('/danmaku?'));
@@ -557,11 +560,15 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
     });
 
     test('search page config is reported, not fetched', () async {
-      var fetched = false;
+      // v1.4.3: the bundle API behind the page IS fetched
+      // (setting/search/comment); the HTML page itself never is,
+      // and it stays reported as the manual fallback with the
+      // keyword prefill the page actually reads.
+      final fetched = <String>[];
       final loader = DanmakuLoader(
         fetcher: (url, headers) async {
-          fetched = true;
-          return '';
+          fetched.add(url.toString());
+          return '{"code":0,"data":{"format":"xml","urls":[]}}';
         },
       );
       final result = await loader.loadForPlayback(
@@ -570,10 +577,14 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
           'video': {'danmuSearchUrl': 'http://127.0.0.1:2333/website/danmu/fe'},
         },
       );
-      expect(fetched, isFalse);
+      expect(fetched, ['http://127.0.0.1:2333/website/danmu/setting']);
       expect(result.items, isEmpty);
       expect(result.hasSearchPage, isTrue);
       expect(Uri.parse(result.searchPageUrl).queryParameters['name'], '仙逆');
+      expect(
+        Uri.parse(result.searchPageUrl).queryParameters['keyword'],
+        '仙逆',
+      );
     });
 
     test('disabled settings load nothing', () async {

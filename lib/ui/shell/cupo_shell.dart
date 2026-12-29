@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:window_manager/window_manager.dart' show DragToMoveArea;
 
 import '../../core/models/playback_models.dart';
 import '../../core/models/site_config.dart';
@@ -1678,42 +1679,60 @@ class _CupoShellState extends State<CupoShell>
         children: [
           // v1.3.5 approved demo: pure-black Mac title bar with
           // Only影视 wordmark, current page name and search entry.
+          // v1.4.3 compressed: 52 -> 38 tall, smaller wordmark/page
+          // label and tighter gaps so the bar stops eating content
+          // space on Mac (traffic-light inset kept).
           if (isDesktop)
             Container(
               key: const ValueKey('cupo_desktop_titlebar'),
-              height: 52,
+              height: Platform.isMacOS ? 32 : 38,
               color: Colors.black,
               padding: EdgeInsets.only(
-                left: Platform.isMacOS ? 84 : 20,
-                right: 16,
+                left: Platform.isMacOS ? 80 : 16,
+                right: 10,
                 top: topInset,
               ),
               child: Row(
                 children: [
-                  const OnlyBrandMark(
-                    logoSize: 30,
-                    fontSize: 19,
-                    showLogo: false,
-                  ),
-                  const SizedBox(width: 14),
-                  Container(width: 1, height: 18, color: CupoColors.hairline),
-                  const SizedBox(width: 14),
-                  Text(
-                    _destinations[_selectedIndex].label,
-                    key: const ValueKey('cupo_titlebar_page_name'),
-                    style: const TextStyle(
-                      color: CupoColors.textSecondary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                  // Draggable: this row IS the Mac title bar now.
+                  DragToMoveArea(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const OnlyBrandMark(
+                          logoSize: 24,
+                          fontSize: 15,
+                          showLogo: false,
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                            width: 1, height: 14, color: CupoColors.hairline),
+                        const SizedBox(width: 8),
+                        Text(
+                          _destinations[_selectedIndex].label,
+                          key: const ValueKey('cupo_titlebar_page_name'),
+                          style: const TextStyle(
+                            color: CupoColors.textSecondary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
+                  const Expanded(
+                    child: DragToMoveArea(child: SizedBox(height: 32)),
+                  ),
                   IconButton(
                     key: const ValueKey('cupo_titlebar_search_btn'),
                     tooltip: '搜索',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 32, minHeight: 32),
                     onPressed: () => _selectTab(2),
                     icon: const Icon(Icons.search_rounded,
-                        color: CupoColors.textPrimary, size: 20),
+                        color: CupoColors.textPrimary, size: 18),
                   ),
                 ],
               ),

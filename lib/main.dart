@@ -192,6 +192,11 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
       return;
     }
     win.title = 'Only影视';
+    if (Platform.isMacOS) {
+      // v1.4.3: hidden title bar + fullSizeContentView (native
+      // side) puts wordmark/page label in the traffic-light row.
+      win.titleBarStyle = TitleBarStyle.hidden;
+    }
     win.minimumSize = const Size(960, 620).toNative();
     win.setSize(const Size(1280, 780).toNative(), false);
     win.setTitleBarColors(
