@@ -1720,8 +1720,10 @@ class _CupoShellState extends State<CupoShell>
                       ],
                     ),
                   ),
-                  const Expanded(
-                    child: DragToMoveArea(child: SizedBox(height: 32)),
+                  // Not const: DragToMoveArea's constructor is not const
+                  // in the window_manager version CI resolves.
+                  Expanded(
+                    child: DragToMoveArea(child: const SizedBox(height: 32)),
                   ),
                   IconButton(
                     key: const ValueKey('cupo_titlebar_search_btn'),
