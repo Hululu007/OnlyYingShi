@@ -3533,17 +3533,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
     }
     // Bundle config advertises danmuSearchUrl on its nominal loopback
-    // port (e.g. 2333); the running bundle may listen elsewhere.
-    final bundleUri = Uri.tryParse(widget.sourceManager.activeBundleUrl ?? '');
-    final danmuUri = Uri.tryParse(danmuSearchUrl);
-    if (bundleUri != null &&
-        danmuUri != null &&
-        (danmuUri.host == '127.0.0.1' || danmuUri.host == 'localhost') &&
-        bundleUri.hasPort &&
-        danmuUri.port != bundleUri.port) {
-      danmuSearchUrl = danmuUri
-          .replace(host: bundleUri.host, port: bundleUri.port)
-          .toString();
+    // port; the running bundle listens on a fresh random port.
+    // activeBundleUrl is the index.js URL (no port), so the old
+    // rewrite never fired and auto-danmaku hit a dead port, forcing
+    // manual search. Resolve against the running bundle instead.
+    if (danmuSearchUrl.isNotEmpty) {
+      danmuSearchUrl = await widget.sourceManager.resolveBundleLoopbackUrl(
+        danmuSearchUrl,
+      );
+      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
     }
     try {
       final result = await DanmakuLoader().loadForPlayback(
@@ -3582,6 +3580,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         manual: manual,
       );
       if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
+      if (result.items.isEmpty && !manual) {
+        // Enabled danmaku must appear without manual search: one
+        // delayed retry covers bundle-just-booted / transient empty.
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
+        return await _loadDanmakuForCurrent(
+          stream,
+          manual: true,
+          titleOverride: titleOverride,
+          episodeOverride: episodeOverride,
+        );
+      }
       // Consume the pushed danmu URL so the next episode does not
       // reuse this episode's danmaku.
       PlaybackRegistry.instance.pushDanmu('');

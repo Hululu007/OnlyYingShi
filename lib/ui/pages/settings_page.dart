@@ -304,6 +304,113 @@ class SettingsPageState extends State<SettingsPage> {
   /// Add-subscription dialog (v1.2.0): the subscription group no
   /// longer keeps a permanent URL text field; tap + and choose
   /// 在线订阅 (paste cat-source link) or 本地包 (pick file).
+  /// 切换猫源：毛玻璃列表选择弹窗（新 UI），先选再确认切换，
+  /// 不再点一行就生硬切换。
+  Future<void> _showSwitchSubscriptionDialog() async {
+    final subs = widget.sourceManager.savedSubscriptions;
+    if (subs.isEmpty) return;
+    var selectedUrl =
+        subs.where((s) => s.isCurrent).map((s) => s.url).firstOrNull ??
+        subs.first.url;
+    final picked = await showCupoGlassDialog<String>(
+      context: context,
+      title: '切换猫源',
+      subtitle: '选择要使用的订阅，确认后切换',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ListView(
+                key: const ValueKey('subscription_switch_list'),
+                shrinkWrap: true,
+                children: [
+                  for (final sub in subs)
+                    ListTile(
+                      key: ValueKey('subscription_switch_${sub.url}'),
+                      leading: Icon(
+                        sub.isCurrent
+                            ? Icons.check_circle_rounded
+                            : Icons.rss_feed_rounded,
+                        color: sub.url == selectedUrl
+                            ? CupoColors.red
+                            : CupoColors.textSecondary,
+                      ),
+                      title: Text(
+                        sub.name,
+                        style: TextStyle(
+                          color: CupoColors.textPrimary,
+                          fontWeight: sub.url == selectedUrl
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${sub.siteCount} 个站源 · ${HttpClient.maskUserInfoForDisplay(sub.url)}${sub.isCurrent ? ' · 当前使用' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: CupoColors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: sub.url == selectedUrl
+                          ? const Icon(
+                              Icons.radio_button_checked_rounded,
+                              color: CupoColors.red,
+                            )
+                          : const Icon(
+                              Icons.radio_button_unchecked_rounded,
+                              color: CupoColors.textMuted,
+                            ),
+                      onTap: () => setLocal(() => selectedUrl = sub.url),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('subscription_switch_confirm_btn'),
+                    onPressed: () => Navigator.of(ctx).pop(selectedUrl),
+                    child: const Text('切换到所选'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final current = widget.sourceManager.savedSubscriptions
+        .where((s) => s.isCurrent)
+        .map((s) => s.url)
+        .firstOrNull;
+    if (picked == current) {
+      _toast('已是当前猫源');
+      return;
+    }
+    final ok = await _runImportLoading('正在切换订阅…', (setStage) async {
+      setStage('启动站点并加载首页…');
+      return widget.sourceManager.switchSavedSubscription(picked);
+    });
+    if (!mounted) return;
+    _syncSubscriptionUrlField(picked);
+    _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
+    setState(() {});
+  }
+
   Future<void> _showAddSubscriptionDialog() async {
     final controller = TextEditingController();
     var online = true;
@@ -2175,34 +2282,8 @@ class SettingsPageState extends State<SettingsPage> {
         icon: Icons.rss_feed_rounded,
         child: SettingsGroupCard(
           title: '订阅管理',
-          subtitle: '多订阅并存 · 点按切换',
+          subtitle: '多订阅并存 · 列表选择切换',
           children: [
-            for (final sub in widget.sourceManager.savedSubscriptions)
-              SettingsRow(
-                icon: sub.isCurrent
-                    ? Icons.check_circle_rounded
-                    : Icons.rss_feed_rounded,
-                title: sub.name,
-                subtitle:
-                    '${sub.siteCount} 个站源 · ${HttpClient.maskUserInfoForDisplay(sub.url)}',
-                value: sub.isCurrent ? '当前' : '切换',
-                onTap: sub.isCurrent
-                    ? null
-                    : () async {
-                        final ok = await _runImportLoading('正在切换订阅…', (
-                          setStage,
-                        ) async {
-                          setStage('启动站点并加载首页…');
-                          return widget.sourceManager.switchSavedSubscription(
-                            sub.url,
-                          );
-                        });
-                        if (!mounted) return;
-                        _syncSubscriptionUrlField(sub.url);
-                        _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
-                        setState(() {});
-                      },
-              ),
             SettingsRow(
               key: const ValueKey('settings_subscription_add_btn'),
               icon: Icons.add_circle_rounded,
@@ -2210,6 +2291,19 @@ class SettingsPageState extends State<SettingsPage> {
               subtitle: '点加号弹窗输入猫源链接（在线订阅）或选择本地包',
               value: '添加',
               onTap: _isImporting ? null : _showAddSubscriptionDialog,
+            ),
+            SettingsRow(
+              key: const ValueKey('settings_subscription_switch_btn'),
+              icon: Icons.swap_horiz_rounded,
+              title: '切换猫源',
+              subtitle: widget.sourceManager.savedSubscriptions.isEmpty
+                  ? '尚未添加订阅'
+                  : '当前：${widget.sourceManager.savedSubscriptions.where((s) => s.isCurrent).map((s) => s.name).firstOrNull ?? '未选择'} · 点开列表自己选',
+              value: '${widget.sourceManager.savedSubscriptions.length} 个',
+              onTap: _isImporting ||
+                      widget.sourceManager.savedSubscriptions.isEmpty
+                  ? null
+                  : _showSwitchSubscriptionDialog,
             ),
             for (final sub in widget.sourceManager.savedSubscriptions.where(
               (s) => s.url.startsWith('file://'),

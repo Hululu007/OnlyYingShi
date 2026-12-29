@@ -180,6 +180,7 @@ class SourceManager extends ChangeNotifier {
             name: site.name,
             url: site.apiUrl,
             origin: LiveSourceOrigin.site,
+            siteKey: site.isLiveSpiderSite ? site.key : '',
           ),
         );
       }
@@ -232,7 +233,87 @@ class SourceManager extends ChangeNotifier {
     return uri.replace(host: '127.0.0.1', port: port).toString();
   }
 
+  /// Rewrites a bundle-advertised loopback URL (danmuSearchUrl, live
+  /// playlist, config page: nominal port from config time) onto the
+  /// running bundle's fresh port, booting it first. Non-loopback
+  /// URLs pass through untouched.
+  Future<String> resolveBundleLoopbackUrl(String url) => resolveLiveUrl(url);
+
+  /// Channels of a live SPIDER site (bundle has no `lives` array):
+  /// home items first, else walk its categories. Each channel keeps
+  /// siteKey+vodId so tap resolves detail->play instead of treating
+  /// the spider route as an m3u playlist.
+  Future<List<LiveChannel>> _fetchLiveSpiderChannels(SiteConfig site) async {
+    final home = await _catvodJsEngine.fetchHome(site);
+    final channels = <LiveChannel>[];
+    final seen = <String>{};
+    void addItems(List<VodItem> items, String group) {
+      for (final item in items) {
+        if (item.title.trim().isEmpty || item.id.trim().isEmpty) continue;
+        if (!seen.add('${site.key}|${item.id}')) continue;
+        channels.add(
+          LiveChannel(
+            name: item.title.trim(),
+            url: '',
+            group: group.isNotEmpty ? group : item.remarks.trim(),
+            logoUrl: item.posterUrl,
+            siteKey: site.key,
+            vodId: item.id,
+          ),
+        );
+      }
+    }
+
+    addItems(home.items, '');
+    if (channels.isEmpty) {
+      for (final cat in home.categories.take(8)) {
+        try {
+          final items = await _catvodJsEngine.fetchCategory(
+            site,
+            cat.typeId,
+          );
+          addItems(items, cat.typeName);
+        } catch (_) {
+          // One dead category must not sink the whole live source.
+        }
+      }
+    }
+    return channels;
+  }
+
+  /// Resolves a spider live channel to a playable stream URL via
+  /// detail -> first episode -> play. Playlist channels return
+  /// their URL unchanged.
+  Future<String> resolveLiveChannelUrl(LiveChannel channel) async {
+    if (!channel.isSpiderChannel) return channel.url;
+    final site = _findSiteByKey(channel.siteKey);
+    if (site == null) throw StateError('直播站源已不存在，请重新导入猫源');
+    final detail = await _catvodJsEngine.fetchDetail(
+      site,
+      channel.vodId,
+      fallbackTitle: channel.name,
+    );
+    final episodes = <PlayEpisode>[
+      for (final s in detail?.playSources ?? const <PlaySource>[])
+        ...s.episodes,
+    ];
+    if (episodes.isEmpty) {
+      throw StateError('该频道未返回播放线路');
+    }
+    final stream = await resolveEpisodeStream(
+      episodes.first,
+      siteKey: site.key,
+    );
+    if (stream.url.trim().isEmpty) throw StateError('该频道解析不到播放地址');
+    return resolveLiveUrl(stream.url);
+  }
+
   Future<List<LiveChannel>> fetchLiveChannels(LiveSourceConfig source) async {
+    if (source.isSpiderSite) {
+      final site = _findSiteByKey(source.siteKey);
+      if (site == null) throw StateError('直播站源已不存在，请重新导入猫源');
+      return _fetchLiveSpiderChannels(site);
+    }
     final url = await resolveLiveUrl(source.url);
     final text = await _http.getTextSmartEncoding(url);
     final channels = LivePlaylistParser.parse(text, baseUrl: url);
@@ -258,7 +339,12 @@ class SourceManager extends ChangeNotifier {
   List<SiteConfig> get allBrowsableSites => List<SiteConfig>.unmodifiable([
     DoubanDiscoveryEngine.virtualSite,
     ..._sites.where(
-      (s) => s.enabled && !s.isConfigCenterSite && !s.isLiveSite,
+      (s) =>
+          s.enabled &&
+          !s.isConfigCenterSite &&
+          !s.isLiveSite &&
+          !s.isPushSite &&
+          !s.isWebPageSite,
     ),
   ]);
 
@@ -1094,11 +1180,30 @@ class SourceManager extends ChangeNotifier {
           notifyListeners();
         }
       }
-      final HomePageData fresh;
+      HomePageData fresh;
       if (DoubanDiscoveryEngine.isDoubanSiteKey(site.key)) {
         fresh = await _doubanDiscovery.fetchHome();
       } else {
-        fresh = await _catvodJsEngine.fetchHome(site);
+        try {
+          fresh = await _catvodJsEngine.fetchHome(site);
+        } catch (e) {
+          // Bundle 豆瓣推荐 home 500s on some bundles (aaaaa/9280
+          // measured): fall back to the built-in Douban wall instead
+          // of a blank home. Other sites keep their real error.
+          if (!site.isInfoSite) rethrow;
+          fresh = await _doubanDiscovery.fetchHome();
+        }
+        if (fresh.isEmpty && site.isInfoSite) {
+          final fallback = await _doubanDiscovery.fetchHome();
+          if (!fallback.isEmpty) fresh = fallback;
+        }
+      }
+      if (current() &&
+          fresh.isEmpty &&
+          isPanPrioritySite(site) &&
+          !hasCloudDriveBound) {
+        _homeError =
+            '「${site.name}」是网盘站，未登录网盘时内容为空。请到设置 → 源配置中心扫码登录网盘后再试。';
       }
       if (current() && !fresh.isEmpty) {
         _homeData = fresh;
@@ -1111,8 +1216,11 @@ class SourceManager extends ChangeNotifier {
       return _homeData;
     } catch (e) {
       if (current()) {
-        _homeError =
-            '加载站源「${site.name}」首页失败: ${HttpClient.redactCredentialsInText('$e')}';
+        // Pan sites 500/empty until the drive is logged in: say so
+        // and point at the config center instead of a raw bundle log.
+        _homeError = isPanPrioritySite(site) && !hasCloudDriveBound
+            ? '「${site.name}」是网盘站，未登录网盘时内容为空。请到设置 → 源配置中心扫码登录网盘后再试。'
+            : '加载站源「${site.name}」首页失败: ${HttpClient.redactCredentialsInText('$e')}';
       }
       return _homeData;
     } finally {

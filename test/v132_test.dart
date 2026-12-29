@@ -19,7 +19,7 @@ void main() {
       'lib/core/sources/source_manager.dart',
     ).readAsStringSync();
     expect(sm.contains('shouldAggregateOnTap'), isTrue);
-    expect(sm.contains('!s.isConfigCenterSite && !s.isLiveSite'), isTrue);
+    expect(sm.contains('!s.isConfigCenterSite'), isTrue); // v1.3.6: +push/webpage exclusions, multiline
     final shell = File('lib/ui/shell/cupo_shell.dart').readAsStringSync();
     expect('shouldAggregateOnTap'.allMatches(shell).length, 2);
   });

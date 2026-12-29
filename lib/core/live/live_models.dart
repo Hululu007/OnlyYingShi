@@ -8,16 +8,26 @@ class LiveSourceConfig {
     required this.name,
     required this.url,
     this.origin = LiveSourceOrigin.manual,
+    this.siteKey = '',
   });
 
   final String name;
   final String url;
   final LiveSourceOrigin origin;
 
+  /// Non-empty when this source is a live SPIDER site inside a cat
+  /// bundle (no `lives` playlist): channels resolve through the
+  /// spider, [url] is the bundle site URL and must never be fetched
+  /// as an m3u playlist.
+  final String siteKey;
+
+  bool get isSpiderSite => siteKey.isNotEmpty;
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'url': url,
     'origin': origin.name,
+    if (siteKey.isNotEmpty) 'siteKey': siteKey,
   };
 
   factory LiveSourceConfig.fromJson(Map<String, dynamic> json) {
@@ -28,6 +38,7 @@ class LiveSourceConfig {
         (e) => e.name == json['origin'],
         orElse: () => LiveSourceOrigin.manual,
       ),
+      siteKey: (json['siteKey'] ?? '').toString(),
     );
   }
 }
@@ -40,12 +51,23 @@ class LiveChannel {
     required this.url,
     this.group = '',
     this.logoUrl = '',
+    this.siteKey = '',
+    this.vodId = '',
   });
 
   final String name;
+
+  /// Direct stream URL for playlist channels; empty for spider
+  /// channels until detail/play resolves it on tap.
   final String url;
   final String group;
   final String logoUrl;
+
+  /// Spider channel origin: resolve via detail([vodId]) then play.
+  final String siteKey;
+  final String vodId;
+
+  bool get isSpiderChannel => siteKey.isNotEmpty && vodId.isNotEmpty;
 }
 
 /// Parses M3U (`#EXTINF` + URL) and TVBox-style TXT

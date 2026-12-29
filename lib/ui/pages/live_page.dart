@@ -106,8 +106,37 @@ class _LivePageState extends State<LivePage> {
 
   Future<void> _playChannel(LiveChannel channel) async {
     final source = _selectedSource;
-    final groupChannels = _visibleChannels;
-    final index = groupChannels.indexOf(channel);
+    var groupChannels = _visibleChannels;
+    var index = groupChannels.indexOf(channel);
+    if (channel.isSpiderChannel) {
+      // Spider live channel: resolve detail->play first, then hand
+      // the player a direct stream (episode drawer = this channel).
+      setState(() {
+        _loading = true;
+        _error = '';
+      });
+      try {
+        final url = await widget.sourceManager.resolveLiveChannelUrl(channel);
+        if (!mounted) return;
+        final resolved = LiveChannel(
+          name: channel.name,
+          url: url,
+          group: channel.group,
+          logoUrl: channel.logoUrl,
+        );
+        groupChannels = [resolved];
+        index = 0;
+        channel = resolved;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _error = '频道「${channel.name}」解析失败：$e';
+        });
+        return;
+      }
+      setState(() => _loading = false);
+    }
     final vod = VodItem(
       id: 'live_${channel.url.hashCode}',
       siteKey: 'only_live',

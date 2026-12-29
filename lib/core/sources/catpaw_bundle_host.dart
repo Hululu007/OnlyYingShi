@@ -829,9 +829,15 @@ class CatPawBundleHost {
     if (canReuseCache && _isVerifiableMd5(cleanExpectedMd5)) {
       // A matching bundle.md5 marker is not proof the cached bytes are
       // intact (partial write / tampering): verify before reuse, and
-      // fall through to a re-download on mismatch.
-      final actual = host_md5.md5Hex(await jsFile.readAsBytes());
-      if (actual != cleanExpectedMd5) canReuseCache = false;
+      // fall through to a re-download on mismatch. Exception: a
+      // resolved remote-shell cache holds the REAL bundle (verified
+      // against its own declared md5 when cached), whose bytes
+      // legitimately differ from the shell md5 marker.
+      final cachedLen = jsFile.lengthSync();
+      if (cachedLen <= 128 * 1024) {
+        final actual = host_md5.md5Hex(await jsFile.readAsBytes());
+        if (actual != cleanExpectedMd5) canReuseCache = false;
+      }
     }
 
     String contentSha256;
@@ -863,8 +869,15 @@ class CatPawBundleHost {
           );
         }
       }
-      contentSha256 = CatVodCrypto.sha256Hex(jsText);
-      await jsFile.writeAsString(jsText);
+      // Remote-shell bundles (measured 9280: 14KB shell that pulls
+      // the real index.js at every start): resolve the real code
+      // NOW, verify its declared md5, and cache THAT as index.js.
+      // Offline/被墙 restarts then boot from cache instead of dying
+      // on the shell's remote fetch. Any failure keeps the shell.
+      final realJs = await _resolveRemoteShell(jsText);
+      final effectiveJs = realJs ?? jsText;
+      contentSha256 = CatVodCrypto.sha256Hex(effectiveJs);
+      await jsFile.writeAsString(effectiveJs);
       await shaFile.writeAsString(contentSha256);
 
       // Best-effort fetch of sibling `index.config.js` (optional in some bundles).
@@ -907,6 +920,68 @@ class CatPawBundleHost {
       md5: cleanExpectedMd5.isNotEmpty ? cleanExpectedMd5 : cachedMd5,
       contentSha256: contentSha256,
     );
+  }
+
+  /// Parses a remote-shell bundle's declared remote config:
+  /// `CONFIG_URL = '...'` plus a FALLBACK `{url, md5}` literal.
+  /// Returns null for normal (self-contained) bundles.
+  @visibleForTesting
+  static ({String configUrl, String fallbackUrl, String fallbackMd5})?
+  parseRemoteShell(String jsText) {
+    if (jsText.length > 128 * 1024) return null;
+    final config = RegExp(r"CONFIG_URL\s*=\s*['\x22](https?://[^\s'\x22]+)['\x22]")
+        .firstMatch(jsText);
+    final url = RegExp(r"url\s*:\s*['\x22](https?://[^\s'\x22]+)['\x22]")
+        .firstMatch(jsText);
+    final md5 = RegExp(r"md5\s*:\s*['\x22]([0-9a-fA-F]{32})['\x22]")
+        .firstMatch(jsText);
+    if (config == null && (url == null || md5 == null)) return null;
+    return (
+      configUrl: config?.group(1) ?? '',
+      fallbackUrl: url?.group(1) ?? '',
+      fallbackMd5: (md5?.group(1) ?? '').toLowerCase(),
+    );
+  }
+
+  Future<String?> _resolveRemoteShell(String jsText) async {
+    final shell = parseRemoteShell(jsText);
+    if (shell == null) return null;
+    var remoteUrl = shell.fallbackUrl;
+    var remoteMd5 = shell.fallbackMd5;
+    if (shell.configUrl.isNotEmpty) {
+      try {
+        final cfgText = await _http.getText(
+          shell.configUrl,
+          receiveTimeout: const Duration(seconds: 10),
+        );
+        final decoded = jsonDecode(cfgText);
+        final node = decoded is Map
+            ? (decoded['catpaw'] is Map ? decoded['catpaw'] : decoded)
+            : null;
+        if (node is Map) {
+          final u = (node['url'] ?? '').toString().trim();
+          final m = (node['md5'] ?? '').toString().trim().toLowerCase();
+          if (u.startsWith('http') && _isVerifiableMd5(m)) {
+            remoteUrl = u;
+            remoteMd5 = m;
+          }
+        }
+      } catch (_) {
+        // Config unreachable: fall through to the shell's FALLBACK.
+      }
+    }
+    if (remoteUrl.isEmpty || !_isVerifiableMd5(remoteMd5)) return null;
+    try {
+      final real = await _downloadLargeText(
+        remoteUrl,
+        timeout: const Duration(seconds: 90),
+      );
+      if (real.trim().isEmpty) return null;
+      if (host_md5.md5Hex(utf8.encode(real)) != remoteMd5) return null;
+      return real;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Only a full 32-hex MD5 is verifiable; shorter/longer manifest

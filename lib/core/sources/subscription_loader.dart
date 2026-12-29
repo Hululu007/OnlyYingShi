@@ -1049,6 +1049,12 @@ class SubscriptionLoader {
                 .toString()
                 .trim(),
             indexs: _toBool(item['indexs'], defaultValue: false),
+            siteType: (item['siteType'] ??
+                    (rawType is String &&
+                            int.tryParse(rawType.toString()) == null
+                        ? rawType
+                        : ''))
+                .toString(),
           ),
         );
       }

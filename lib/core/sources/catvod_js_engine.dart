@@ -227,14 +227,29 @@ class CatVodJsEngine {
         if (dec is Map) extBody = Map<String, dynamic>.from(dec);
       } catch (_) {}
     }
-    await _catPawHost.callSpider(
-      bundleUrl: bundleSite.bundleUrl,
-      spiderPath: bundleSite.spiderPath,
-      action: 'init',
-      body: extBody is Map<String, dynamic>
-          ? extBody
-          : const <String, dynamic>{},
-    );
+    // Some spiders init slowly (measured 20s+ on 9280 短剧/音乐）:
+    // cap each attempt at 12s and retry once instead of hanging the
+    // full 25s default, then surface a clear timeout.
+    final initBody = extBody is Map<String, dynamic>
+        ? extBody
+        : const <String, dynamic>{};
+    try {
+      await _catPawHost.callSpider(
+        bundleUrl: bundleSite.bundleUrl,
+        spiderPath: bundleSite.spiderPath,
+        action: 'init',
+        body: initBody,
+        timeout: const Duration(seconds: 12),
+      );
+    } on TimeoutException {
+      await _catPawHost.callSpider(
+        bundleUrl: bundleSite.bundleUrl,
+        spiderPath: bundleSite.spiderPath,
+        action: 'init',
+        body: initBody,
+        timeout: const Duration(seconds: 12),
+      );
+    }
     final currentId = _catPawHost.getRunningInstanceId(bundleSite.bundleUrl);
     if (currentId == instanceId) {
       _initializedCatPawSites[initKey] = instanceId;

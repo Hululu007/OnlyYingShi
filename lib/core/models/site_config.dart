@@ -21,6 +21,7 @@ class SiteConfig {
     this.danmuSearchUrl = '',
     this.indexs = false,
     this.nameOverridden = false,
+    this.siteType = '',
   });
 
   final String key;
@@ -46,6 +47,34 @@ class SiteConfig {
   /// instead of overwriting it with the upstream one.
   final bool nameOverridden;
 
+  /// Raw CatPaw `type` marker when it is a string (`push` / `webpage` /
+  /// `live` ...). Numeric TVBox types are not stored. Classification
+  /// keys off this type field first, never the display name alone
+  /// (v1.3.6: push/webpage sites home-404 as VOD content).
+  final String siteType;
+
+  String get _typeNorm => siteType.trim().toLowerCase();
+
+  /// Push pseudo-site: user pushes a link to play, not browsable VOD.
+  bool get isPushSite =>
+      _typeNorm == 'push' ||
+      key.trim().toLowerCase() == 'push' ||
+      apiUrl.contains('#catpaw_api=/spider/push');
+
+  /// Webpage pseudo-site: opens the bundle web page, not VOD content.
+  bool get isWebPageSite =>
+      _typeNorm == 'webpage' ||
+      _typeNorm == 'web' ||
+      key.trim().toLowerCase() == 'webpage' ||
+      apiUrl.contains('#catpaw_api=/spider/webpage');
+
+  /// Live spider hosted inside a bundle (综合直播/虎牙直播 style):
+  /// channels come from spider home/category/detail/play, NOT from
+  /// fetching [apiUrl] as an m3u playlist (that was the v1.3.5 bug:
+  /// four tested bundles have no `lives` array at all).
+  bool get isLiveSpiderSite =>
+      isLiveSite && apiUrl.contains('#catpaw_api=');
+
   static final RegExp _configCenterPattern = RegExp(
     r'配置中心|源配置|config[_\- ]?center',
     caseSensitive: false,
@@ -68,13 +97,23 @@ class SiteConfig {
   /// non-JS entry from a cat config. Surfaced on the Live tab, never
   /// browsed/searched as VOD content.
   bool get isLiveSite {
+    if (_typeNorm == 'live') return true;
     final path = apiUrl.split(RegExp('[?#]')).first.toLowerCase();
     if (path.endsWith('.m3u') || path.endsWith('.txt')) return true;
+    // Bundle live spiders: apiUrl is index.js#catpaw_api=/spider/...
+    // so the old !.js guard rejected every one of them (four tested
+    // bundles have no `lives` array; live never auto-recognized).
+    if (apiUrl.contains('#catpaw_api=')) return name.contains('直播');
     return name.contains('直播') && !path.endsWith('.js');
   }
 
   /// Real content site that can be browsed and aggregate-searched.
-  bool get isContentSite => !isConfigCenterSite && !isInfoSite && !isLiveSite;
+  bool get isContentSite =>
+      !isConfigCenterSite &&
+      !isInfoSite &&
+      !isLiveSite &&
+      !isPushSite &&
+      !isWebPageSite;
 
   SiteConfig copyWith({
     String? key,
@@ -90,6 +129,7 @@ class SiteConfig {
     String? danmuSearchUrl,
     bool? indexs,
     bool? nameOverridden,
+    String? siteType,
   }) {
     return SiteConfig(
       key: key ?? this.key,
@@ -105,6 +145,7 @@ class SiteConfig {
       danmuSearchUrl: danmuSearchUrl ?? this.danmuSearchUrl,
       indexs: indexs ?? this.indexs,
       nameOverridden: nameOverridden ?? this.nameOverridden,
+      siteType: siteType ?? this.siteType,
     );
   }
 
@@ -122,6 +163,7 @@ class SiteConfig {
     if (danmuSearchUrl.isNotEmpty) 'danmuSearchUrl': danmuSearchUrl,
     if (indexs) 'indexs': true,
     if (nameOverridden) 'nameOverridden': true,
+    if (siteType.isNotEmpty) 'siteType': siteType,
   };
 
   factory SiteConfig.fromJson(Map<String, dynamic> json) {
@@ -143,6 +185,12 @@ class SiteConfig {
       danmuSearchUrl: (json['danmuSearchUrl'] ?? '').toString(),
       indexs: json['indexs'] == true || json['indexs'] == 1,
       nameOverridden: json['nameOverridden'] == true,
+      siteType: (json['siteType'] ??
+              (json['type'] is String &&
+                      int.tryParse(json['type'].toString()) == null
+                  ? json['type']
+                  : ''))
+          .toString(),
     );
   }
 }

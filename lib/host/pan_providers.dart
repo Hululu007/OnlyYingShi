@@ -87,6 +87,7 @@ const kPanProviders = <PanProvider>[
     name: '天翼云盘',
     field: 'account',
     endpoint: '/tianyi/account',
+    qrEndpoint: '/website/tianyi/qrcode',
     hint: '粘贴账号密码（格式：账号|密码）',
   ),
   PanProvider(
@@ -102,7 +103,16 @@ const kPanProviders = <PanProvider>[
     name: '123 云盘',
     field: 'account',
     endpoint: '/pan123/account',
+    qrEndpoint: '/website/pan123/qrcode',
     hint: '粘贴账号密码（格式：账号|密码）',
+  ),
+  PanProvider(
+    id: 'guangya',
+    name: '光鸭云盘',
+    field: 'cookie',
+    endpoint: '/guangya/cookie',
+    qrEndpoint: '/website/guangya/qrcode',
+    hint: '部分猫源的播放走光鸭分享，登录后可转播',
   ),
 ];
 
@@ -126,6 +136,7 @@ PanProvider? panProviderForError(String message) {
     'tianyi': ['天翼', 'tianyi'],
     'yidong': ['移动', 'yidong'],
     'pan123': ['123'],
+    'guangya': ['光鸭', 'guangya'],
   };
   for (final p in kPanProviders) {
     for (final a in aliases[p.id] ?? const <String>[]) {

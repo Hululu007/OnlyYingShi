@@ -1675,13 +1675,20 @@ class BrowsePageState extends State<BrowsePage>
                             ),
 
                             if (_items.isEmpty && !_isLoading)
-                              const SliverFillRemaining(
+                              SliverFillRemaining(
                                 hasScrollBody: false,
                                 child: Center(
-                                  child: Text(
-                                    '暂无匹配影片，可点「重置筛选」或切换分类试试',
-                                    style: TextStyle(
-                                      color: CupoColors.textSecondary,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Text(
+                                      widget.sourceManager.homeError.isNotEmpty
+                                          ? widget.sourceManager.homeError
+                                          : '暂无匹配影片，可点「重置筛选」或切换分类试试',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: CupoColors.textSecondary,
+                                        height: 1.6,
+                                      ),
                                     ),
                                   ),
                                 ),
