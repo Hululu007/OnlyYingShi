@@ -178,6 +178,7 @@ class CupoFocusPill extends StatefulWidget {
     this.fontSize = 13,
     this.selectedColor = CupoColors.red,
     this.backgroundColor = CupoColors.surface,
+    this.focusedBackgroundColor = CupoColors.surfaceElevated,
   });
 
   final String label;
@@ -197,6 +198,12 @@ class CupoFocusPill extends StatefulWidget {
   final double fontSize;
   final Color selectedColor;
   final Color backgroundColor;
+
+  /// Fill while focused/hovered but not selected. Category pills
+  /// pass transparent: their red capsule indicator lives BEHIND the
+  /// pill row, and an opaque focused fill painted over it the
+  /// moment selection flipped mid-swipe (red "jumped under black").
+  final Color focusedBackgroundColor;
 
   @override
   State<CupoFocusPill> createState() => _CupoFocusPillState();
@@ -260,7 +267,7 @@ class _CupoFocusPillState extends State<CupoFocusPill> {
     final bgColor = widget.selected
         ? widget.selectedColor
         : (_focused || _hovered
-            ? CupoColors.surfaceElevated
+            ? widget.focusedBackgroundColor
             : widget.backgroundColor);
 
     final showFocusRing =

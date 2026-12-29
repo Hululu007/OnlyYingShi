@@ -1258,10 +1258,17 @@ class BrowsePageState extends State<BrowsePage>
                                                       ),
                                                   // Indicator behind provides the
                                                   // red fill; pills stay transparent
-                                                  // so it can slide underneath.
+                                                  // in EVERY state so it can slide
+                                                  // underneath. Focused/hovered
+                                                  // must also be transparent: the
+                                                  // outgoing pill keeps focus, and
+                                                  // its opaque dark fill covered
+                                                  // the capsule mid-swipe.
                                                   selectedColor:
                                                       Colors.transparent,
                                                   backgroundColor:
+                                                      Colors.transparent,
+                                                  focusedBackgroundColor:
                                                       Colors.transparent,
                                                   onSelect: () {
                                                     if (cat.typeId ==
