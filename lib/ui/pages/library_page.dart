@@ -78,6 +78,65 @@ class LibraryPage extends StatefulWidget {
     return out;
   }
 
+  /// 追剧日历 = UPDATE calendar (not watch history): which followed
+  /// shows update on which day. Weekday/date parsed from remarks
+  /// (每周X更新 / X月X日更新); unfinished shows without schedule info
+  /// are projected weekly from last watch and flagged estimated.
+  @visibleForTesting
+  static Map<int, List<({String title, String note, bool estimated, WatchHistoryItem? history, FavoriteItem? favorite})>>
+      updateCalendarByDay(List<WatchHistoryItem> history,
+          List<FavoriteItem> favorites, DateTime month) {
+    final out = <int, List<({String title, String note, bool estimated, WatchHistoryItem? history, FavoriteItem? favorite})>>{};
+    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    void add(int day, String title, String note, bool est,
+        WatchHistoryItem? h, FavoriteItem? fav) {
+      if (day < 1 || day > daysInMonth) return;
+      final list = out.putIfAbsent(day, () => []);
+      if (!list.any((e) => e.title == title)) {
+        list.add((title: title, note: note, estimated: est, history: h, favorite: fav));
+      }
+    }
+    const weekdayChars = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'日':7,'天':7};
+    void schedule(String title, String remarks, int lastMs, bool unfinished,
+        WatchHistoryItem? h, FavoriteItem? fav) {
+      final wd = RegExp(r'(?:每周|周|星期)([一二三四五六日天])').firstMatch(remarks);
+      if (wd != null) {
+        final target = weekdayChars[wd.group(1)]!;
+        for (var d = 1; d <= daysInMonth; d++) {
+          if (DateTime(month.year, month.month, d).weekday == target) {
+            add(d, title, remarks, false, h, fav);
+          }
+        }
+        return;
+      }
+      final md = RegExp(r'(\d{1,2})月(\d{1,2})日').firstMatch(remarks);
+      if (md != null && int.parse(md.group(1)!) == month.month) {
+        add(int.parse(md.group(2)!), title, remarks, false, h, fav);
+        return;
+      }
+      if (!unfinished || lastMs <= 0) return;
+      var next = DateTime.fromMillisecondsSinceEpoch(lastMs)
+          .add(const Duration(days: 7));
+      final today = DateTime.now();
+      while (next.isBefore(DateTime(today.year, today.month, today.day))) {
+        next = next.add(const Duration(days: 7));
+      }
+      if (next.year == month.year && next.month == month.month) {
+        add(next.day, title, '预估更新（按上次观看推算）', true, h, fav);
+      }
+    }
+    for (final h in history) {
+      schedule(TitleCleaner.cleanTitle(h.title), '', h.updatedAt,
+          h.progress < 0.98, h, null);
+    }
+    for (final fav in favorites) {
+      final h = history.where((e) => e.vodKey == fav.vodKey).firstOrNull;
+      schedule(TitleCleaner.cleanTitle(fav.title), fav.remarks,
+          h?.updatedAt ?? fav.addedAt, true, h, fav);
+    }
+    return out;
+  }
+
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
@@ -210,7 +269,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 const SizedBox(height: 14),
                 _WatchHeatmapCard(history: history),
                 const SizedBox(height: 14),
-                _TrackingCalendarCard(history: history, onResume: widget.onResumeHistory),
+                _TrackingCalendarCard(history: history, favorites: favorites, onResume: widget.onResumeHistory, onOpenDetail: widget.onOpenDetail),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -546,28 +605,41 @@ class _WatchTimeCard extends StatelessWidget {
   }
 }
 class _TrackingCalendarCard extends StatefulWidget {
-  const _TrackingCalendarCard({required this.history, required this.onResume});
-  final List<WatchHistoryItem> history; final ValueChanged<WatchHistoryItem> onResume;
+  const _TrackingCalendarCard({required this.history, required this.favorites, required this.onResume, required this.onOpenDetail});
+  final List<WatchHistoryItem> history;
+  final List<FavoriteItem> favorites;
+  final ValueChanged<WatchHistoryItem> onResume;
+  final ValueChanged<VodItem> onOpenDetail;
   @override State<_TrackingCalendarCard> createState()=>_TrackingCalendarCardState();
 }
 class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
   late DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   @override Widget build(BuildContext context) {
-    final byDay = LibraryPage.calendarByDay(widget.history, _month);
+    final byDay = LibraryPage.updateCalendarByDay(widget.history, widget.favorites, _month);
     final days = DateTime(_month.year, _month.month+1, 0).day;
     final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
+    final now = DateTime.now();
     return _GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
+      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const SizedBox(width:8),const Expanded(child:Text('追的剧哪天更新',style:TextStyle(color:CupoColors.textMuted,fontSize:12),overflow:TextOverflow.ellipsis)),
         IconButton(icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
         Text('${_month.year}年${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontWeight:FontWeight.w700)),
         IconButton(icon:const Icon(Icons.chevron_right_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month+1)))]),
-      const SizedBox(height:8),
-      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:4, crossAxisSpacing:4), itemCount:firstWeekday+days, itemBuilder:(_,i){
+      const SizedBox(height:4),
+      Row(children:[for(final w in ['日','一','二','三','四','五','六']) Expanded(child:Center(child:Text(w,style:const TextStyle(color:CupoColors.textMuted,fontSize:11))))]),
+      const SizedBox(height:6),
+      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:4, crossAxisSpacing:4, mainAxisExtent:58), itemCount:firstWeekday+days, itemBuilder:(_,i){
         if(i<firstWeekday) return const SizedBox.shrink();
-        final day=i-firstWeekday+1; final items=byDay[day]??const <WatchHistoryItem>[];
-        final isToday=_month.year==DateTime.now().year&&_month.month==DateTime.now().month&&day==DateTime.now().day;
-        return GestureDetector(onTap: items.isEmpty?null:() async { final picked=await showDialog<WatchHistoryItem>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(final e in items) ListTile(title:Text(TitleCleaner.cleanTitle(e.title),maxLines:1,overflow:TextOverflow.ellipsis), subtitle:Text(e.episodeName), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(e))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))])); if(picked!=null) widget.onResume(picked); },
-          child: Container(decoration:BoxDecoration(color:items.isEmpty?Colors.white.withValues(alpha:0.04):CupoColors.red.withValues(alpha:0.25), borderRadius:BorderRadius.circular(8), border:Border.all(color:isToday?CupoColors.red:CupoColors.hairline)), child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Text('$day',style:const TextStyle(color:CupoColors.textPrimary,fontSize:12,fontWeight:FontWeight.w700)), if(items.isNotEmpty) Text('${items.length}部',style:const TextStyle(color:CupoColors.red,fontSize:9))])));}),
+        final day=i-firstWeekday+1; final items=byDay[day]??const [];
+        final isToday=_month.year==now.year&&_month.month==now.month&&day==now.day;
+        return GestureDetector(onTap: items.isEmpty?null:() async {
+          final picked=await showDialog<int>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日更新 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(var j=0;j<items.length;j++) ListTile(title:Text(items[j].title,maxLines:1,overflow:TextOverflow.ellipsis), subtitle:Text(items[j].note,maxLines:1,overflow:TextOverflow.ellipsis), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(j))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))]));
+          if(picked==null) return;
+          final e=items[picked];
+          if(e.history!=null) { widget.onResume(e.history!); }
+          else if(e.favorite!=null) { final f=e.favorite!; widget.onOpenDetail(VodItem(id:f.vodId, siteKey:f.siteKey, siteName:f.siteName, title:f.title, posterUrl:f.posterUrl, remarks:f.remarks, year:f.year)); }
+        },
+          child: Container(decoration:BoxDecoration(color:items.isEmpty?Colors.white.withValues(alpha:0.04):CupoColors.red.withValues(alpha:0.22), borderRadius:BorderRadius.circular(8), border:Border.all(color:isToday?CupoColors.red:CupoColors.hairline)), child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Text('$day',style:const TextStyle(color:CupoColors.textPrimary,fontSize:12,fontWeight:FontWeight.w700)), if(items.isNotEmpty) Text('${items.length}部更新',style:const TextStyle(color:CupoColors.red,fontSize:9))])));}),
+      if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:8),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),
     ]));
   }
 }

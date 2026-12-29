@@ -54,11 +54,21 @@ abstract final class LivePlaylistParser {
   static final RegExp _attrPattern = RegExp(r'([\w-]+)="([^"]*)"');
   static final RegExp _urlPattern = RegExp(r'^(?:https?|rtmp|rtsp)://\S+$');
 
-  static List<LiveChannel> parse(String text) {
+  static List<LiveChannel> parse(String text, {String baseUrl = ''}) {
     final channels = <LiveChannel>[];
     final seen = <String>{};
+    String resolve(String u) {
+      final t = u.trim();
+      if (t.startsWith('http://') || t.startsWith('https://') ||
+          t.startsWith('rtmp://') || t.startsWith('rtsp://')) { return t; }
+      final base = Uri.tryParse(baseUrl);
+      if (base == null || !base.hasScheme) return t;
+      try { return base.resolve(t).toString(); } catch (_) { return t; }
+    }
     void add(LiveChannel ch) {
-      if (ch.name.isEmpty || ch.url.isEmpty) return;
+      ch = LiveChannel(name: ch.name, url: resolve(ch.url),
+          group: ch.group, logoUrl: resolve(ch.logoUrl));
+      if (ch.name.isEmpty || ch.url.isEmpty) { return; }
       if (seen.add('${ch.name}|${ch.url}')) channels.add(ch);
     }
 
@@ -83,7 +93,7 @@ abstract final class LivePlaylistParser {
         continue;
       }
       if (line.startsWith('#')) continue;
-      if (_urlPattern.hasMatch(line)) {
+      if (_urlPattern.hasMatch(line) || (pendingName != null && !line.contains(',') && (line.startsWith('/') || line.startsWith('./') || line.startsWith('../')))) {
         add(
           LiveChannel(
             name: (pendingName == null || pendingName.isEmpty)
@@ -107,7 +117,7 @@ abstract final class LivePlaylistParser {
         final rest = line.substring(comma + 1).trim();
         if (rest == '#genre#') {
           txtGroup = name;
-        } else if (_urlPattern.hasMatch(rest)) {
+        } else if (_urlPattern.hasMatch(rest) || rest.startsWith('/') || rest.startsWith('./')) {
           add(LiveChannel(name: name, url: rest, group: txtGroup));
         }
       }

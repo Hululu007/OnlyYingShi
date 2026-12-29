@@ -103,6 +103,16 @@ abstract final class CupoTheme {
           fontSize: 14,
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: const Color(0xFF14171F),
+        surfaceTintColor: Colors.transparent,
+        elevation: 24,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        textStyle: const TextStyle(color: CupoColors.textPrimary, fontSize: 14),
+      ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: const Color(0xFF14171F),
         surfaceTintColor: Colors.transparent,

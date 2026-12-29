@@ -8,7 +8,9 @@
 library;
 
 import 'dart:convert' show base64Decode;
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, Process;
+
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
@@ -33,8 +35,12 @@ class BundleWebPage extends StatefulWidget {
   /// sync-back hooks here).
   final VoidCallback? onClosed;
 
+  // webview_flutter has NO macOS/Windows/Linux implementation:
+  // constructing WebViewController there throws and the whole window
+  // fell to the red ErrorWidget (danmaku search page on Mac, several
+  // versions). Only Android/iOS embed; desktop shows the URL fallback.
   static bool get supportsEmbeddedWebView =>
-      kIsWeb || !(Platform.isWindows || Platform.isLinux);
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   @override
   State<BundleWebPage> createState() => _BundleWebPageState();
@@ -51,6 +57,7 @@ class _BundleWebPageState extends State<BundleWebPage> {
     if (BundleWebPage.supportsEmbeddedWebView) {
       final uri = Uri.tryParse(widget.url);
       if (uri != null) {
+        try {
         _controller = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
           ..setBackgroundColor(CupoColors.canvas)
@@ -73,6 +80,7 @@ class _BundleWebPageState extends State<BundleWebPage> {
             ),
           )
           ..loadRequest(uri);
+        } catch (_) { _controller = null; }
       }
     }
   }
@@ -122,6 +130,27 @@ class _BundleWebPageState extends State<BundleWebPage> {
                       fontSize: 15,
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  Wrap(spacing: 10, children: [
+                    FilledButton.icon(
+                      onPressed: () async {
+                        final cmd = Platform.isMacOS
+                            ? 'open'
+                            : Platform.isWindows
+                                ? 'explorer'
+                                : 'xdg-open';
+                        await Process.run(cmd, [widget.url]);
+                      },
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 16),
+                      label: const Text('用系统浏览器打开'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => Clipboard.setData(
+                          ClipboardData(text: widget.url)),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                      label: const Text('复制地址'),
+                    ),
+                  ]),
                 ],
               ),
             )

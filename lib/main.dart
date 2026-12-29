@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -200,9 +201,24 @@ class CupoXApp extends StatelessWidget {
       title: 'Only影视',
       debugShowCheckedModeBanner: false,
       theme: CupoTheme.build(),
+      // v1.3.5: desktop PageView/ListView must respond to press-and-drag
+      // with mouse/trackpad (Flutter default excludes mouse, so Mac home
+      // category swipe did nothing).
+      scrollBehavior: const _DragScrollBehavior(),
       home: CupoShell(sourceManager: sourceManager, graft: graft),
     );
   }
+}
+
+class _DragScrollBehavior extends MaterialScrollBehavior {
+  const _DragScrollBehavior();
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
 }
 
 bool _exitHookInstalled = false;

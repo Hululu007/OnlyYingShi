@@ -215,9 +215,38 @@ class SourceManager extends ChangeNotifier {
   }
 
   /// Fetches and parses a live playlist (M3U/TXT) into channels.
+  /// Cat-bundle `lives` URLs point at the bundle's loopback proxy with
+  /// the port from import time; ports change every restart, so fetching
+  /// the stored URL verbatim hits connection-refused on a dead port
+  /// (v1.3.5 Mac live). Rewrite loopback to the running bundle's fresh
+  /// port, booting the bundle first. Plain m3u/txt URLs pass through.
+  Future<String> resolveLiveUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
+      return url;
+    }
+    final bundleUrl = activeBundleUrl;
+    if (bundleUrl == null || bundleUrl.isEmpty) return url;
+    final port = await _catvodJsEngine.catPawHost.ensureBundlePort(bundleUrl);
+    return uri.replace(host: '127.0.0.1', port: port).toString();
+  }
+
   Future<List<LiveChannel>> fetchLiveChannels(LiveSourceConfig source) async {
-    final text = await _http.getTextSmartEncoding(source.url);
-    return LivePlaylistParser.parse(text);
+    final url = await resolveLiveUrl(source.url);
+    final text = await _http.getTextSmartEncoding(url);
+    final channels = LivePlaylistParser.parse(text, baseUrl: url);
+    // Channel URLs may also carry the stale loopback port.
+    final out = <LiveChannel>[];
+    for (final ch in channels) {
+      out.add(LiveChannel(
+        name: ch.name,
+        url: await resolveLiveUrl(ch.url),
+        group: ch.group,
+        logoUrl: ch.logoUrl,
+      ));
+    }
+    return out;
   }
 
   /// Built-in Douban Discovery virtual site pinned #1 followed by every

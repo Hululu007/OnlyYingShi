@@ -2168,7 +2168,8 @@ abstract final class DanmakuSources {
   }) {
     final s = settings.normalized();
     if (!s.enabled) return const [];
-    if (!s.autoLoad && !manual) return const [];
+    // v1.3.5 user directive: danmaku enabled => auto-load on entry,
+    // never require manual search first (autoLoad flag no longer gates).
     final useCat = s.sourceMode != DanmakuSourceMode.custom;
     final useCustom = s.sourceMode != DanmakuSourceMode.cat;
     final candidates = <DanmakuCandidate>[];

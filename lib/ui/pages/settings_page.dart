@@ -1426,23 +1426,41 @@ class SettingsPageState extends State<SettingsPage> {
       value: current.isEmpty ? '未设置' : current,
       onTap: () async {
         final controller = TextEditingController(text: current);
-        final saved = await showDialog<bool>(
+        // v1.3.5: text-setting dialogs (EPG屏蔽分类 etc) use the same
+        // obsidian frosted-glass shell as every other dialog.
+        final saved = await showCupoGlassDialog<bool>(
           context: context,
-          builder: (context) => CupoAlertDialog(
-            title: Text(title),
-            content: TextField(
-              controller: controller,
-              decoration: InputDecoration(hintText: hint),
-              autofocus: true,
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('取消'),
+          title: title,
+          subtitle: subtitle,
+          builder: (ctx) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: controller,
+                style: const TextStyle(color: CupoColors.textPrimary),
+                decoration: InputDecoration(
+                  hintText: hint,
+                  labelText: title,
+                  prefixIcon: Icon(icon, color: CupoColors.red, size: 18),
+                ),
+                autofocus: true,
+                onSubmitted: (_) => Navigator.of(ctx).pop(true),
               ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('保存'),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: const Text('保存'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2439,10 +2457,10 @@ class SettingsPageState extends State<SettingsPage> {
           children: [
             _danmakuBoolRow(
               icon: Icons.play_circle_outline_rounded,
-              title: '自动加载弹幕',
-              subtitle: '播放时自动加载；关闭后点播放器弹幕按钮才手动加载',
-              read: (s) => s.autoLoad,
-              write: (s, v) => s.copyWith(autoLoad: v),
+              title: '启用弹幕',
+              subtitle: '开启后点进播放直接自动出弹幕，不用手动搜索',
+              read: (s) => s.enabled,
+              write: (s, v) => s.copyWith(enabled: v),
             ),
             _danmakuChoiceRow<DanmakuSourceMode>(
               icon: Icons.source_rounded,
@@ -2467,96 +2485,11 @@ class SettingsPageState extends State<SettingsPage> {
             SettingsRow(
               icon: Icons.tune_rounded,
               title: '弹幕详细设置',
-              subtitle: '外接源、行数、顶部边距、字号、透明度、速度、颜色、粗体、描边、花样弹幕、屏蔽词',
+              subtitle: '显示 · 颜色字体 · 花样 · 屏蔽词（与外面不重复）',
               value: initialized && storage.danmakuSettings.enabled
                   ? '已开启'
                   : '已关闭',
               onTap: _showDanmakuSettings,
-            ),
-            _danmakuBoolRow(
-              icon: Icons.swap_horiz_rounded,
-              title: '滚动弹幕',
-              subtitle: '显示从右向左滚动的弹幕',
-              read: (s) => s.showScroll,
-              write: (s, v) => s.copyWith(showScroll: v),
-            ),
-            _danmakuBoolRow(
-              icon: Icons.vertical_align_top_rounded,
-              title: '顶部弹幕',
-              subtitle: '显示固定在画面顶部的弹幕',
-              read: (s) => s.showTop,
-              write: (s, v) => s.copyWith(showTop: v),
-            ),
-            _danmakuBoolRow(
-              icon: Icons.vertical_align_bottom_rounded,
-              title: '底部弹幕',
-              subtitle: '显示固定在画面底部的弹幕',
-              read: (s) => s.showBottom,
-              write: (s, v) => s.copyWith(showBottom: v),
-            ),
-            _danmakuChoiceRow<DanmakuColorMode>(
-              icon: Icons.palette_rounded,
-              title: '弹幕颜色',
-              subtitle: '原色 / 白色 / 自定义 / 五彩斑斓',
-              read: (s) => s.colorMode,
-              write: (s, v) => s.copyWith(colorMode: v),
-              options: {
-                for (final mode in DanmakuColorMode.values) mode: mode.label,
-              },
-            ),
-            _danmakuChoiceRow<double>(
-              icon: Icons.format_line_spacing_rounded,
-              title: '弹幕行间距',
-              subtitle: '轨道之间的垂直间距',
-              read: (s) => s.lineSpacing <= 0.95
-                  ? 0.85
-                  : (s.lineSpacing >= 1.15 ? 1.3 : 1.0),
-              write: (s, v) => s.copyWith(lineSpacing: v),
-              options: {0.85: '紧凑', 1.0: '标准', 1.3: '宽松'},
-            ),
-            _danmakuChoiceRow<DanmakuStrokeLevel>(
-              icon: Icons.border_color_rounded,
-              title: '弹幕描边',
-              subtitle: '文字描边强度，亮画面下更易读',
-              read: (s) => s.strokeLevel,
-              write: (s, v) => s.copyWith(strokeLevel: v),
-              options: {
-                for (final level in DanmakuStrokeLevel.values)
-                  level: level.label,
-              },
-            ),
-            _danmakuBoolRow(
-              icon: Icons.format_bold_rounded,
-              title: '弹幕粗体',
-              subtitle: '开启粗体字重，关闭为常规字重',
-              read: (s) => s.bold,
-              write: (s, v) => s.copyWith(bold: v),
-            ),
-            _danmakuChoiceRow<double>(
-              icon: Icons.timer_rounded,
-              title: '弹幕延迟',
-              subtitle: '弹幕与画面对不齐时整体提前/延后',
-              read: (s) => const [-5.0, -2.0, 0.0, 2.0, 5.0].reduce(
-                (a, b) =>
-                    (s.delaySeconds - a).abs() <= (s.delaySeconds - b).abs()
-                    ? a
-                    : b,
-              ),
-              write: (s, v) => s.copyWith(delaySeconds: v),
-              options: {
-                -5.0: '提前 5 秒',
-                -2.0: '提前 2 秒',
-                0.0: '不延迟',
-                2.0: '延后 2 秒',
-                5.0: '延后 5 秒',
-              },
-            ),
-            _danmakuBoolRow(
-              icon: Icons.auto_awesome_rounded,
-              title: '花样弹幕',
-              subtitle: '按概率抽取部分弹幕加装饰样式与角色名前缀',
-              read: (s) => s.fancyEnabled,
-              write: (s, v) => s.copyWith(fancyEnabled: v),
             ),
           ],
         ),
@@ -3386,8 +3319,10 @@ class SettingsPageState extends State<SettingsPage> {
       0xFFFFAB40,
       0xFFFFFFFF,
     ];
-    await showDialog<void>(
+    await showCupoGlassDialog<void>(
       context: context,
+      title: '弹幕详细设置',
+      subtitle: '显示 · 颜色字体 · 花样 · 屏蔽词',
       builder: (context) => StatefulBuilder(
         builder: (context, setLocal) {
           Future<void> save(DanmakuSettings next) async {
@@ -3398,11 +3333,16 @@ class SettingsPageState extends State<SettingsPage> {
           }
 
           Widget sectionTitle(String text) => Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 4),
-            child: Text(
-              text,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
+            padding: const EdgeInsets.only(top: 18, bottom: 6),
+            child: Row(children: [
+              Container(width: 4, height: 15,
+                  decoration: BoxDecoration(color: CupoColors.red,
+                      borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 8),
+              Text(text, style: const TextStyle(
+                  color: CupoColors.textPrimary,
+                  fontWeight: FontWeight.w800, fontSize: 14)),
+            ]),
           );
 
           Widget switchRow(
@@ -3419,11 +3359,10 @@ class SettingsPageState extends State<SettingsPage> {
             onChanged: onChanged,
           );
 
-          return CupoAlertDialog(
-            title: const Text('弹幕设置'),
-            content: SizedBox(
-              width: 360,
-              child: SingleChildScrollView(
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -3433,125 +3372,6 @@ class SettingsPageState extends State<SettingsPage> {
                       '总开关，关闭后不加载也不显示',
                       settings.enabled,
                       (v) => save(settings.copyWith(enabled: v)),
-                    ),
-                    switchRow(
-                      '自动加载',
-                      '播放时自动加载；关闭后点播放器弹幕按钮才手动加载',
-                      settings.autoLoad,
-                      (v) => save(settings.copyWith(autoLoad: v)),
-                    ),
-                    sectionTitle('弹幕来源'),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final mode in DanmakuSourceMode.values)
-                          ChoiceChip(
-                            label: Text(mode.label),
-                            selected: settings.sourceMode == mode,
-                            onSelected: (_) =>
-                                save(settings.copyWith(sourceMode: mode)),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      '外接弹幕 API（可添加多个，搜索时多源并发，顺序即优先级）',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    const SizedBox(height: 4),
-                    for (var i = 0; i < settings.customApis.length; i++)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        leading: Switch(
-                          value: settings.customApis[i].enabled,
-                          onChanged: (v) {
-                            final list = [...settings.customApis];
-                            list[i] = list[i].copyWith(enabled: v);
-                            save(settings.copyWith(customApis: list));
-                          },
-                        ),
-                        title: Text(
-                          settings.customApis[i].displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          settings.customApis[i].url,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.arrow_upward, size: 16),
-                              tooltip: '上移',
-                              onPressed: i == 0
-                                  ? null
-                                  : () {
-                                      final list = [...settings.customApis];
-                                      final item = list.removeAt(i);
-                                      list.insert(i - 1, item);
-                                      save(settings.copyWith(customApis: list));
-                                    },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.arrow_downward, size: 16),
-                              tooltip: '下移',
-                              onPressed: i == settings.customApis.length - 1
-                                  ? null
-                                  : () {
-                                      final list = [...settings.customApis];
-                                      final item = list.removeAt(i);
-                                      list.insert(i + 1, item);
-                                      save(settings.copyWith(customApis: list));
-                                    },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 16),
-                              tooltip: '编辑',
-                              onPressed: () async {
-                                final edited = await _editDanmakuApi(
-                                  settings.customApis[i],
-                                );
-                                if (edited == null) return;
-                                final list = [...settings.customApis];
-                                list[i] = edited;
-                                await save(settings.copyWith(customApis: list));
-                              },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 16),
-                              tooltip: '删除',
-                              onPressed: () {
-                                final list = [...settings.customApis]
-                                  ..removeAt(i);
-                                save(settings.copyWith(customApis: list));
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () async {
-                          final added = await _editDanmakuApi(null);
-                          if (added == null) return;
-                          await save(
-                            settings.copyWith(
-                              customApis: [...settings.customApis, added],
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.add, size: 16),
-                        label: const Text('添加弹幕 API'),
-                      ),
-                    ),
-                    const Text(
-                      '支持 {title} {episode} {episodeName} {id} 占位；裸地址自动带片名集数参数',
-                      style: TextStyle(fontSize: 12),
                     ),
                     sectionTitle('显示'),
                     _DanmakuSlider(
@@ -3614,33 +3434,6 @@ class SettingsPageState extends State<SettingsPage> {
                       onChangeEnd: (v) => save(settings.copyWith(speed: v)),
                     ),
                     _DanmakuSlider(
-                      label: '行间距',
-                      value: settings.lineSpacing,
-                      min: 0.8,
-                      max: 2,
-                      display: settings.lineSpacing.toStringAsFixed(2),
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(lineSpacing: v),
-                      ),
-                      onChangeEnd: (v) =>
-                          save(settings.copyWith(lineSpacing: v)),
-                    ),
-                    _DanmakuSlider(
-                      label: '延迟(秒)',
-                      value: settings.delaySeconds,
-                      min: -10,
-                      max: 10,
-                      divisions: 40,
-                      display: settings.delaySeconds == 0
-                          ? '0'
-                          : settings.delaySeconds.toStringAsFixed(1),
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(delaySeconds: v),
-                      ),
-                      onChangeEnd: (v) =>
-                          save(settings.copyWith(delaySeconds: v)),
-                    ),
-                    _DanmakuSlider(
                       label: '同屏上限',
                       value: settings.maxOnScreen.toDouble(),
                       min: 0,
@@ -3667,24 +3460,6 @@ class SettingsPageState extends State<SettingsPage> {
                                 save(settings.copyWith(area: area)),
                           ),
                       ],
-                    ),
-                    switchRow(
-                      '滚动弹幕',
-                      '显示从右向左滚动的弹幕',
-                      settings.showScroll,
-                      (v) => save(settings.copyWith(showScroll: v)),
-                    ),
-                    switchRow(
-                      '顶部弹幕',
-                      '显示固定在画面顶部的弹幕',
-                      settings.showTop,
-                      (v) => save(settings.copyWith(showTop: v)),
-                    ),
-                    switchRow(
-                      '底部弹幕',
-                      '显示固定在画面底部的弹幕',
-                      settings.showBottom,
-                      (v) => save(settings.copyWith(showBottom: v)),
                     ),
                     sectionTitle('颜色与字体'),
                     Wrap(
@@ -3744,37 +3519,7 @@ class SettingsPageState extends State<SettingsPage> {
                         },
                       ),
                     ],
-                    switchRow(
-                      '粗体',
-                      '开启粗体字重，关闭为常规字重',
-                      settings.bold,
-                      (v) => save(settings.copyWith(bold: v)),
-                    ),
-                    Row(
-                      children: [
-                        const Text('描边'),
-                        const SizedBox(width: 12),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            for (final level in DanmakuStrokeLevel.values)
-                              ChoiceChip(
-                                label: Text(level.label),
-                                selected: settings.strokeLevel == level,
-                                onSelected: (_) =>
-                                    save(settings.copyWith(strokeLevel: level)),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
                     sectionTitle('花样弹幕'),
-                    switchRow(
-                      '启用花样弹幕',
-                      '按概率抽取部分弹幕加装饰样式与角色名前缀',
-                      settings.fancyEnabled,
-                      (v) => save(settings.copyWith(fancyEnabled: v)),
-                    ),
                     _DanmakuSlider(
                       label: '触发概率',
                       value: settings.fancyProbability,
@@ -3859,21 +3604,23 @@ class SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  blockedController.text = '';
-                  roleController.text = '';
-                  await save(DanmakuSettings.defaults);
-                },
-                child: const Text('全部恢复默认'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('完成'),
-              ),
+              )),
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                  onPressed: () async {
+                    blockedController.text = '';
+                    roleController.text = '';
+                    await save(DanmakuSettings.defaults);
+                  },
+                  child: const Text('全部恢复默认'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('完成'),
+                ),
+              ]),
             ],
           );
         },

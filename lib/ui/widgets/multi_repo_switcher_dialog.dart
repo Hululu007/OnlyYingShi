@@ -510,13 +510,24 @@ class _MultiRepoSwitcherDialogState extends State<MultiRepoSwitcherDialog> {
     ];
 
     return Dialog(
-      backgroundColor: const Color(0xFF14171F),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
         side: const BorderSide(color: CupoColors.hairlineStrong),
       ),
-      child: Focus(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xF714171F), Color(0xFA0A0B0E)],
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+        child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _handleDialogKeyEvent,
@@ -933,6 +944,7 @@ class _MultiRepoSwitcherDialogState extends State<MultiRepoSwitcherDialog> {
           ),
         ),
       ),
+        ),
     );
   }
 }

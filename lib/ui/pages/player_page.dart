@@ -2965,11 +2965,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Material(
-                  color: CupoColors.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  clipBehavior: Clip.antiAlias,
-                  child: builder(ctx),
+                // v1.3.5: player panels share the obsidian glass shell.
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [Color(0xF714171F), Color(0xFA0A0B0E)],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12)),
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: builder(ctx),
+                  ),
                 ),
               ),
             ),
@@ -3561,7 +3573,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               },
         danmuSearchUrl: danmuSearchUrl,
         pendingDanmuUrl: PlaybackRegistry.instance.pendingDanmuUrl,
-        customApiUrl: settings.customApiUrl,
+        // null => all enabled custom APIs (legacy single field used to
+        // shadow the multi-API list and starve auto-load).
+        customApiUrl: null,
         baseUrl: widget.sourceManager.activeBundleUrl,
         headers: stream.danmakuHeaders,
         // 自动加载关闭时只有手动点弹幕按钮才加载。
