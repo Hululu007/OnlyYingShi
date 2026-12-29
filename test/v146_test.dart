@@ -30,4 +30,11 @@ void main() {
     expect(s, contains('扫码后点我'));
     expect(s, isNot(contains('Card(\n              color: CupoColors.surface')));
   });
+
+  test('danmaku settings search auto-shows current title', () {
+    final s = File('lib/ui/pages/player_page.dart').readAsStringSync();
+    expect(s, contains('_lastAutoDanmakuSearchTitle'));
+    expect(s, contains('cleanTitle(widget.vod.title)'));
+    expect(s, contains('_danmakuSearchTitleController.text = currentTitle'));
+  });
 }

@@ -361,6 +361,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       TextEditingController();
   final TextEditingController _danmakuSearchEpisodeController =
       TextEditingController();
+  String _lastAutoDanmakuSearchTitle = '';
   int _danmakuLoadSeq = 0;
   Timer? _danmakuRetryTimer;
   Completer<void>? _danmakuRetryWait;
@@ -3736,6 +3737,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showHwdecSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
+    // v1.4.6: manual danmaku search box shows the current title
+    // automatically (was empty with only a hint). Refresh when the
+    // box is empty or still holds the previous auto-filled title;
+    // a title the user typed themselves is kept.
+    final currentTitle = TitleCleaner.cleanTitle(widget.vod.title);
+    if (_danmakuSearchTitleController.text.trim().isEmpty ||
+        _danmakuSearchTitleController.text == _lastAutoDanmakuSearchTitle) {
+      _danmakuSearchTitleController.text = currentTitle;
+      _danmakuSearchTitleController.selection =
+          TextSelection.collapsed(offset: currentTitle.length);
+    }
+    _lastAutoDanmakuSearchTitle = currentTitle;
     final storage = widget.sourceManager.storage;
     try {
       await _showPlayerPanel<void>(
@@ -4280,7 +4293,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               fontSize: 13,
                             ),
                             decoration: const InputDecoration(
-                              hintText: '片名（默认当前影片）',
+                              hintText: '片名',
                               isDense: true,
                             ),
                           ),
