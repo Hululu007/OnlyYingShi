@@ -255,9 +255,45 @@ class _LibraryPageState extends State<LibraryPage> {
                 // v1.4.8: 追剧日历 temporarily removed (user decision).
                 // Favorite episode-count checks still run in the
                 // background so a restored calendar has real data.
-                _WatchTimeCard(history: history, favorites: favorites),
-                const SizedBox(height: 14),
-                _WatchHeatmapCard(history: history),
+                // v1.4.9: landscape/wide puts 观影时光 + 观影热力图 on
+                // one row (equal height); portrait stacks them.
+                LayoutBuilder(builder: (context, constraints) {
+                  if (constraints.maxWidth >= 900) {
+                    return IntrinsicHeight(
+                      child: Row(
+                        key: const ValueKey('library_watch_heatmap_row'),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: _WatchTimeCard(
+                                history: history, favorites: favorites),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            flex: 7,
+                            child: _WatchHeatmapCard(
+                                history: history,
+                                contentWidth:
+                                    (constraints.maxWidth - 14) * 7 / 12,
+                              ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  return Column(
+                    key: const ValueKey('library_watch_heatmap_column'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _WatchTimeCard(history: history, favorites: favorites),
+                      const SizedBox(height: 14),
+                      _WatchHeatmapCard(
+                          history: history,
+                          contentWidth: constraints.maxWidth),
+                    ],
+                  );
+                }),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -642,9 +678,14 @@ class _GlassCard extends StatelessWidget {
 /// Cells are intentionally not focus stops (70 D-Pad stops would trap TV
 /// navigation); each cell carries a tooltip/semantics label instead.
 class _WatchHeatmapCard extends StatelessWidget {
-  const _WatchHeatmapCard({required this.history});
+  const _WatchHeatmapCard({required this.history, this.contentWidth});
 
   final List<WatchHistoryItem> history;
+
+  /// Card width from the parent (v1.4.9): replaces the inner
+  /// LayoutBuilder, whose intrinsic dimensions IntrinsicHeight
+  /// cannot query for the landscape equal-height row.
+  final double? contentWidth;
 
   static String _dateLabel(DateTime day) => '${day.month}月${day.day}日';
 
@@ -730,8 +771,13 @@ class _WatchHeatmapCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
+          Builder(
+            builder: (context) {
+              final constraints = BoxConstraints(
+                  maxWidth: (contentWidth ??
+                          MediaQuery.sizeOf(context).width) -
+                      // card padding (16x2) + border (1x2)
+                      34);
               const gap = 4.0;
               // Cap the cell so wide screens keep a compact GitHub-style
               // block instead of giant squares; stats fill the rest.

@@ -1311,13 +1311,15 @@ class _CupoShellState extends State<CupoShell>
               url.startsWith(
                     '${BundleHostGraft.configCenterFallbackScheme}://',
                   ) ||
-                  // Mac/desktop has no embedded WebView: use the
-                  // native QR config center in-app, never jump to
-                  // the system browser.
+                  // Bundle serves no config website (or Windows/
+                  // Linux without WebView): native fallback page.
+                  // Mac/Android/iOS embed the bundle's original
+                  // config center unmodified (v1.4.9).
                   !BundleWebPage.supportsEmbeddedWebView
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,
+                  sourceManager: widget.sourceManager,
                   onClosed: () =>
                       unawaited(graft.syncPanCredentialsFromBundle(port)),
                 )

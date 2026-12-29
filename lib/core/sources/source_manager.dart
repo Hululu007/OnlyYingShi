@@ -2092,17 +2092,27 @@ class SourceManager extends ChangeNotifier {
       activateFirstSite: true,
       updateMultiRepo: true,
     );
-    // v1.3.9: switching to a new cat source reset home data but
-    // never reloaded it (applySubscriptionResult does not schedule
-    // home), so the homepage recommendation stayed blank until
-    // switching back or restarting. Force-load the new source's
-    // home (its own 豆瓣推荐 / first content site) before returning,
-    // so the settings loading dialog covers it and the homepage is
-    // populated immediately.
-    // Sync author fixes for the newly selected source too: if its
-    // md5 moved since last import, refresh before loading home.
-    await checkCatSourceUpdate();
-    await loadHome(forceRefresh: true);
+    // v1.3.9: force-load the new source's home so the homepage is
+    // populated immediately after switching.
+    // v1.4.9 root-cause fix for 切换卡住读秒不成功: the switch used
+    // to serially await checkCatSourceUpdate() (which can re-download
+    // and restart the whole bundle) and then loadHome() (bundle boot
+    // + spider init + home fetch) inside the non-cancellable loading
+    // dialog. A slow/dead bundle made the seconds counter run
+    // forever and the switch never reported success, even though
+    // the subscription had already been applied above. Now:
+    // * the author-update check runs in the background (it refreshes
+    //   sites/home itself when it finds a newer bundle);
+    // * home loading is bounded — on timeout the switch still
+    //   succeeds and the home page's own self-heal reload finishes
+    //   the job instead of trapping the user in the dialog.
+    unawaited(checkCatSourceUpdate());
+    try {
+      await loadHome(forceRefresh: true)
+          .timeout(const Duration(seconds: 25));
+    } catch (_) {
+      // Timed out / home failed: subscription switch itself worked.
+    }
     notifyListeners();
     return true;
   }
