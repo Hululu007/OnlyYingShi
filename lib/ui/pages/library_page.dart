@@ -654,7 +654,7 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
                     CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
                   if (poster.isNotEmpty)
                     const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
-                  Positioned(left: 4, top: 3, child: Container(width:18,height:18,alignment:Alignment.center,decoration:isToday?const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle):null,child:Text('$day', style: TextStyle(color: isToday ? Colors.white : CupoColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                  Positioned(left: 4, top: 3, child: Container(width:18,height:18,alignment:Alignment.center,decoration:isToday?BoxDecoration(shape:BoxShape.circle,border:Border.all(color:CupoColors.red,width:1.5)):null,child:Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800)))),
                   if (items.isNotEmpty) Positioned(right:5,top:5,child:Container(width:6,height:6,decoration:BoxDecoration(color:CupoColors.red,shape:BoxShape.circle))),
                   if (items.isNotEmpty)
                     Positioned(right: 3, top: 14, child: Container(
