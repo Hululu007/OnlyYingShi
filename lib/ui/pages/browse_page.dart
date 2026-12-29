@@ -1202,6 +1202,33 @@ class BrowsePageState extends State<BrowsePage>
                                 child: Stack(
                                   key: _stripContentKey,
                                   children: [
+                                    // Uniform unselected fill for EVERY
+                                    // category pill (热门电影 included):
+                                    // same surface + hairline behind the
+                                    // red capsule, so no pill looks a
+                                    // different colour from the rest and
+                                    // the capsule still slides over it
+                                    // mid-swipe instead of under it.
+                                    for (final cat in categories)
+                                      if (_pillRects[cat.typeId] != null)
+                                        Positioned.fromRect(
+                                          rect: _pillRects[cat.typeId]!,
+                                          child: DecoratedBox(
+                                            key: ValueKey(
+                                              'browse_category_unselected_bg_${cat.typeId}',
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: CupoColors.surface,
+                                              borderRadius:
+                                                  const BorderRadius.all(
+                                                    Radius.circular(12),
+                                                  ),
+                                              border: Border.all(
+                                                color: CupoColors.hairline,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
                                     if (_indicatorRect(page) != null)
                                       Positioned.fromRect(
                                         rect: _indicatorRect(page)!,

@@ -118,6 +118,17 @@ void main() {
     expect(_pillFill(tester, '筛选'), CupoColors.surfaceElevated);
   });
 
+  test('unselected category pills share one uniform fill', () {
+    final s = File('lib/ui/pages/browse_page.dart').readAsStringSync();
+    // Every pill gets the same surface fill layer behind the capsule;
+    // 热门电影 must not differ from the tabs after it.
+    expect(s, contains('browse_category_unselected_bg_'));
+    expect(s, contains('color: CupoColors.surface'));
+    final bgAt = s.indexOf('browse_category_unselected_bg_');
+    final capsuleAt = s.indexOf('browse_category_indicator');
+    expect(bgAt, lessThan(capsuleAt));
+  });
+
   test('browse category pills transparent in every state', () {
     final s = File('lib/ui/pages/browse_page.dart').readAsStringSync();
     expect(s, contains('focusedBackgroundColor:\n                                                      Colors.transparent'));
