@@ -39,16 +39,16 @@ void main() {
 
   test('v1.3.8 calendar compact poster red dot today no truncation', () {
     final l = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(l.contains('mainAxisExtent:40'), isTrue);
+    expect(l.contains('height: 36'), isTrue);
     expect(l.contains('shape:BoxShape.circle'), isTrue);
     expect(l.contains('maxLines:1'), isTrue);
     expect(l.contains('maxWidth:560'), isTrue);
   });
 
   test('v1.3.8 version sync', () {
-    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.1+42'), isTrue);
+    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.2+43'), isTrue);
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.1'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 42'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.2'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 43'), isTrue);
   });
 }

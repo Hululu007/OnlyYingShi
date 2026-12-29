@@ -642,6 +642,34 @@ class PanResolver {
     return false;
   }
 
+  /// True when an http(s) play result is a parse/webpage address
+  /// (parse=0 spiders still return these) rather than a media stream:
+  /// .html/.php pages, ?url=/?v= parse endpoints, jx/parse paths.
+  /// Direct HLS without extension (.../hls/.../index, /proxy/...) is
+  /// NOT a parse page and must keep playing directly.
+  static bool looksLikeParsePageUrl(String raw) {
+    final url = raw.trim();
+    final uri = Uri.tryParse(url);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return false;
+    }
+    final path = uri.path.toLowerCase();
+    if (RegExp(r'\.(m3u8|mp4|mkv|mov|webm|flv|mpd|ts|m4v)$').hasMatch(path)) {
+      return false;
+    }
+    if (path.contains('/hls/') || path.endsWith('/index') ||
+        path.contains('/proxy/') || path.contains('m3u8')) {
+      return false;
+    }
+    if (RegExp(r'\.(html?|php|asp|aspx|jsp)$').hasMatch(path)) return true;
+    final q = uri.queryParameters;
+    if (q.containsKey('url') || q.containsKey('v') && path.contains('play')) {
+      return true;
+    }
+    return path.contains('/parse') || path.contains('/jx') ||
+        path.contains('player.html') || path.endsWith('/play');
+  }
+
   static String normalizePlayableUrl(String raw) {
     final url = raw.trim();
     return url.startsWith('//') ? 'https:$url' : url;

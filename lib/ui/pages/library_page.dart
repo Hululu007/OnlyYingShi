@@ -628,40 +628,85 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
       const SizedBox(height:4),
       Row(children:[for(final (wi,w) in ['日','一','二','三','四','五','六'].indexed) Expanded(child:Center(child:Text(w,style:TextStyle(color:(wi==0||wi==6)?CupoColors.red.withValues(alpha:0.75):CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w700))))]),
       const SizedBox(height:4),
-      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:3, crossAxisSpacing:3, mainAxisExtent:40), itemCount:firstWeekday+days, itemBuilder:(_,i){
-        if(i<firstWeekday) return const SizedBox.shrink();
-        final day=i-firstWeekday+1; final items=byDay[day]??const [];
-        final isToday=_month.year==now.year&&_month.month==now.month&&day==now.day;
-        return GestureDetector(onTap: items.isEmpty?null:() async {
-          final picked=await showDialog<int>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日更新 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(var j=0;j<items.length;j++) ListTile(title:Text(items[j].title,softWrap:true), subtitle:Text(items[j].note,softWrap:true), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(j))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))]));
-          if(picked==null) return;
-          final e=items[picked];
-          if(e.history!=null) { widget.onResume(e.history!); }
-          else if(e.favorite!=null) { final f=e.favorite!; widget.onOpenDetail(VodItem(id:f.vodId, siteKey:f.siteKey, siteName:f.siteName, title:f.title, posterUrl:f.posterUrl, remarks:f.remarks, year:f.year)); }
-        },
-          child: () {
-            final poster = items.isEmpty ? '' : (items.first.history?.posterUrl ?? items.first.favorite?.posterUrl ?? '');
-            return Container(
-              decoration: BoxDecoration(
-                color: items.isEmpty ? Colors.white.withValues(alpha: 0.035) : const Color(0xFF1A0D10),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: isToday ? CupoColors.red : (items.isEmpty ? CupoColors.hairline : CupoColors.red.withValues(alpha: 0.45)), width: isToday ? 1.5 : 1),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Stack(fit: StackFit.expand, children: [
-                  if (poster.isNotEmpty)
-                    CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
-                  if (poster.isNotEmpty)
-                    const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
-                  Positioned(left: 4, top: 3, child: Container(width:18,height:18,alignment:Alignment.center,decoration:isToday?BoxDecoration(shape:BoxShape.circle,border:Border.all(color:CupoColors.red,width:1.5)):null,child:Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800)))),
-                  if (items.isNotEmpty) Positioned(right:5,top:5,child:Container(width:6,height:6,decoration:BoxDecoration(color:CupoColors.red,shape:BoxShape.circle))),
-                  if (items.isNotEmpty)
-                    Positioned(left: 5, bottom: 3, right: 5, child: Text(items.first.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
-                ]),
-              ),
-            );
-          }());}),
+      // v1.4.2 manual compact rows (36dp): GridView shrinkWrap left a
+      // huge blank under the grid on device; rows size deterministically.
+      for (var row = 0; row * 7 < firstWeekday + days; row++) ...[
+        Row(children: [
+          for (var col = 0; col < 7; col++) ...[
+            if (col > 0) const SizedBox(width: 3),
+            Expanded(child: SizedBox(height: 36, child: Builder(builder: (_) {
+              final i = row * 7 + col;
+              if (i < firstWeekday || i >= firstWeekday + days) {
+                return const SizedBox.shrink();
+              }
+              final day = i - firstWeekday + 1;
+              final items = byDay[day] ?? const [];
+              final isToday = _month.year == now.year &&
+                  _month.month == now.month && day == now.day;
+              final poster = items.isEmpty
+                  ? ''
+                  : (items.first.history?.posterUrl ??
+                      items.first.favorite?.posterUrl ?? '');
+              return GestureDetector(
+                onTap: items.isEmpty ? null : () async {
+                  final picked = await showDialog<int>(
+                    context: context,
+                    builder: (ctx) => CupoAlertDialog(
+                      title: Text('${_month.month}月$day日更新 · ${items.length} 部'),
+                      content: SizedBox(width: 320, child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var j = 0; j < items.length; j++)
+                            ListTile(
+                              title: Text(items[j].title, softWrap: true),
+                              subtitle: Text(items[j].note, softWrap: true),
+                              trailing: const Icon(Icons.play_arrow_rounded, color: CupoColors.red),
+                              onTap: () => Navigator.of(ctx).pop(j),
+                            ),
+                        ],
+                      )),
+                      actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
+                    ),
+                  );
+                  if (picked == null) return;
+                  final e = items[picked];
+                  if (e.history != null) {
+                    widget.onResume(e.history!);
+                  } else if (e.favorite != null) {
+                    final f = e.favorite!;
+                    widget.onOpenDetail(VodItem(id: f.vodId, siteKey: f.siteKey, siteName: f.siteName, title: f.title, posterUrl: f.posterUrl, remarks: f.remarks, year: f.year));
+                  }
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: items.isEmpty ? Colors.white.withValues(alpha: 0.035) : const Color(0xFF1A0D10),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: isToday ? CupoColors.red : (items.isEmpty ? CupoColors.hairline : CupoColors.red.withValues(alpha: 0.45)),
+                      width: isToday ? 1.5 : 1,
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Stack(fit: StackFit.expand, children: [
+                      if (poster.isNotEmpty)
+                        CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
+                      if (poster.isNotEmpty)
+                        const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
+                      Positioned(left: 4, top: 2, child: Container(width: 17, height: 17, alignment: Alignment.center, decoration: isToday ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: CupoColors.red, width: 1.5)) : null, child: Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 11, fontWeight: FontWeight.w800)))),
+                      if (items.isNotEmpty)
+                        Positioned(right: 4, top: 4, child: Container(width: 6, height: 6, decoration: const BoxDecoration(color: CupoColors.red, shape: BoxShape.circle))),
+                      if (items.isNotEmpty)
+                        Positioned(left: 4, bottom: 2, right: 4, child: Text(items.first.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
+                    ]),
+                  ),
+                ),
+              );
+            }))),
+          ],
+        ]),
+        const SizedBox(height: 3),
+      ],
       if(_month.year==now.year&&_month.month==now.month&&(byDay[now.day]?.isNotEmpty??false))
         Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Container(width:6,height:6,decoration:const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle)),const SizedBox(width:6),Expanded(child:Text('今天更新 · ${byDay[now.day]!.map((e)=>e.title).join(' / ')}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:CupoColors.textSecondary,fontSize:12,fontWeight:FontWeight.w600)))])),
       if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:6),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),

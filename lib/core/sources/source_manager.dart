@@ -1567,7 +1567,9 @@ class SourceManager extends ChangeNotifier {
         );
       }
       final needsParse = playRes.parse == 1 || playRes.jx == 1 ||
-          (playRes.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(playRes.url)) ||
+          (playRes.url.isNotEmpty &&
+              (!PanResolver.isDirectlyPlayableUrl(playRes.url) ||
+                  PanResolver.looksLikeParsePageUrl(playRes.url))) ||
           (playRes.url.isEmpty &&
               playRes.variants.any(
                 (v) => v.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(v.url),
@@ -1589,7 +1591,10 @@ class SourceManager extends ChangeNotifier {
         final parseCandidates = <String>{
           if (playRes.url.isNotEmpty) playRes.url,
           for (final v in playRes.variants)
-            if (v.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(v.url)) v.url,
+            if (v.url.isNotEmpty &&
+                (!PanResolver.isDirectlyPlayableUrl(v.url) ||
+                    PanResolver.looksLikeParsePageUrl(v.url)))
+              v.url,
         };
         for (final candidate in parseCandidates) {
           parsed = await ParseResolver(_http).resolve(
@@ -1610,7 +1615,9 @@ class SourceManager extends ChangeNotifier {
         // Parse failed but a directly playable variant exists: use it
         // instead of erroring (player auto-switches route otherwise).
         if (!playRes.variants.any(
-          (v) => PanResolver.isDirectlyPlayableUrl(v.url),
+          (v) =>
+              PanResolver.isDirectlyPlayableUrl(v.url) &&
+              !PanResolver.looksLikeParsePageUrl(v.url),
         )) {
           throw StateError('该线路解析失败（parse=${playRes.parse}），请切换线路');
         }
@@ -1626,12 +1633,15 @@ class SourceManager extends ChangeNotifier {
             )
             .toList();
         return PlayableStream(
-          url: PanResolver.isDirectlyPlayableUrl(playRes.url)
+          url: PanResolver.isDirectlyPlayableUrl(playRes.url) &&
+                  !PanResolver.looksLikeParsePageUrl(playRes.url)
               ? PanResolver.normalizePlayableUrl(playRes.url)
               : PanResolver.normalizePlayableUrl(
                   playRes.variants
                       .firstWhere(
-                        (v) => PanResolver.isDirectlyPlayableUrl(v.url),
+                        (v) =>
+                            PanResolver.isDirectlyPlayableUrl(v.url) &&
+                            !PanResolver.looksLikeParsePageUrl(v.url),
                       )
                       .url,
                 ),

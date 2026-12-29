@@ -67,6 +67,23 @@ class PosterCard extends StatefulWidget {
   static bool isSuspiciousTinyImage(int width, int height) =>
       width <= 16 || height <= 16;
 
+  /// Alternate poster URLs when the primary fails on device (all home
+  /// tabs blank): Douban mirror hosts + smaller s_ratio variant.
+  static List<String> posterFallbackUrls(String url) {
+    final out = <String>[];
+    final uri = Uri.tryParse(url);
+    if (uri == null) return out;
+    if (uri.host.endsWith('doubanio.com')) {
+      for (final h in ['img1.doubanio.com', 'img2.doubanio.com', 'img9.doubanio.com']) {
+        if (h != uri.host) out.add(uri.replace(host: h).toString());
+      }
+      if (url.contains('m_ratio_poster')) {
+        out.add(url.replaceAll('m_ratio_poster', 's_ratio_poster'));
+      }
+    }
+    return out;
+  }
+
   /// Builds a concise corner badge distinguishing `直连` vs `网盘` (including
   /// concrete drive names like `网盘 · 夸克 / 百度` when [playSources] are known).
   static ({String text, bool isPan})? resolveSourceBadge({
@@ -497,7 +514,7 @@ class _PosterCardState extends State<PosterCard> {
   }
 
   Widget _buildPosterImage() {
-    final url = widget.posterUrl.trim();
+    final url = PosterUrlSanitizer.sanitize(widget.posterUrl);
     if (widget.debugImageProvider == null &&
         PosterUrlSanitizer.isPlaceholderUrl(url)) {
       return _buildPlaceholder();
@@ -519,9 +536,13 @@ class _PosterCardState extends State<PosterCard> {
         }
         return _GuardedPosterImage(
           imageProvider: ResizeImage.resizeIfNeeded(width, null, provider),
-          fallbackProvider: widget.debugImageProvider == null && url.isNotEmpty
-              ? NetworkImage(url, headers: MediaMetaService.imageHeadersFor(url))
-              : null,
+          fallbackProviders: widget.debugImageProvider == null && url.isNotEmpty
+              ? [
+                  NetworkImage(url, headers: MediaMetaService.imageHeadersFor(url)),
+                  for (final alt in PosterCard.posterFallbackUrls(url))
+                    NetworkImage(alt, headers: MediaMetaService.imageHeadersFor(alt)),
+                ]
+              : const [],
           placeholder: _buildPlaceholder(),
           onInvalidImage: () =>
               _notifyPosterInvalid(url.isNotEmpty ? url : 'debug://poster'),
@@ -574,13 +595,13 @@ class _PosterCardState extends State<PosterCard> {
 class _GuardedPosterImage extends StatefulWidget {
   const _GuardedPosterImage({
     required this.imageProvider,
-    this.fallbackProvider,
+    this.fallbackProviders = const [],
     required this.placeholder,
     required this.onInvalidImage,
   });
 
   final ImageProvider imageProvider;
-  final ImageProvider? fallbackProvider;
+  final List<ImageProvider> fallbackProviders;
   final Widget placeholder;
   final VoidCallback onInvalidImage;
 
@@ -593,7 +614,7 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
   ImageStreamListener? _listener;
   bool? _isValidImage;
   bool _notifiedInvalid = false;
-  bool _triedFallback = false;
+  int _fallbackIndex = 0;
   ImageProvider? _activeProvider;
 
   @override
@@ -608,7 +629,7 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
     if (oldWidget.imageProvider != widget.imageProvider) {
       _isValidImage = null;
       _notifiedInvalid = false;
-      _triedFallback = false;
+      _fallbackIndex = 0;
       _activeProvider = null;
       _resolveProvider();
     }
@@ -657,9 +678,8 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
         // v1.4.1: cached-image failure (stale cache / dead proxy port
         // entry) must not blank the cover forever — retry once via
         // plain NetworkImage bypassing the disk cache.
-        if (!_triedFallback && widget.fallbackProvider != null) {
-          _triedFallback = true;
-          _activeProvider = widget.fallbackProvider;
+        if (_fallbackIndex < widget.fallbackProviders.length) {
+          _activeProvider = widget.fallbackProviders[_fallbackIndex++];
           _resolveProvider();
           return;
         }

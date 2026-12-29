@@ -1057,8 +1057,11 @@ class SubscriptionLoader {
           }
         }
 
+        // Local package bundle sites are file://...#catpaw_api=/spider/...
+        // (v1.4.2 root cause: http-only filter dropped every local site).
         if (!(resolvedApi.startsWith('http://') ||
-            resolvedApi.startsWith('https://'))) {
+            resolvedApi.startsWith('https://') ||
+            (isCatPawRoute && resolvedApi.startsWith('file://')))) {
           continue;
         }
 

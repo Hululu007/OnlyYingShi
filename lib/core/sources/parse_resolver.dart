@@ -86,7 +86,7 @@ class ParseResolver {
       .replaceAll('&amp;', '&');
 
   /// Extract first direct media URL from page/JSON text (pure, testable).
-  static String? sniffMediaUrl(String body) {
+  static String? sniffMediaUrl(String body, {String? baseUrl}) {
     if (body.isEmpty) return null;
     final text = unescape(body);
     // JSON {"url":"https://..."} first if playable.
@@ -99,6 +99,27 @@ class ParseResolver {
       final u = m.group(0)!;
       if (u.contains('.js') || u.contains('ads')) continue;
       return u;
+    }
+    // player_aaaa / var url = "..." (may be relative or extensionless)
+    final assign = RegExp(
+      r'''(?:player_aaaa|var\s+url|url\s*[:=])[^\n]{0,200}?["']([^"']+\.(?:m3u8|mp4|mkv|mov|webm|flv|mpd)[^"']*)["']''',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final rel = assign?.group(1)?.trim() ?? '';
+    if (rel.isNotEmpty) {
+      if (rel.startsWith('http://') || rel.startsWith('https://')) return rel;
+      if (baseUrl != null && baseUrl.isNotEmpty) {
+        return Uri.parse(baseUrl).resolve(rel).toString();
+      }
+    }
+    // Relative media path in page.
+    final relM = RegExp(
+      r'''["']((?:/[^\s"'<>]+?|[^\s"'<>:]+?)\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?)["']''',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final rp = relM?.group(1)?.trim() ?? '';
+    if (rp.isNotEmpty && baseUrl != null && baseUrl.isNotEmpty) {
+      return Uri.parse(baseUrl).resolve(rp).toString();
     }
     return null;
   }
@@ -202,10 +223,11 @@ class ParseResolver {
           : await _http.postResponse(url, data: {'url': postUrl}, headers: headers, receiveTimeout: const Duration(seconds: 12));
       final body = resp.data ?? '';
       final ct = (resp.headers.value('content-type') ?? '').toLowerCase();
-      if (candidateItself && (ct.contains('video') || ct.contains('mpegurl') || ct.contains('octet-stream'))) {
+      if ((candidateItself || postUrl == null) &&
+          (ct.contains('video') || ct.contains('mpegurl'))) {
         return ParsedStream(url, headers);
       }
-      final found = sniffMediaUrl(body);
+      final found = sniffMediaUrl(body, baseUrl: url);
       if (found == null) return null;
       final h = headersFromJson(body);
       return ParsedStream(found, h.isNotEmpty ? h : headers);
