@@ -71,4 +71,9 @@ void main() {
     expect("title: '弹幕详细设置'".allMatches(s).length, greaterThanOrEqualTo(1));
     expect(s.contains("subtitle: '显示 · 颜色字体 · 花样 · 屏蔽词'"), isTrue);
   });
+  test('v1.3.5 home filter only top-right, no tab duplicate', () {
+    final s = File('lib/ui/pages/browse_page.dart').readAsStringSync();
+    expect(s.contains("if (!c.typeName.contains('筛选')) c"), isTrue);
+    expect(s.contains("ValueKey('browse_filter_toggle')"), isTrue);
+  });
 }

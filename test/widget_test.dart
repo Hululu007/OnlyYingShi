@@ -1215,7 +1215,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
 
-      // Category 1 ('电影筛选') auto-opens the multi-dimensional filter drawer!
+      // v1.3.5: filter only via top-right toggle (no 筛选 tab).
+      await tester.tap(find.byKey(const ValueKey('browse_filter_toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
       expect(
         find.byKey(const ValueKey('browse_filter_drawer')),
         findsOneWidget,
@@ -1244,10 +1247,10 @@ void main() {
         );
       }
 
-      // Switch back to '电影筛选', click '科幻' filter pill, and verify filtered reload!
       await tester.tap(find.byKey(const ValueKey('browse_cat_1')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 1300));
+      // Drawer opened via top-right toggle stays; click '科幻'.
       expect(
         find.byKey(const ValueKey('browse_filter_drawer')),
         findsOneWidget,
@@ -1598,6 +1601,9 @@ void main() {
       await tester.runAsync(
         () => manager.setActiveSite('cms_chan_demo', refreshHome: true),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.byKey(const ValueKey('browse_filter_toggle')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
       expect(
@@ -4023,8 +4029,8 @@ class _MockPagedBrowseCmsEngine extends CatVodJsEngine {
   Future<HomePageData> fetchHome(SiteConfig site) async {
     return HomePageData(
       categories: const [
-        VodCategory(typeId: '1', typeName: '电影筛选'),
-        VodCategory(typeId: '2', typeName: '电视筛选'),
+        VodCategory(typeId: '1', typeName: '电影'),
+        VodCategory(typeId: '2', typeName: '电视'),
         VodCategory(typeId: '3', typeName: '动漫'),
         VodCategory(typeId: '4', typeName: '综艺'),
       ],

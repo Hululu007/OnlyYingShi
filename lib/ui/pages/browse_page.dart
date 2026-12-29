@@ -170,7 +170,7 @@ class BrowsePageState extends State<BrowsePage>
       if (stripBox == null || !stripBox.hasSize) return;
       final origin = stripBox.localToGlobal(Offset.zero);
       var changed = false;
-      for (final cat in widget.sourceManager.homeData.categories) {
+      for (final cat in _categories) {
         final box =
             _catKeys[cat.typeId]?.currentContext?.findRenderObject()
                 as RenderBox?;
@@ -189,7 +189,7 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   Rect? _indicatorRect(double page) {
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     if (categories.isEmpty) return null;
     final lo = page.floor().clamp(0, categories.length - 1);
     final hi = page.ceil().clamp(0, categories.length - 1);
@@ -242,7 +242,7 @@ class BrowsePageState extends State<BrowsePage>
 
   void _onPageChanged(int index) {
     if (_syncingPage) return;
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     if (index < 0 || index >= categories.length) return;
     _schedulePillMeasure();
     _prefetchNeighbours();
@@ -252,7 +252,7 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   void _goCategory(int index) {
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     if (index < 0 || index >= categories.length) return;
     _prefetchNeighbours();
     if (!_pageController.hasClients) {
@@ -273,7 +273,7 @@ class BrowsePageState extends State<BrowsePage>
     // v1.2.7: prefetch every category's first page (neighbours
     // first, then the rest staggered) so tapping 热播剧集 etc. is
     // an instant cache hit instead of a network wait.
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     final order = <int>[
       _categoryIndex - 1,
       _categoryIndex + 1,
@@ -342,6 +342,14 @@ class BrowsePageState extends State<BrowsePage>
     }
   }
 
+  /// Tab categories: 筛选-named categories （电影筛选/电视筛选） are
+  /// dropped — the top-right 筛选 button is the single filter entry
+  /// (v1.3.5, no duplicate filter in the tab strip).
+  List<VodCategory> get _categories => [
+        for (final c in widget.sourceManager.homeData.categories)
+          if (!c.typeName.contains('筛选')) c,
+      ];
+
   bool get _isDoubanSite => DoubanDiscoveryEngine.isDoubanSiteKey(
     widget.sourceManager.activeSite?.key ?? '',
   );
@@ -353,7 +361,7 @@ class BrowsePageState extends State<BrowsePage>
     if (_isDoubanSite) {
       return [BrowseFilterSelection.doubanChannelGroup, ...cleaned];
     }
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     if (categories.isEmpty) return cleaned;
     return [
       BrowseFilterGroup(
@@ -376,7 +384,7 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   bool get _isCurrentFilterCategory {
-    final cat = widget.sourceManager.homeData.categories
+    final cat = _categories
         .where((c) => c.typeId == _selectedTypeId)
         .firstOrNull;
     return cat?.typeName.contains('筛选') ?? false;
@@ -588,7 +596,7 @@ class BrowsePageState extends State<BrowsePage>
     if (activeKey != _lastSourceId) {
       _syncSiteAndLoad();
     } else if (_selectedTypeId.isEmpty &&
-        widget.sourceManager.homeData.categories.isNotEmpty) {
+        _categories.isNotEmpty) {
       _syncSiteAndLoad();
     } else {
       setState(() {});
@@ -617,7 +625,7 @@ class BrowsePageState extends State<BrowsePage>
     _settleTimer?.cancel();
     _transientWindowTimer?.cancel();
     _recentTransientSwitch = false;
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     if (categories.isNotEmpty) {
       _settledTypeId = categories.first.typeId;
       _selectCategory(categories.first.typeId, settledImmediately: true);
@@ -647,7 +655,7 @@ class BrowsePageState extends State<BrowsePage>
   /// and new content in from the opposite side (v1.2.0; previously
   /// drag-end velocity only, content swapped instantly).
   int get _categoryIndex {
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     final i = categories.indexWhere((c) => c.typeId == _selectedTypeId);
     return i < 0 ? 0 : i;
   }
@@ -660,7 +668,7 @@ class BrowsePageState extends State<BrowsePage>
     _requestSeq++;
     _settleTimer?.cancel();
     // Keep PageView in sync for non-swipe selection paths.
-    final cats = widget.sourceManager.homeData.categories;
+    final cats = _categories;
     final idx = cats.indexWhere((c) => c.typeId == typeId);
     if (idx >= 0 && _pageController.hasClients) {
       final cur = _pageController.page?.round() ?? 0;
@@ -676,7 +684,7 @@ class BrowsePageState extends State<BrowsePage>
       }
     }
     _transientWindowTimer?.cancel();
-    final matchedCat = widget.sourceManager.homeData.categories
+    final matchedCat = _categories
         .where((c) => c.typeId == typeId)
         .firstOrNull;
     final openByDefault =
@@ -723,8 +731,7 @@ class BrowsePageState extends State<BrowsePage>
       if (cached != null && cached.isNotEmpty) {
         _items.addAll(cached);
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
-      } else if (home.categories.isNotEmpty &&
-          home.categories.first.typeId == typeId) {
+      } else if (_categories.isNotEmpty && _categories.first.typeId == typeId) {
         _items.addAll(home.items);
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
       }
@@ -775,7 +782,7 @@ class BrowsePageState extends State<BrowsePage>
   }
 
   Future<void> _switchChannelFromFilterDrawer(String typeId) async {
-    final matchedCat = widget.sourceManager.homeData.categories
+    final matchedCat = _categories
         .where((c) => c.typeId == typeId)
         .firstOrNull;
     if (matchedCat == null) return;
@@ -927,7 +934,7 @@ class BrowsePageState extends State<BrowsePage>
 
   String _buildFilterSummary() {
     final catName =
-        widget.sourceManager.homeData.categories
+        _categories
             .where((c) => c.typeId == _selectedTypeId)
             .map((c) => c.typeName)
             .firstOrNull ??
@@ -1058,7 +1065,7 @@ class BrowsePageState extends State<BrowsePage>
     final leftPad = isWide ? 32.0 : 16.0;
     _stripLeftPad = leftPad;
     final rightPad = (isWide ? 32.0 : 16.0) + rightInset;
-    final categories = widget.sourceManager.homeData.categories;
+    final categories = _categories;
     final preview = _previewItem ?? (_items.isNotEmpty ? _items.first : null);
     final columns = isWide
         ? (MediaQuery.sizeOf(context).width >= 1240 ? 6 : 5)
