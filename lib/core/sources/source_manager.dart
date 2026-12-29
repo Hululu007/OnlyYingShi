@@ -23,6 +23,7 @@ import 'catpaw_bundle_host.dart';
 import 'catvod_js_engine.dart';
 import 'douban_discovery_engine.dart';
 import 'pinyin_suggest_service.dart';
+import 'parse_resolver.dart';
 import 'play_source_parser.dart';
 import 'subscription_loader.dart';
 
@@ -100,6 +101,9 @@ class SourceManager extends ChangeNotifier {
   late final UpdateService _updateService;
 
   List<SiteConfig> _sites = const [];
+  List<ParseConfig> _parses = const [];
+  List<ParseConfig> get parseConfigs => _parses;
+  static const _kParses = 'parse_configs_v1';
   List<LiveSourceConfig> _storedLiveSources = const [];
   MultiRepoConfig? _multiRepoConfig;
   bool _isSwitchingRepo = false;
@@ -447,6 +451,13 @@ class SourceManager extends ChangeNotifier {
       ),
     );
     _subscriptionUrl = storage.subscriptionUrl;
+    try {
+      final rawParses = storage.stringSetting(_kParses);
+      if (rawParses.isNotEmpty) {
+        final d = jsonDecode(rawParses);
+        if (d is List) _parses = [for (final e in d) if (ParseConfig.fromJson(e) != null) ParseConfig.fromJson(e)!];
+      }
+    } catch (_) {}
     _storedLiveSources = storage.getLiveSources();
     _multiRepoConfig = _freezeManifest(storage.getMultiRepoConfig());
     _activeSiteKey = storage.activeSiteKey;
@@ -1403,6 +1414,7 @@ class SourceManager extends ChangeNotifier {
         site,
         flag: effectiveFlag,
         id: unwrappedUrl,
+        flags: [effectiveFlag, for (final p in _parses) ...p.flags],
       );
       final resolvedPan = PanResolver.parsePanUrl(
         playRes.url,
@@ -1435,17 +1447,34 @@ class SourceManager extends ChangeNotifier {
           danmakuHeaders: playRes.danmakuHeaders,
         );
       }
-      if (playRes.url.isNotEmpty &&
-          !PanResolver.isDirectlyPlayableUrl(playRes.url) &&
-          !playRes.variants.any(
-            (v) => PanResolver.isDirectlyPlayableUrl(v.url),
-          )) {
-        // parse=1 / jx token with no scheme: not a direct stream.
-        // Throwing lets the player auto-switch route with a clear hint
-        // instead of mpv opening it as a local file.
-        throw StateError(
-          '该线路返回的是解析地址（parse=${playRes.parse}）而非播放直链，无法直接播放，请切换线路',
+      final needsParse = playRes.parse == 1 || playRes.jx == 1 ||
+          (playRes.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(playRes.url));
+      if (needsParse && playRes.url.isNotEmpty &&
+          !playRes.variants.any((v) => PanResolver.isDirectlyPlayableUrl(v.url))) {
+        // v1.3.8 parse=1/jx 网盘免登录线路: token/webpage -> direct via
+        // webpage sniff, config parses APIs, bundle-local proxy.
+        String? bundleBase;
+        final bundleSite = CatPawBundleHost.parseBundleSiteUrl(site.apiUrl);
+        if (bundleSite != null) {
+          try {
+            final port = await _catvodJsEngine.catPawHost.ensureBundlePort(bundleSite.bundleUrl);
+            bundleBase = 'http://127.0.0.1:$port';
+          } catch (_) {}
+        }
+        final parsed = await ParseResolver(_http).resolve(
+          rawUrl: playRes.url, flag: effectiveFlag, siteKey: site.key,
+          siteName: site.name, headers: playRes.headers,
+          parses: _parses, bundleBase: bundleBase,
         );
+        if (parsed != null) {
+          return PlayableStream(
+            url: parsed.url, headers: parsed.headers, title: episode.name,
+            subtitles: playRes.subtitles,
+            useLocalProxy: isCloudDriveDirectStreamUrl(parsed.url),
+            danmakuUrl: playRes.danmakuUrl, danmakuHeaders: playRes.danmakuHeaders,
+          );
+        }
+        throw StateError('该线路解析失败（parse=${playRes.parse}），请切换线路');
       }
       if (playRes.url.isNotEmpty) {
         final directCloudStream = isCloudDriveDirectStreamUrl(playRes.url);
@@ -2006,6 +2035,10 @@ class SourceManager extends ChangeNotifier {
   }) async {
     final oldSource = activeSourceId;
     final selection = result.multiRepo;
+    if (result.parses.isNotEmpty) {
+      _parses = List.unmodifiable(result.parses);
+      unawaited(storage.setStringSetting(_kParses, jsonEncode([for (final e in _parses) e.toJson()])));
+    }
     // Cat-config `lives` replace previous subscription live sources;
     // manual imports survive.
     final nextLive = [

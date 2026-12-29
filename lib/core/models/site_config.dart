@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../live/live_models.dart';
+import '../sources/parse_resolver.dart';
 
 /// Only影视 only supports CatVod （猫源） sites: single-site JS spiders and
 /// Node aggregate bundles. The upstream multi-source `SiteType` enum
@@ -407,6 +408,7 @@ class SubscriptionImportResult {
     this.skippedPythonCount = 0,
     this.warnings = const [],
     this.multiRepo,
+    this.parses = const [],
   });
 
   SubscriptionImportResult withSelection(
@@ -421,6 +423,7 @@ class SubscriptionImportResult {
     skippedPythonCount: skippedPython ?? skippedPythonCount,
     warnings: messages ?? warnings,
     multiRepo: config,
+    parses: parses,
   );
 
   final List<SiteConfig> sites;
@@ -442,6 +445,7 @@ class SubscriptionImportResult {
 
   final List<String> warnings;
   final MultiRepoConfig? multiRepo;
+  final List<ParseConfig> parses;
 
   /// True when the subscription contained Android-only `.jar` spiders and zero
   /// cross-platform playable sites.

@@ -620,19 +620,20 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
     final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
     final now = DateTime.now();
     return Center(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:560), child:_GlassCard(padding:const EdgeInsets.fromLTRB(12,8,12,10), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const SizedBox(width:8),const Expanded(child:Text('追的剧哪天更新',style:TextStyle(color:CupoColors.textMuted,fontSize:12),overflow:TextOverflow.ellipsis)),
+      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const SizedBox(width:8),const SizedBox(width:2),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
         Text('${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontSize:17,fontWeight:FontWeight.w900)),Text(' ${_month.year}',style:const TextStyle(color:CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w600)),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_right_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month+1)))]),
-      const SizedBox(height:2),
+      const Padding(padding:EdgeInsets.only(left:25,top:1),child:Text('追的剧哪天更新 · 红点为更新日',style:TextStyle(color:CupoColors.textMuted,fontSize:11.5))),
+      const SizedBox(height:4),
       Row(children:[for(final (wi,w) in ['日','一','二','三','四','五','六'].indexed) Expanded(child:Center(child:Text(w,style:TextStyle(color:(wi==0||wi==6)?CupoColors.red.withValues(alpha:0.75):CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w700))))]),
       const SizedBox(height:4),
-      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:3, crossAxisSpacing:3, mainAxisExtent:40), itemCount:firstWeekday+days, itemBuilder:(_,i){
+      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:3, crossAxisSpacing:3, mainAxisExtent:44), itemCount:firstWeekday+days, itemBuilder:(_,i){
         if(i<firstWeekday) return const SizedBox.shrink();
         final day=i-firstWeekday+1; final items=byDay[day]??const [];
         final isToday=_month.year==now.year&&_month.month==now.month&&day==now.day;
         return GestureDetector(onTap: items.isEmpty?null:() async {
-          final picked=await showDialog<int>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日更新 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(var j=0;j<items.length;j++) ListTile(title:Text(items[j].title,maxLines:1,overflow:TextOverflow.ellipsis), subtitle:Text(items[j].note,maxLines:1,overflow:TextOverflow.ellipsis), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(j))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))]));
+          final picked=await showDialog<int>(context:context, builder:(ctx)=>CupoAlertDialog(title:Text('${_month.month}月$day日更新 · ${items.length} 部'), content:SizedBox(width:320,child:Column(mainAxisSize:MainAxisSize.min,children:[for(var j=0;j<items.length;j++) ListTile(title:Text(items[j].title,softWrap:true), subtitle:Text(items[j].note,softWrap:true), trailing:const Icon(Icons.play_arrow_rounded,color:CupoColors.red), onTap:()=>Navigator.of(ctx).pop(j))])), actions:[TextButton(onPressed:()=>Navigator.of(ctx).pop(),child:const Text('关闭'))]));
           if(picked==null) return;
           final e=items[picked];
           if(e.history!=null) { widget.onResume(e.history!); }
@@ -653,15 +654,16 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
                     CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
                   if (poster.isNotEmpty)
                     const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
-                  Positioned(left: 5, top: 3, child: Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w800))),
+                  Positioned(left: 4, top: 3, child: Container(width:18,height:18,alignment:Alignment.center,decoration:isToday?const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle):null,child:Text('$day', style: TextStyle(color: isToday ? Colors.white : CupoColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                  if (items.isNotEmpty) Positioned(right:5,top:5,child:Container(width:6,height:6,decoration:BoxDecoration(color:CupoColors.red,shape:BoxShape.circle))),
                   if (items.isNotEmpty)
-                    Positioned(right: 3, bottom: 3, child: Container(
+                    Positioned(right: 3, top: 14, child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(color: CupoColors.red, borderRadius: BorderRadius.circular(999)),
                       child: Text('${items.length}部', style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
                     )),
                   if (items.isNotEmpty)
-                    Positioned(left: 5, bottom: 4, right: 30, child: Text(items.first.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
+                    Positioned(left: 5, bottom: 3, right: 5, child: Text(items.first.title, maxLines: 2, softWrap: true, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
                 ]),
               ),
             );

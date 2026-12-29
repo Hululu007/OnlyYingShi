@@ -10,6 +10,7 @@ import '../utils/http_client.dart';
 import '../utils/json_comment_stripper.dart';
 import '../utils/title_cleaner.dart';
 import 'catpaw_bundle_host.dart';
+import 'parse_resolver.dart';
 import 'catvod_dart_fallback.dart' show CatVodCrypto;
 
 /// Result of inspecting a single `storeHouse` warehouse entry before committing
@@ -1075,6 +1076,7 @@ class SubscriptionLoader {
 
     return SubscriptionImportResult(
       sites: sites,
+      parses: ParseConfig.fromConfig(root, videoNode),
       liveSources: liveSources,
       skippedJarCount: skippedJarCount,
       skippedPythonCount: skippedPythonCount,
