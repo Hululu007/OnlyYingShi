@@ -496,7 +496,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   );
   static const String _nativeEdrViewType = 'com.cupox.player/native_edr_view';
 
-  DoviEnginePreference _doviPref = DoviEnginePreference.auto;
+  // v1.4.5: Dolby GPU color correction defaults OFF — auto-enabling
+  // turned non-P5 pictures green. Only a manual tap turns it on,
+  // and switching kernel (incl. AE) never re-enables it.
+  DoviEnginePreference _doviPref = DoviEnginePreference.off;
   ActiveDoviEngine _activeDoviEngine = ActiveDoviEngine.none;
   bool _isNativeEdrActive = false;
   bool _nativeEdrFailed = false;
@@ -585,7 +588,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         isMacOS: !kIsWeb && Platform.isMacOS,
         osVersion: kIsWeb ? '' : Platform.operatingSystemVersion,
       );
-      if (_kernel == 'ae') _doviPref = DoviEnginePreference.nativeEdr;
     }
     _initEpisode();
     _speed = storage.defaultSpeed;
@@ -2996,12 +2998,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                       colors: [Color(0xF714171F), Color(0xFA0A0B0E)],
                     ),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12)),
+                      color: Colors.white.withValues(alpha: 0.12),
+                    ),
                   ),
                   child: Material(
                     color: Colors.transparent,
@@ -3602,10 +3606,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           episodeIndex: episodeOverride != null
               ? episodeOverride - 1
               : ((_currentSource?.episodes.length ?? 0) <= 1 &&
-                        DanmakuMatcher.extractEpisodeNumber(ep?.name ?? '') ==
-                            null)
-                    ? null
-                    : _episodeIndex,
+                    DanmakuMatcher.extractEpisodeNumber(ep?.name ?? '') == null)
+              ? null
+              : _episodeIndex,
           id: widget.vod.id,
           siteKey: widget.vod.siteKey,
           flag: _currentSource?.name ?? ep?.playFlag ?? '',
@@ -3890,11 +3893,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await widget.sourceManager.storage.setPlayerKernel(kernel);
     if (kernel != 'exoplayer') await _disposeExoPlayer();
     if (resumeMs > 1500) _pendingSeekMs = resumeMs;
-    _showHudHint(kernel == 'exoplayer'
-        ? '播放内核：ExoPlayer'
-        : kernel == 'ae'
-        ? '播放内核：AetherEngine（苹果原生路径）'
-        : '播放内核：MPV');
+    _showHudHint(
+      kernel == 'exoplayer'
+          ? '播放内核：ExoPlayer'
+          : kernel == 'ae'
+          ? '播放内核：AetherEngine（苹果原生路径）'
+          : '播放内核：MPV',
+    );
     await _loadCurrentMedia();
   }
 
@@ -3951,7 +3956,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   onTap: () {
                     Navigator.of(ctx).pop();
                     if (_doviPref == DoviEnginePreference.nativeEdr) {
-                      setState(() => _doviPref = DoviEnginePreference.auto);
+                      setState(() => _doviPref = DoviEnginePreference.off);
                       _scheduleDoviSync();
                     }
                     unawaited(_switchKernel('mpv'));
@@ -4049,11 +4054,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     onTap: _aeSupported
                         ? () {
                             Navigator.of(ctx).pop();
-                            setState(
-                              () => _doviPref =
-                                  DoviEnginePreference.nativeEdr,
-                            );
-                            _scheduleDoviSync();
+                            // AE switch is decoupled from Dolby color
+                            // correction: it stays whatever the user
+                            // set manually (default off).
                             unawaited(_switchKernel('ae'));
                           }
                         : null,

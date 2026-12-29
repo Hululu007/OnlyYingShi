@@ -29,30 +29,37 @@ Future<void> main() async {
   // Flutter's release-mode grey ErrorWidget with no way back
   // (Mac danmaku search). Show a dark, readable fallback instead.
   ErrorWidget.builder = (details) => Material(
-        color: CupoColors.canvas,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline_rounded,
-                    color: CupoColors.red, size: 40),
-                const SizedBox(height: 12),
-                const Text('界面加载异常',
-                    style: TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                const Text('已记录错误，请返回上一页或重启软件重试',
-                    style: TextStyle(
-                        color: CupoColors.textSecondary, fontSize: 13)),
-              ],
+    color: CupoColors.canvas,
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline_rounded,
+              color: CupoColors.red,
+              size: 40,
             ),
-          ),
+            const SizedBox(height: 12),
+            const Text(
+              '界面加载异常',
+              style: TextStyle(
+                color: CupoColors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '已记录错误，请返回上一页或重启软件重试',
+              style: TextStyle(color: CupoColors.textSecondary, fontSize: 13),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
   MediaKit.ensureInitialized();
   await CupoDeviceProfile.init();
   final constrained = CupoDeviceProfile.isConstrainedTvOrLowMem;
@@ -192,15 +199,16 @@ void _configureDesktopWindow({bool retryOnNull = false}) {
       return;
     }
     win.title = 'Only影视';
-    if (Platform.isMacOS) {
-      // v1.4.3: hidden title bar + fullSizeContentView (native
-      // side) puts wordmark/page label in the traffic-light row.
-      win.titleBarStyle = TitleBarStyle.hidden;
-    }
+    // v1.4.5: native Mac title bar restored (traffic lights visible,
+    // nothing else in the bar). Do NOT hide the title bar style or
+    // extend content into it — that buried the traffic lights.
     win.minimumSize = const Size(960, 620).toNative();
     win.setSize(const Size(1280, 780).toNative(), false);
     win.setTitleBarColors(
-      Colors.black.toNative(),
+      // Title bar is a lifted charcoal-black (#101216) while the
+      // interface canvas stays pure black, so the seam is visible
+      // even though both read as black.
+      (Platform.isMacOS ? const Color(0xFF101216) : Colors.black).toNative(),
       Colors.white.toNative(),
     );
     win.center();
@@ -235,11 +243,11 @@ class _DragScrollBehavior extends MaterialScrollBehavior {
   const _DragScrollBehavior();
   @override
   Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.touch,
-        PointerDeviceKind.mouse,
-        PointerDeviceKind.trackpad,
-        PointerDeviceKind.stylus,
-      };
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
 }
 
 bool _exitHookInstalled = false;

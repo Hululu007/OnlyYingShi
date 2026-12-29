@@ -815,7 +815,10 @@ class SearchPageState extends State<SearchPage> {
               controller: _siteRailController,
               // v1.2.7: 8px inset so the top 全部 tile border no longer
               // sits flush/overlapping the rail's own rounded frame.
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: narrow ? 8 : 6,
+                vertical: 6,
+              ),
               children: [
                 _buildSiteRailTile(
                   key: const ValueKey('search_site_all'),
@@ -880,9 +883,12 @@ class SearchPageState extends State<SearchPage> {
           duration: const Duration(milliseconds: 140),
           // Moderate touch target (v1.2.1): v1.2.0 compact rail was
           // ~17px rows / 10.5px text, too small to tap accurately.
+          // Landscape/wide rail: fixed 34px rows, content vertically
+          // centred, so every site lines up in a compact column.
+          constraints: narrow ? null : const BoxConstraints(minHeight: 34),
           padding: EdgeInsets.symmetric(
             horizontal: narrow ? 6 : 8,
-            vertical: narrow ? 9 : 7,
+            vertical: narrow ? 9 : 0,
           ),
           decoration: BoxDecoration(
             gradient: selected
@@ -955,10 +961,11 @@ class SearchPageState extends State<SearchPage> {
                   ],
                 )
               : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Icon(
                       icon,
-                      size: 15,
+                      size: 14,
                       color: selected
                           ? CupoColors.red
                           : CupoColors.textSecondary,
@@ -973,7 +980,8 @@ class SearchPageState extends State<SearchPage> {
                           color: selected
                               ? Colors.white
                               : CupoColors.textPrimary,
-                          fontSize: 13.5,
+                          fontSize: 13,
+                          height: 1.0,
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w500,
@@ -981,20 +989,26 @@ class SearchPageState extends State<SearchPage> {
                       ),
                     ),
                     const SizedBox(width: 6),
+                    // Fixed count column: numbers right-align in one
+                    // column instead of drifting with name length.
                     Flexible(
-                      child: Text(
-                        subCountText == null
-                            ? countText
-                            : '$countText · $subCountText条',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          color: searched && countText != '0'
-                              ? _orangeCount
-                              : CupoColors.textMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 30),
+                        child: Text(
+                          subCountText == null
+                              ? countText
+                              : '$countText · $subCountText条',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: searched && countText != '0'
+                                ? _orangeCount
+                                : CupoColors.textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            height: 1.0,
+                          ),
                         ),
                       ),
                     ),
@@ -1066,7 +1080,7 @@ class SearchPageState extends State<SearchPage> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: CupoColors.textSecondary,
-                  fontSize: 13.5,
+                  fontSize: 13,
                   height: 1.55,
                 ),
               ),
@@ -1695,10 +1709,12 @@ class SearchPageState extends State<SearchPage> {
     // MiraPlay-style aggregate layout: left site rail + right poster grid.
     // Narrow screens shrink the rail to icon/name/count columns.
     final showRail = _activeKeyword.isNotEmpty;
+    // Landscape rail compact: 168/152 wide (was 188/168), portrait
+    // narrow rail stays 112 with >=34px touch rows.
     final railWidth = screenWidth >= 900
-        ? 188.0
-        : screenWidth >= 600
         ? 168.0
+        : screenWidth >= 600
+        ? 152.0
         : 112.0;
     final gridAvail = screenWidth - (showRail ? railWidth + 24 : 0);
     final columns = gridAvail >= 1050

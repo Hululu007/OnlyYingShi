@@ -10,11 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('v143 version sync', () {
-    expect(kAppVersion, '1.4.4');
-    expect(kAppBuildNumber, 45);
+    expect(kAppVersion, '1.4.5');
+    expect(kAppBuildNumber, 46);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.4+45'),
+      contains('version: 1.4.5+46'),
     );
   });
 
@@ -46,21 +46,17 @@ void main() {
     expect(s, contains('正在导入中，请稍候'));
   });
 
-  test('mac title bar compressed, wordmark + page label slim', () {
+  test('mac title bar native only, traffic lights restored (v145)', () {
     final s = File('lib/ui/shell/cupo_shell.dart').readAsStringSync();
-    final bar = s.substring(s.indexOf('cupo_desktop_titlebar'));
-    expect(bar, contains('height: Platform.isMacOS ? 32 : 38'));
-    expect(bar, contains('fontSize: 15'));
-    expect(bar, contains('fontSize: 12.5'));
-    expect(bar, contains('Platform.isMacOS ? 80 : 16'));
-    expect(bar, contains('DragToMoveArea'));
-    // Same row as traffic lights: native full-size content view +
-    // hidden title-bar style, no separate native title row.
+    // No Dart title bar on Mac: nothing in the bar but traffic lights.
+    expect(s, contains('if (isDesktop && !Platform.isMacOS)'));
     final swift =
         File('macos/Runner/MainFlutterWindow.swift').readAsStringSync();
-    expect(swift, contains('styleMask.insert(.fullSizeContentView)'));
+    expect(swift, contains('styleMask.remove(.fullSizeContentView)'));
+    expect(swift, contains('titlebarAppearsTransparent = false'));
+    expect(swift, contains('standardWindowButton(.closeButton)?.isHidden = false'));
     final main = File('lib/main.dart').readAsStringSync();
-    expect(main, contains('win.titleBarStyle = TitleBarStyle.hidden'));
+    expect(main.contains('TitleBarStyle.hidden'), isFalse);
   });
 
   test('calendar today badge never crushes two-digit days, wide layout', () {

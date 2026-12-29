@@ -1671,27 +1671,21 @@ class _CupoShellState extends State<CupoShell>
     const collapsedRailWidth = 72.0;
     const expandedRailWidth = 204.0;
 
-    final isDesktop = !kIsWeb &&
-        (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
+    final isDesktop =
+        !kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
     return Scaffold(
       backgroundColor: Colors.black,
       body: Column(
         children: [
-          // v1.3.5 approved demo: pure-black Mac title bar with
-          // Only影视 wordmark, current page name and search entry.
-          // v1.4.3 compressed: 52 -> 38 tall, smaller wordmark/page
-          // label and tighter gaps so the bar stops eating content
-          // space on Mac (traffic-light inset kept).
-          if (isDesktop)
+          // v1.4.5: Mac uses the native title bar only — traffic
+          // lights, nothing else (no wordmark/page name/search, no
+          // Dart bar underneath). Windows/Linux keep the in-app bar.
+          if (isDesktop && !Platform.isMacOS)
             Container(
               key: const ValueKey('cupo_desktop_titlebar'),
-              height: Platform.isMacOS ? 32 : 38,
-              color: Colors.black,
-              padding: EdgeInsets.only(
-                left: Platform.isMacOS ? 80 : 16,
-                right: 10,
-                top: topInset,
-              ),
+              height: 38,
+              color: const Color(0xFF101216),
+              padding: EdgeInsets.only(left: 16, right: 10, top: topInset),
               child: Row(
                 children: [
                   // Draggable: this row IS the Mac title bar now.
@@ -1706,7 +1700,10 @@ class _CupoShellState extends State<CupoShell>
                         ),
                         const SizedBox(width: 8),
                         Container(
-                            width: 1, height: 14, color: CupoColors.hairline),
+                          width: 1,
+                          height: 14,
+                          color: CupoColors.hairline,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           _destinations[_selectedIndex].label,
@@ -1730,220 +1727,235 @@ class _CupoShellState extends State<CupoShell>
                     tooltip: '搜索',
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
                     onPressed: () => _selectTab(2),
-                    icon: const Icon(Icons.search_rounded,
-                        color: CupoColors.textPrimary, size: 18),
+                    icon: const Icon(
+                      Icons.search_rounded,
+                      color: CupoColors.textPrimary,
+                      size: 18,
+                    ),
                   ),
                 ],
               ),
             ),
           Expanded(
             child: Stack(
-        children: [
-          // Content offset by collapsed rail width + horizontal left SafeArea
-          // so notched/foldable iOS landscape devices never crowd the rail.
-          Positioned.fill(
-            left: collapsedRailWidth + leftInset,
-            child: MediaQuery.removePadding(
-              context: context,
-              removeLeft: true,
-              child: FocusScope(
-                node: _contentScopeNode,
-                onKeyEvent: _handleContentKeyEvent,
-                child: content,
-              ),
-            ),
-          ),
+              children: [
+                // Content offset by collapsed rail width + horizontal left SafeArea
+                // so notched/foldable iOS landscape devices never crowd the rail.
+                Positioned.fill(
+                  left: collapsedRailWidth + leftInset,
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: true,
+                    child: FocusScope(
+                      node: _contentScopeNode,
+                      onKeyEvent: _handleContentKeyEvent,
+                      child: content,
+                    ),
+                  ),
+                ),
 
-          // Collapsible frosted-glass navigation rail (72px ⇄ 204px net icon/nav
-          // area + leftInset) isolated in _railScopeNode and locked out of focus
-          // traversal unless explicitly opened via left-edge D-Pad or hover.
-          Positioned(
-            top: 0,
-            bottom: 0,
-            left: 0,
-            child: MouseRegion(
-              onEnter: (_) => setState(() {
-                _railHovered = true;
-                _syncRailFocusLock();
-              }),
-              onExit: (_) {
-                setState(() {
-                  _railHovered = false;
-                  _syncRailFocusLock();
-                });
-                if (!_railFocused && _railScopeNode.hasFocus) {
-                  _railScopeNode.unfocus();
-                  if (CupoFocusNavigationTracker
-                      .isRecentDirectionalNavigation) {
-                    _focusContentFirst();
-                  }
-                }
-              },
-              child: FocusScope(
-                node: _railScopeNode,
-                canRequestFocus: _railFocusable,
-                skipTraversal: !_railFocusable,
-                descendantsAreFocusable: _railFocusable,
-                descendantsAreTraversable: _railFocusable,
-                onKeyEvent: _handleRailKeyEvent,
-                onFocusChange: (hasFocus) {
-                  if (!hasFocus) _cancelRailPreview();
-                },
-                child: ClipRect(
-                  child: _navigationBackdrop(
-                    sigma: 26,
-                    child: AnimatedContainer(
-                      key: const ValueKey('cupo_wide_rail'),
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      width:
-                          (_railExpanded
-                              ? expandedRailWidth
-                              : collapsedRailWidth) +
-                          leftInset,
-                      decoration: BoxDecoration(
-                        color: const Color(0xB312151D),
-                        border: const Border(
-                          right: BorderSide(color: CupoColors.hairline),
-                        ),
-                        boxShadow: _railExpanded
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.48),
-                                  blurRadius: 28,
-                                ),
-                              ]
-                            : const [],
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          left: leftInset,
-                          top: topInset,
-                          bottom: bottomInset,
-                        ),
-                        child: Column(
-                          children: [
-                            // Top Brand Mark
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                20,
-                                12,
-                                22,
+                // Collapsible frosted-glass navigation rail (72px ⇄ 204px net icon/nav
+                // area + leftInset) isolated in _railScopeNode and locked out of focus
+                // traversal unless explicitly opened via left-edge D-Pad or hover.
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  left: 0,
+                  child: MouseRegion(
+                    onEnter: (_) => setState(() {
+                      _railHovered = true;
+                      _syncRailFocusLock();
+                    }),
+                    onExit: (_) {
+                      setState(() {
+                        _railHovered = false;
+                        _syncRailFocusLock();
+                      });
+                      if (!_railFocused && _railScopeNode.hasFocus) {
+                        _railScopeNode.unfocus();
+                        if (CupoFocusNavigationTracker
+                            .isRecentDirectionalNavigation) {
+                          _focusContentFirst();
+                        }
+                      }
+                    },
+                    child: FocusScope(
+                      node: _railScopeNode,
+                      canRequestFocus: _railFocusable,
+                      skipTraversal: !_railFocusable,
+                      descendantsAreFocusable: _railFocusable,
+                      descendantsAreTraversable: _railFocusable,
+                      onKeyEvent: _handleRailKeyEvent,
+                      onFocusChange: (hasFocus) {
+                        if (!hasFocus) _cancelRailPreview();
+                      },
+                      child: ClipRect(
+                        child: _navigationBackdrop(
+                          sigma: 26,
+                          child: AnimatedContainer(
+                            key: const ValueKey('cupo_wide_rail'),
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            width:
+                                (_railExpanded
+                                    ? expandedRailWidth
+                                    : collapsedRailWidth) +
+                                leftInset,
+                            decoration: BoxDecoration(
+                              color: const Color(0xB312151D),
+                              border: const Border(
+                                right: BorderSide(color: CupoColors.hairline),
                               ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  child: OnlyBrandMark(
-                                    logoSize: _railExpanded ? 44 : 40,
-                                    showWordmark: _railExpanded,
-                                    fontSize: 22,
-                                  ),
-                                ),
-                              ),
+                              boxShadow: _railExpanded
+                                  ? [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.48,
+                                        ),
+                                        blurRadius: 28,
+                                      ),
+                                    ]
+                                  : const [],
                             ),
-
-                            // 6 Nav Destinations (focus-to-switch 120ms debounced)
-                            Expanded(
-                              child: ListView.separated(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                itemCount: _destinations.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 6),
-                                itemBuilder: (_, idx) {
-                                  final dest = _destinations[idx];
-                                  final selected = idx == _selectedIndex;
-                                  final showDot = idx == 4 && _hasUpdate;
-                                  return _RailNavTile(
-                                    focusNode: _railItemNodes[idx],
-                                    canRequestFocus: _railFocusable,
-                                    skipTraversal: !_railFocusable,
-                                    icon: selected
-                                        ? dest.activeIcon
-                                        : dest.icon,
-                                    label: dest.label,
-                                    selected: selected,
-                                    expanded: _railExpanded,
-                                    showBadgeDot: showDot,
-                                    onFocusGained: () =>
-                                        _scheduleTabAutoSwitch(idx),
-                                    onTap: () => _selectTab(
-                                      idx,
-                                      closeRail: _railFocused,
-                                      focusContent: _railFocused,
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: leftInset,
+                                top: topInset,
+                                bottom: bottomInset,
+                              ),
+                              child: Column(
+                                children: [
+                                  // Top Brand Mark
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      20,
+                                      12,
+                                      22,
                                     ),
-                                  );
-                                },
-                              ),
-                            ),
-
-                            // Bottom quick multi-repo switcher (only in multi-repo mode)
-                            if (widget.sourceManager.isMultiRepo)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  10,
-                                  6,
-                                  10,
-                                  2,
-                                ),
-                                child: _RailNavTile(
-                                  key: const ValueKey(
-                                    'rail_quick_switch_repo_btn',
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
+                                        child: OnlyBrandMark(
+                                          logoSize: _railExpanded ? 44 : 40,
+                                          showWordmark: _railExpanded,
+                                          fontSize: 22,
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                  focusNode: _repoSwitchNode,
-                                  canRequestFocus: _railFocusable,
-                                  skipTraversal: !_railFocusable,
-                                  icon: Icons.layers_rounded,
-                                  label:
-                                      '换仓 · ${widget.sourceManager.activeRepoDisplayName}',
-                                  selected: false,
-                                  expanded: _railExpanded,
-                                  accentIconColor: CupoColors.gold,
-                                  onFocusGained: () => _tabFocusTimer?.cancel(),
-                                  onTap: () {
-                                    _cancelRailPreview();
-                                    _showMultiRepoSwitcherDialog();
-                                  },
-                                ),
-                              ),
 
-                            // Bottom quick site switcher (confirm-only, never
-                            // auto-opens dialog when merely focused)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
-                              child: _RailNavTile(
-                                focusNode: _siteSwitchNode,
-                                canRequestFocus: _railFocusable,
-                                skipTraversal: !_railFocusable,
-                                icon: Icons.swap_horiz_rounded,
-                                label: activeSiteName,
-                                selected: false,
-                                expanded: _railExpanded,
-                                accentIconColor: CupoColors.gold,
-                                onFocusGained: () => _tabFocusTimer?.cancel(),
-                                onTap: () {
-                                  _cancelRailPreview();
-                                  _showSiteSwitcherDialog();
-                                },
+                                  // 6 Nav Destinations (focus-to-switch 120ms debounced)
+                                  Expanded(
+                                    child: ListView.separated(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      itemCount: _destinations.length,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: 6),
+                                      itemBuilder: (_, idx) {
+                                        final dest = _destinations[idx];
+                                        final selected = idx == _selectedIndex;
+                                        final showDot = idx == 4 && _hasUpdate;
+                                        return _RailNavTile(
+                                          focusNode: _railItemNodes[idx],
+                                          canRequestFocus: _railFocusable,
+                                          skipTraversal: !_railFocusable,
+                                          icon: selected
+                                              ? dest.activeIcon
+                                              : dest.icon,
+                                          label: dest.label,
+                                          selected: selected,
+                                          expanded: _railExpanded,
+                                          showBadgeDot: showDot,
+                                          onFocusGained: () =>
+                                              _scheduleTabAutoSwitch(idx),
+                                          onTap: () => _selectTab(
+                                            idx,
+                                            closeRail: _railFocused,
+                                            focusContent: _railFocused,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+
+                                  // Bottom quick multi-repo switcher (only in multi-repo mode)
+                                  if (widget.sourceManager.isMultiRepo)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        10,
+                                        6,
+                                        10,
+                                        2,
+                                      ),
+                                      child: _RailNavTile(
+                                        key: const ValueKey(
+                                          'rail_quick_switch_repo_btn',
+                                        ),
+                                        focusNode: _repoSwitchNode,
+                                        canRequestFocus: _railFocusable,
+                                        skipTraversal: !_railFocusable,
+                                        icon: Icons.layers_rounded,
+                                        label:
+                                            '换仓 · ${widget.sourceManager.activeRepoDisplayName}',
+                                        selected: false,
+                                        expanded: _railExpanded,
+                                        accentIconColor: CupoColors.gold,
+                                        onFocusGained: () =>
+                                            _tabFocusTimer?.cancel(),
+                                        onTap: () {
+                                          _cancelRailPreview();
+                                          _showMultiRepoSwitcherDialog();
+                                        },
+                                      ),
+                                    ),
+
+                                  // Bottom quick site switcher (confirm-only, never
+                                  // auto-opens dialog when merely focused)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      10,
+                                      8,
+                                      10,
+                                      14,
+                                    ),
+                                    child: _RailNavTile(
+                                      focusNode: _siteSwitchNode,
+                                      canRequestFocus: _railFocusable,
+                                      skipTraversal: !_railFocusable,
+                                      icon: Icons.swap_horiz_rounded,
+                                      label: activeSiteName,
+                                      selected: false,
+                                      expanded: _railExpanded,
+                                      accentIconColor: CupoColors.gold,
+                                      onFocusGained: () =>
+                                          _tabFocusTimer?.cancel(),
+                                      onTap: () {
+                                        _cancelRailPreview();
+                                        _showSiteSwitcherDialog();
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
-        ],
+              ],
             ),
           ),
         ],

@@ -17,17 +17,21 @@ class MainFlutterWindow: NSWindow {
     self.setContentSize(NSSize(width: 1280, height: 780))
     self.center()
     self.appearance = NSAppearance(named: .darkAqua)
-    // v1.2.7: seamless title bar — transparent titlebar over the
-    // same obsidian canvas (#0A0B0E) as the Flutter UI, no visible
-    // seam between the black title bar and the black interface.
-    self.titlebarAppearsTransparent = true
+    // v1.4.5: native title bar restored with ONLY the traffic
+    // lights — no title text, no wordmark/page label/search.
+    // Not transparent and content does NOT extend into it, so the
+    // red/yellow/green buttons stay visible and clickable.
+    self.titlebarAppearsTransparent = false
     self.titleVisibility = .hidden
-    // v1.4.3: content extends into the title-bar area so the
-    // Flutter wordmark + page label sit in the SAME row as the
-    // traffic lights instead of a separate bar underneath them.
-    self.styleMask.insert(.fullSizeContentView)
-    // 定版纯黑，与界面黑底一致无缝。
-    self.backgroundColor = NSColor.black
+    self.styleMask.remove(.fullSizeContentView)
+    self.standardWindowButton(.closeButton)?.isHidden = false
+    self.standardWindowButton(.miniaturizeButton)?.isHidden = false
+    self.standardWindowButton(.zoomButton)?.isHidden = false
+    // Title bar charcoal-black #101216 vs pure-black interface:
+    // both black, but the boundary is clearly visible.
+    self.backgroundColor = NSColor(
+      srgbRed: 0x10 / 255.0, green: 0x12 / 255.0, blue: 0x16 / 255.0,
+      alpha: 1.0)
     self.contentView?.wantsLayer = true
     self.contentView?.layer?.backgroundColor = self.backgroundColor.cgColor
 
