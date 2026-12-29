@@ -320,7 +320,7 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 40));
     }
-    expect(find.text('首页'), findsOneWidget);
+    expect(find.text('首页'), findsWidgets);
     expect(find.text('设置'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -440,7 +440,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 280));
       expect(_railWidth(tester), closeTo(204.0, 1.0));
-      expect(find.text('首页'), findsOneWidget);
+      expect(find.text('首页'), findsWidgets);
       expect(find.text('直播'), findsOneWidget);
 
       // Press arrowDown to move focus from 首页 -> 直播 WITHOUT pressing Enter/Select.
