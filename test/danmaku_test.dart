@@ -948,7 +948,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(all.resetFancy().fancyRoleName, '');
     });
 
-    test('autoLoad and sourceMode gate candidates', () {
+    test('enabled auto-loads regardless of legacy autoLoad; sourceMode gates', () {
       const context = DanmakuRequestContext(title: '仙逆', episodeName: '第3集');
       List<DanmakuSourceKind> kinds(
         DanmakuSettings settings, {
@@ -973,10 +973,11 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
           DanmakuSourceKind.configSearchPage,
         ]),
       );
-      // autoLoad off: nothing until manual.
+      // v1.3.5: danmaku enabled means auto-load on entry; legacy autoLoad
+      // flag no longer gates candidates (no manual search required).
       expect(
         kinds(const DanmakuSettings(autoLoad: false, customApiUrl: custom)),
-        isEmpty,
+        isNotEmpty,
       );
       expect(
         kinds(

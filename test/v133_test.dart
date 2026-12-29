@@ -14,7 +14,9 @@ void main() {
       expect(s.contains('showModalBottomSheet'), isFalse, reason: f.path);
     }
     expect(bare, 0);
-    expect(glass, greaterThanOrEqualTo(27));
+    // v1.3.5 danmaku dedup removed one dialog entry: 26 glass dialogs,
+    // still zero bare AlertDialog (asserted above).
+    expect(glass, greaterThanOrEqualTo(26));
     final theme = File('lib/ui/theme/cupo_theme.dart').readAsStringSync();
     expect(theme.contains('maxWidth: 360'), isTrue);
     expect(theme.contains('0xFF14171F'), isTrue);
