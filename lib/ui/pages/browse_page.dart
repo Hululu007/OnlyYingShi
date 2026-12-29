@@ -1286,8 +1286,13 @@ class BrowsePageState extends State<BrowsePage>
                                   onSelect: _showMultiRepoSwitcher,
                                 ),
                               ),
-                            const SizedBox(width: 4),
-                            Padding(
+                            // v1.3.7: single filter entry. On mobile the
+                            // shell top bar already has 筛选 at top-right;
+                            // this strip pill only shows on wide layouts
+                            // where there is no mobile top bar.
+                            if (CupoBreakpoints.isWide(context)) ...[
+                              const SizedBox(width: 4),
+                              Padding(
                                 padding: EdgeInsets.only(right: rightPad),
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
@@ -1339,6 +1344,7 @@ class BrowsePageState extends State<BrowsePage>
                                   ),
                                 ),
                               ),
+                            ],
                           ],
                         ),
                       ),

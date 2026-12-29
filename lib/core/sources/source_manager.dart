@@ -1435,9 +1435,22 @@ class SourceManager extends ChangeNotifier {
           danmakuHeaders: playRes.danmakuHeaders,
         );
       }
+      if (playRes.url.isNotEmpty &&
+          !PanResolver.isDirectlyPlayableUrl(playRes.url) &&
+          !playRes.variants.any(
+            (v) => PanResolver.isDirectlyPlayableUrl(v.url),
+          )) {
+        // parse=1 / jx token with no scheme: not a direct stream.
+        // Throwing lets the player auto-switch route with a clear hint
+        // instead of mpv opening it as a local file.
+        throw StateError(
+          '该线路返回的是解析地址（parse=${playRes.parse}）而非播放直链，无法直接播放，请切换线路',
+        );
+      }
       if (playRes.url.isNotEmpty) {
         final directCloudStream = isCloudDriveDirectStreamUrl(playRes.url);
         final enrichedVariants = playRes.variants
+            .where((v) => PanResolver.isDirectlyPlayableUrl(v.url))
             .map(
               (v) => (v.useLocalProxy || isCloudDriveDirectStreamUrl(v.url))
                   ? (v.useLocalProxy ? v : v.copyWith(useLocalProxy: true))
@@ -1445,7 +1458,15 @@ class SourceManager extends ChangeNotifier {
             )
             .toList();
         return PlayableStream(
-          url: playRes.url,
+          url: PanResolver.isDirectlyPlayableUrl(playRes.url)
+              ? PanResolver.normalizePlayableUrl(playRes.url)
+              : PanResolver.normalizePlayableUrl(
+                  playRes.variants
+                      .firstWhere(
+                        (v) => PanResolver.isDirectlyPlayableUrl(v.url),
+                      )
+                      .url,
+                ),
           headers: playRes.headers,
           title: episode.name,
           variants: enrichedVariants,

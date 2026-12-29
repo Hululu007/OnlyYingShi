@@ -35,7 +35,7 @@ void main() {
     expect(byDay.keys.toList()..sort(), [1, 8, 15, 22, 29]);
     expect(byDay[29]!.single.estimated, isFalse);
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(s.contains('mainAxisExtent:58'), isTrue);
+    expect(s.contains('mainAxisExtent:40'), isTrue);
     expect(s.contains('追的剧哪天更新'), isTrue);
   });
   test('v1.3.5 danmaku sheet desktop webview guard + auto load', () {

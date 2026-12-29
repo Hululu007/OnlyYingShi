@@ -1827,7 +1827,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           return;
         }
         setState(() {
-          _errorMessage = '播放异常：$err';
+          _errorMessage =
+              '播放异常：${PanResolver.formatErrorMessage(err, providerName: '视频源')}';
           _streamErrorSelfHeal.recordStreamError(_position);
           _showOsd = true;
         });

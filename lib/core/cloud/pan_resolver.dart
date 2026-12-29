@@ -410,8 +410,16 @@ class PanResolver {
       fallbackPasscode: episode.passcode,
     );
     if (parsed == null) {
+      // v1.3.7: a bare parse token (no scheme) handed to mpv is treated
+      // as a relative local file under the app files dir
+      // ("Failed to open /data/.../files/<token>"). Never do that.
+      if (!isDirectlyPlayableUrl(episode.url)) {
+        throw StateError(
+          '该线路返回的是解析地址而非播放直链，无法直接播放，请切换线路',
+        );
+      }
       return PlayableStream(
-        url: episode.url,
+        url: normalizePlayableUrl(episode.url),
         title: episode.name,
       );
     }
@@ -610,6 +618,35 @@ class PanResolver {
 
   /// Translates raw [DioException] or cloud exceptions into concise, readable
   /// Chinese messages so the player UI never dumps raw English HTTP traces.
+  /// True only for URLs a player can open directly. Bare tokens /
+  /// parse=1 addresses without a scheme are NOT playable: mpv would
+  /// resolve them as local files under the app directory.
+  static bool isDirectlyPlayableUrl(String raw) {
+    final url = raw.trim();
+    if (url.isEmpty) return false;
+    if (url.startsWith('//')) return url.length > 2;
+    final uri = Uri.tryParse(url);
+    final scheme = uri?.scheme.toLowerCase() ?? '';
+    if (const {'http', 'https', 'rtsp', 'rtmp', 'file', 'content'}
+        .contains(scheme)) {
+      return true;
+    }
+    // Local media file path.
+    if (url.startsWith('/') &&
+        RegExp(
+          r'\.(mp4|mkv|m3u8|ts|mov|webm|flv|avi|mpd|wmv|m4v)$',
+          caseSensitive: false,
+        ).hasMatch(url)) {
+      return true;
+    }
+    return false;
+  }
+
+  static String normalizePlayableUrl(String raw) {
+    final url = raw.trim();
+    return url.startsWith('//') ? 'https:$url' : url;
+  }
+
   static String formatErrorMessage(
     Object error, {
     String providerName = '网盘',
@@ -681,7 +718,39 @@ class PanResolver {
       return '$providerName网络请求异常，请检查网络后重试';
     }
 
-    return error.toString();
+    // v1.3.7: never surface raw spider JSON / local paths to the user.
+    var text = error.toString().trim();
+    if (text.contains('Failed to open') &&
+        (text.contains('/data/') || text.contains('/files/'))) {
+      return '播放地址无效（解析地址非直链），请切换线路';
+    }
+    final jsonStart = text.indexOf('{');
+    if (jsonStart >= 0) {
+      try {
+        final parsed = HttpClient.decodeLenientJson(
+          text.substring(jsonStart),
+        );
+        if (parsed is Map) {
+          final msg = (parsed['message'] ?? parsed['msg'] ?? '')
+              .toString()
+              .trim();
+          if (msg.isNotEmpty) {
+            return msg.contains('切换')
+                ? msg
+                : '$msg，请切换线路';
+          }
+        }
+      } catch (_) {}
+    }
+    text = text
+        .replaceFirst(RegExp(r'^Bad state:\s*'), '')
+        .replaceFirst(
+          RegExp(r'^CatPawNode\s+\S+\s+failed\s*\(HTTP\s*\d+\):?\s*'),
+          '',
+        )
+        .trim();
+    if (text.length > 120) text = '${text.substring(0, 120)}…';
+    return text.isEmpty ? '播放失败，请切换线路' : text;
   }
 
   String _requireCookie(PanProvider provider) {
