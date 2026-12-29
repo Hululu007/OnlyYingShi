@@ -8,10 +8,10 @@ import 'package:only_yingshi/ui/widgets/poster_card.dart';
 
 void main() {
   test('v142 version sync', () {
-    expect(kAppVersion, '1.4.10');
-    expect(kAppBuildNumber, 51);
+    expect(kAppVersion, '1.4.11');
+    expect(kAppBuildNumber, 52);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.10+51'));
+        contains('version: 1.4.11+52'));
   });
 
   test('parse page detection: webpage yes, direct hls no', () {

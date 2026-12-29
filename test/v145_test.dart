@@ -5,11 +5,11 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v145 version sync', () {
-    expect(kAppVersion, '1.4.10');
-    expect(kAppBuildNumber, 51);
+    expect(kAppVersion, '1.4.11');
+    expect(kAppBuildNumber, 52);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.10+51'),
+      contains('version: 1.4.11+52'),
     );
   });
 
@@ -50,13 +50,14 @@ void main() {
     final aeTile = s.substring(s.indexOf('player_kernel_ae'));
     expect(aeTile.substring(0, 1600).contains('nativeEdr'), isFalse);
   });
-  test('mac config center native QR in-app, never browser', () {
+  test('config center original page, native only for only-config', () {
     for (final fp in [
       'lib/ui/pages/settings_page.dart',
       'lib/ui/shell/cupo_shell.dart',
     ]) {
       final s = File(fp).readAsStringSync();
-      expect(s, contains('!BundleWebPage.supportsEmbeddedWebView'), reason: fp);
+      expect(s, contains('configCenterFallbackScheme'), reason: fp);
+      expect(s.contains('!BundleWebPage.supportsEmbeddedWebView'), isFalse, reason: fp);
       expect(s, contains('BundleConfigCenterPage('), reason: fp);
     }
   });

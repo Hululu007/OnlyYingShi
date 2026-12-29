@@ -47,8 +47,10 @@ class BundleWebPage extends StatefulWidget {
   // already allows arbitrary loads, so Mac embeds the bundle's own
   // config-center page UNMODIFIED, exactly like Android/iOS. The
   // native page is now only the fallback for bundles that serve no
-  // config website at all (only-config scheme) and for
-  // Windows/Linux, which still have no implementation.
+  // config website at all (only-config scheme, every route
+  // definitively 404/405). Windows/Linux have no WebView, so an
+  // original-page URL there is handed to the system browser
+  // unmodified instead of being replaced (v1.4.11).
   static bool get supportsEmbeddedWebView =>
       !kIsWeb &&
       (Platform.isAndroid || Platform.isIOS || Platform.isMacOS);

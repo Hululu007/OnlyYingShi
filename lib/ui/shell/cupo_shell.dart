@@ -1310,12 +1310,15 @@ class _CupoShellState extends State<CupoShell>
           builder: (_) =>
               url.startsWith(
                     '${BundleHostGraft.configCenterFallbackScheme}://',
-                  ) ||
-                  // Bundle serves no config website (or Windows/
-                  // Linux without WebView): native fallback page.
-                  // Mac/Android/iOS embed the bundle's original
-                  // config center unmodified (v1.4.9).
-                  !BundleWebPage.supportsEmbeddedWebView
+                  )
+                  // v1.4.11: an http(s) URL is the bundle's ORIGINAL
+                  // config center and is always opened as-is —
+                  // embedded on Android/iOS/Mac, and on
+                  // Windows/Linux BundleWebPage hands the same
+                  // original URL to the system browser. The
+                  // self-written native page is ONLY for the
+                  // only-config sentinel (trimmed bundle with no
+                  // config website at all).
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,

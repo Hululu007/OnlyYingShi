@@ -355,43 +355,144 @@ class BundleHostGraft {
     }
   }
 
-  /// Sentinel scheme returned when the bundle serves no config-center
-  /// web page: callers open the native QR config page instead.
+  /// Sentinel scheme returned ONLY when every documented config
+  /// route definitively answers 404/405 (the bundle truly serves
+  /// no config website): callers open the native QR page instead.
+  /// Any inconclusive probe (timeout, 5xx, connection error, busy
+  /// bundle) must NOT replace the bundle's own config center with
+  /// our self-written page — the original page is opened instead
+  /// and the user can refresh it there (v1.4.11, user定版:
+  /// 猫源内置配置中心恢复原页、不修改、不走自写兜底页).
   static const String configCenterFallbackScheme = 'only-config';
+
+  /// Candidate routes for the bundle's own config-center page,
+  /// most specific first. `/website/` is the CatPawOpen standard
+  /// (dist bundle verified on desktop: `/` 404 JSON, `/website/`
+  /// 200 text/html original page); some builds serve the SPA at
+  /// the root instead.
+  static const List<String> configCenterProbePaths = [
+    '/website/',
+    '/',
+    '/website',
+    '/website/index.html',
+    '/index.html',
+  ];
+
+  /// True when a probe response is the bundle's original HTML page.
+  static bool isConfigCenterHtml(
+    int statusCode,
+    String contentType,
+    String bodyPrefix,
+  ) {
+    if (statusCode != 200) return false;
+    if (contentType.toLowerCase().contains('text/html')) return true;
+    final body = bodyPrefix.toLowerCase();
+    return body.contains('<html') || body.contains('<!doctype');
+  }
+
+  /// True only when every candidate route definitively said the
+  /// page does not exist. A null status (timeout / connection
+  /// error / 5xx) is inconclusive and never counts as "no page".
+  static bool isDefinitiveNoConfigWebsite(List<int?> statuses) =>
+      statuses.isNotEmpty &&
+      statuses.every((code) => code == 404 || code == 405);
+
+  /// One browser-like probe of a config route: sends the same
+  /// Accept/User-Agent a WebView sends (some bundles route by
+  /// them), does not follow redirects blindly, and reads only the
+  /// first chunk so a ~550KB SPA shell cannot blow the timeout
+  /// the way the old full-body 3s probe could on a busy bundle —
+  /// that timeout was misread as "no config website" and the
+  /// self-written fallback page replaced the original (v1.4.11).
+  Future<({int? statusCode, String contentType, String bodyPrefix, String? location})>
+      _probeConfigRoute(int port, String path) async {
+    final client = HttpClient();
+    client.findProxy = (_) => 'DIRECT';
+    client.connectionTimeout = const Duration(seconds: 5);
+    try {
+      final uri = Uri(scheme: 'http', host: '127.0.0.1', port: port, path: path);
+      final req = await client
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 8));
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.acceptHeader,
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+      req.headers.set(HttpHeaders.userAgentHeader,
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+          'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15');
+      final resp = await req.close().timeout(const Duration(seconds: 8));
+      final location = resp.headers.value(HttpHeaders.locationHeader);
+      var prefix = '';
+      if (resp.statusCode == 200) {
+        final bytes = <int>[];
+        await for (final chunk in resp.timeout(const Duration(seconds: 8))) {
+          bytes.addAll(chunk);
+          if (bytes.length >= 65536) break;
+        }
+        prefix = utf8.decode(bytes, allowMalformed: true);
+      } else {
+        await resp.drain<void>().timeout(const Duration(seconds: 3),
+            onTimeout: () {});
+      }
+      return (
+        statusCode: resp.statusCode,
+        contentType: resp.headers.contentType?.mimeType ?? '',
+        bodyPrefix: prefix,
+        location: location,
+      );
+    } catch (_) {
+      return (statusCode: null, contentType: '', bodyPrefix: '', location: null);
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Current config-center URL for [bundleUrl], booting the bundle
   /// if needed. The port is always taken fresh from the host.
   ///
-  /// Root cause of the v1.1.5 real-device 404 (`Route GET:/ not
-  /// found`, Fastify's default): the config-center SPA at `/` only
-  /// exists when the bundle build prepends `websiteBundle` and
-  /// registers the website plugin's root route (CatPawOpen
-  /// `src/website/index.js`). Newer/trimmed bundles register only
-  /// the `/website/*` QR APIs, so guessing `/` shows a raw 404.
-  /// Probe the documented page routes and fall back to the native
-  /// QR page (which talks to `/website/<provider>/qrcode`) when
-  /// none of them serves HTML.
+  /// Returns the bundle's ORIGINAL page URL whenever it serves
+  /// one, and also when probing was inconclusive (busy bundle /
+  /// timeout): opening the original `/website/` page in the
+  /// WebView is always preferred over replacing it with our
+  /// self-written page. The `only-config://` sentinel is returned
+  /// only when every candidate route definitively 404/405s, i.e.
+  /// a trimmed bundle with no config website at all, where the
+  /// native QR page is the only way to log in to pan drives.
   Future<String> ensureConfigCenterUrl(String bundleUrl) async {
     final port = await host.ensureBundlePort(bundleUrl);
     _bundleKeyByPort[port] = CatPawBundleHost.bundleCacheKey(bundleUrl);
-    for (final path in const ['/', '/website/', '/website/index.html']) {
-      try {
-        final res = await _loopback(
-          port,
-          'GET',
-          path,
-          timeout: const Duration(seconds: 3),
-        );
-        final body = res.body.toLowerCase();
-        if (res.statusCode == 200 &&
-            (body.contains('<html') || body.contains('<!doctype'))) {
-          return 'http://127.0.0.1:$port$path';
-        }
-      } catch (_) {
-        // Try the next documented route.
+    final statuses = <int?>[];
+    final queue = List<String>.of(configCenterProbePaths);
+    final seen = <String>{};
+    while (queue.isNotEmpty) {
+      final path = queue.removeAt(0);
+      if (!seen.add(path)) continue;
+      final res = await _probeConfigRoute(port, path);
+      if (isConfigCenterHtml(
+          res.statusCode ?? 0, res.contentType, res.bodyPrefix)) {
+        return 'http://127.0.0.1:$port$path';
       }
+      final location = res.location;
+      if (res.statusCode != null &&
+          res.statusCode! >= 300 &&
+          res.statusCode! < 400 &&
+          location != null) {
+        final target = Uri.tryParse(location);
+        if (target != null && target.path.startsWith('/')) {
+          // Redirect to another local route: probe it next, and
+          // do not count this hop as "no page".
+          queue.insert(0, target.path);
+          continue;
+        }
+      }
+      statuses.add(res.statusCode);
     }
-    return '$configCenterFallbackScheme://127.0.0.1:$port/';
+    if (isDefinitiveNoConfigWebsite(statuses)) {
+      return '$configCenterFallbackScheme://127.0.0.1:$port/';
+    }
+    // Inconclusive: restore the original page, never the
+    // self-written fallback.
+    return 'http://127.0.0.1:$port/website/';
   }
 
   /// QR-login image (URL or data-URI) from the bundle's documented
