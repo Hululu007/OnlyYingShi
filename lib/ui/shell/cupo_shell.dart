@@ -1678,9 +1678,56 @@ class _CupoShellState extends State<CupoShell>
     const collapsedRailWidth = 72.0;
     const expandedRailWidth = 204.0;
 
+    final isDesktop = !kIsWeb &&
+        (Platform.isMacOS || Platform.isWindows || Platform.isLinux);
     return Scaffold(
-      backgroundColor: CupoColors.canvas,
-      body: Stack(
+      backgroundColor: Colors.black,
+      body: Column(
+        children: [
+          // v1.3.5 approved demo: pure-black Mac title bar with
+          // Only影视 wordmark, current page name and search entry.
+          if (isDesktop)
+            Container(
+              key: const ValueKey('cupo_desktop_titlebar'),
+              height: 52,
+              color: Colors.black,
+              padding: EdgeInsets.only(
+                left: Platform.isMacOS ? 84 : 20,
+                right: 16,
+                top: topInset,
+              ),
+              child: Row(
+                children: [
+                  const OnlyBrandMark(
+                    logoSize: 30,
+                    fontSize: 19,
+                    showLogo: false,
+                  ),
+                  const SizedBox(width: 14),
+                  Container(width: 1, height: 18, color: CupoColors.hairline),
+                  const SizedBox(width: 14),
+                  Text(
+                    _destinations[_selectedIndex].label,
+                    key: const ValueKey('cupo_titlebar_page_name'),
+                    style: const TextStyle(
+                      color: CupoColors.textSecondary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    key: const ValueKey('cupo_titlebar_search_btn'),
+                    tooltip: '搜索',
+                    onPressed: () => _selectTab(2),
+                    icon: const Icon(Icons.search_rounded,
+                        color: CupoColors.textPrimary, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: Stack(
         children: [
           // Content offset by collapsed rail width + horizontal left SafeArea
           // so notched/foldable iOS landscape devices never crowd the rail.
@@ -1881,6 +1928,9 @@ class _CupoShellState extends State<CupoShell>
                   ),
                 ),
               ),
+            ),
+          ),
+        ],
             ),
           ),
         ],

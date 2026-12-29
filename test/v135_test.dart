@@ -76,4 +76,11 @@ void main() {
     expect(s.contains("if (!c.typeName.contains('筛选')) c"), isTrue);
     expect(s.contains("ValueKey('browse_filter_toggle')"), isTrue);
   });
+  test('v1.3.5 Mac titlebar wordmark page search', () {
+    final s = File('lib/ui/shell/cupo_shell.dart').readAsStringSync();
+    expect(s.contains("ValueKey('cupo_desktop_titlebar')"), isTrue);
+    expect(s.contains("ValueKey('cupo_titlebar_page_name')"), isTrue);
+    expect(s.contains("ValueKey('cupo_titlebar_search_btn')"), isTrue);
+    expect(s.contains('color: Colors.black'), isTrue);
+  });
 }
