@@ -152,10 +152,19 @@ Future<void> main() async {
   unawaited(sourceManager.updateService.checkForUpdate(silent: true));
   // Cat-source auto-update: md5 compare against the author manifest
   // on startup and every 6h while running; changed => refresh sync.
-  unawaited(sourceManager.checkCatSourceUpdate());
+  // v1.4.1: an applied update restarts the bundle (new loopback
+  // port) and replaces sites; home data loaded before it carries
+  // dead-port poster URLs / stale items, so reload home after.
+  Future<void> checkUpdateAndReloadHome() async {
+    if (await sourceManager.checkCatSourceUpdate()) {
+      await sourceManager.loadHome(forceRefresh: true);
+    }
+  }
+
+  unawaited(checkUpdateAndReloadHome());
   Timer.periodic(
     const Duration(hours: 6),
-    (_) => unawaited(sourceManager.checkCatSourceUpdate()),
+    (_) => unawaited(checkUpdateAndReloadHome()),
   );
 
   runApp(CupoXApp(sourceManager: sourceManager, graft: graft));

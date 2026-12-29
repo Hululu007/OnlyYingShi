@@ -619,8 +619,8 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
     final days = DateTime(_month.year, _month.month+1, 0).day;
     final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
     final now = DateTime.now();
-    return Center(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:560), child:_GlassCard(padding:const EdgeInsets.fromLTRB(12,8,12,10), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const SizedBox(width:8),const SizedBox(width:2),
+    return Center(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:560), child:_GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
+      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
         Text('${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontSize:17,fontWeight:FontWeight.w900)),Text(' ${_month.year}',style:const TextStyle(color:CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w600)),
         IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_right_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month+1)))]),
@@ -628,7 +628,7 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
       const SizedBox(height:4),
       Row(children:[for(final (wi,w) in ['日','一','二','三','四','五','六'].indexed) Expanded(child:Center(child:Text(w,style:TextStyle(color:(wi==0||wi==6)?CupoColors.red.withValues(alpha:0.75):CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w700))))]),
       const SizedBox(height:4),
-      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:3, crossAxisSpacing:3, mainAxisExtent:44), itemCount:firstWeekday+days, itemBuilder:(_,i){
+      GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7, mainAxisSpacing:3, crossAxisSpacing:3, mainAxisExtent:40), itemCount:firstWeekday+days, itemBuilder:(_,i){
         if(i<firstWeekday) return const SizedBox.shrink();
         final day=i-firstWeekday+1; final items=byDay[day]??const [];
         final isToday=_month.year==now.year&&_month.month==now.month&&day==now.day;
@@ -657,17 +657,13 @@ class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
                   Positioned(left: 4, top: 3, child: Container(width:18,height:18,alignment:Alignment.center,decoration:isToday?BoxDecoration(shape:BoxShape.circle,border:Border.all(color:CupoColors.red,width:1.5)):null,child:Text('$day', style: TextStyle(color: isToday ? CupoColors.red : CupoColors.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w800)))),
                   if (items.isNotEmpty) Positioned(right:5,top:5,child:Container(width:6,height:6,decoration:BoxDecoration(color:CupoColors.red,shape:BoxShape.circle))),
                   if (items.isNotEmpty)
-                    Positioned(right: 3, top: 14, child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(color: CupoColors.red, borderRadius: BorderRadius.circular(999)),
-                      child: Text('${items.length}部', style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800)),
-                    )),
-                  if (items.isNotEmpty)
-                    Positioned(left: 5, bottom: 3, right: 5, child: Text(items.first.title, maxLines: 2, softWrap: true, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
+                    Positioned(left: 5, bottom: 3, right: 5, child: Text(items.first.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
                 ]),
               ),
             );
           }());}),
+      if(_month.year==now.year&&_month.month==now.month&&(byDay[now.day]?.isNotEmpty??false))
+        Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Container(width:6,height:6,decoration:const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle)),const SizedBox(width:6),Expanded(child:Text('今天更新 · ${byDay[now.day]!.map((e)=>e.title).join(' / ')}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:CupoColors.textSecondary,fontSize:12,fontWeight:FontWeight.w600)))])),
       if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:6),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),
     ]))));
   }

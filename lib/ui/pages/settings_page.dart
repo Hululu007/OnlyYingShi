@@ -422,70 +422,77 @@ class SettingsPageState extends State<SettingsPage> {
   Future<void> _showAddSubscriptionDialog() async {
     final controller = TextEditingController();
     var online = true;
-    final action = await showDialog<String>(
+    // v1.4.1: new-UI glass dialog (same as 切换猫源), not old alert.
+    final action = await showCupoGlassDialog<String>(
       context: context,
+      title: '添加订阅',
+      subtitle: '在线订阅粘贴猫源链接，或选择本地包导入',
       builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => CupoAlertDialog(
-          title: const Text('添加订阅'),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (context, setLocal) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
               children: [
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ChoiceChip(
-                      key: const ValueKey('subscription_add_online_chip'),
-                      label: const Text('在线订阅'),
-                      selected: online,
-                      onSelected: (_) => setLocal(() => online = true),
-                    ),
-                    ChoiceChip(
-                      key: const ValueKey('subscription_add_local_chip'),
-                      label: const Text('本地包'),
-                      selected: !online,
-                      onSelected: (_) => setLocal(() => online = false),
-                    ),
-                  ],
+                ChoiceChip(
+                  key: const ValueKey('subscription_add_online_chip'),
+                  label: const Text('在线订阅'),
+                  selected: online,
+                  onSelected: (_) => setLocal(() => online = true),
                 ),
-                const SizedBox(height: 14),
-                if (online)
-                  CupoTvTextField(
-                    key: const ValueKey('subscription_add_url_field'),
-                    controller: controller,
-                    decoration: const InputDecoration(
-                      hintText: '猫源链接（index.js.md5 / .js / JSON）',
-                      prefixIcon: Icon(
-                        Icons.link_rounded,
-                        color: CupoColors.textSecondary,
-                      ),
-                    ),
-                    onSubmitted: (_) => Navigator.of(context).pop('online'),
-                  )
-                else
-                  const Text(
-                    '选择 zip（含 index.js）/ index.js / json 本地包，校验后安装启动',
-                    style: TextStyle(color: CupoColors.textSecondary),
-                  ),
+                ChoiceChip(
+                  key: const ValueKey('subscription_add_local_chip'),
+                  label: const Text('本地包'),
+                  selected: !online,
+                  onSelected: (_) => setLocal(() => online = false),
+                ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-            FilledButton.icon(
-              key: const ValueKey('subscription_add_confirm_btn'),
-              onPressed: () =>
-                  Navigator.of(context).pop(online ? 'online' : 'local'),
-              icon: Icon(
-                online ? Icons.download_rounded : Icons.folder_zip_rounded,
-                size: 18,
+            const SizedBox(height: 14),
+            if (online)
+              CupoTvTextField(
+                key: const ValueKey('subscription_add_url_field'),
+                controller: controller,
+                decoration: const InputDecoration(
+                  hintText: '猫源链接（index.js.md5 / .js / JSON）',
+                  prefixIcon: Icon(
+                    Icons.link_rounded,
+                    color: CupoColors.textSecondary,
+                  ),
+                ),
+                onSubmitted: (_) => Navigator.of(context).pop('online'),
+              )
+            else
+              const Text(
+                '选择 zip（含 index.js）/ index.js / json 本地包，校验后安装启动',
+                style: TextStyle(color: CupoColors.textSecondary),
               ),
-              label: Text(online ? '导入' : '选择本地包'),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('subscription_add_confirm_btn'),
+                    onPressed: () =>
+                        Navigator.of(context).pop(online ? 'online' : 'local'),
+                    icon: Icon(
+                      online
+                          ? Icons.download_rounded
+                          : Icons.folder_zip_rounded,
+                      size: 18,
+                    ),
+                    label: Text(online ? '导入' : '选择本地包'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

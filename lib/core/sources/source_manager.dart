@@ -243,6 +243,35 @@ class SourceManager extends ChangeNotifier {
   /// URLs pass through untouched.
   Future<String> resolveBundleLoopbackUrl(String url) => resolveLiveUrl(url);
 
+  /// v1.4.1 poster regression: bundle-served poster URLs are loopback
+  /// proxy URLs carrying the port from fetch/snapshot time. A bundle
+  /// restart (auto-update, local-package import, switch) changes the
+  /// port and every home cover dies while titles remain. Rewrite
+  /// loopback posters onto the running bundle's current port whenever
+  /// home/category items are published.
+  String rewriteLoopbackPoster(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null ||
+        (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
+      return url;
+    }
+    final bundleUrl = activeBundleUrl;
+    if (bundleUrl == null || bundleUrl.isEmpty) return url;
+    final port = _catvodJsEngine.catPawHost.runningPort(bundleUrl);
+    if (port == null || port == uri.port) return url;
+    return uri.replace(host: '127.0.0.1', port: port).toString();
+  }
+
+  List<VodItem> _rewriteLoopbackPosters(List<VodItem> items) => [
+    for (final item in items)
+      item.posterUrl.isEmpty
+          ? item
+          : item.copyWith(posterUrl: rewriteLoopbackPoster(item.posterUrl)),
+  ];
+
+  HomePageData _rewriteHomePosters(HomePageData data) =>
+      data.copyWith(items: _rewriteLoopbackPosters(data.items));
+
   /// Channels of a live SPIDER site (bundle has no `lives` array):
   /// home items first, else walk its categories. Each channel keeps
   /// siteKey+vodId so tap resolves detail->play instead of treating
@@ -1274,7 +1303,7 @@ class SourceManager extends ChangeNotifier {
         final cached = await _cachedHome(site);
         if (!current()) return _homeData;
         if (cached != null && !cached.isEmpty) {
-          _homeData = cached;
+          _homeData = _rewriteHomePosters(cached);
           notifyListeners();
         }
       }
@@ -1304,6 +1333,7 @@ class SourceManager extends ChangeNotifier {
             '「${site.name}」是网盘站，未登录网盘时内容为空。请到设置 → 源配置中心扫码登录网盘后再试。';
       }
       if (current() && !fresh.isEmpty) {
+        fresh = _rewriteHomePosters(fresh);
         _homeData = fresh;
         await storage.writeHomeSnapshot(
           site.key,
@@ -1377,11 +1407,13 @@ class SourceManager extends ChangeNotifier {
         filters: filters,
       );
     }
-    return _catvodJsEngine.fetchCategory(
-      site,
-      typeId,
-      page: page,
-      filters: filters,
+    return _rewriteLoopbackPosters(
+      await _catvodJsEngine.fetchCategory(
+        site,
+        typeId,
+        page: page,
+        filters: filters,
+      ),
     );
   }
 
@@ -1535,9 +1567,12 @@ class SourceManager extends ChangeNotifier {
         );
       }
       final needsParse = playRes.parse == 1 || playRes.jx == 1 ||
-          (playRes.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(playRes.url));
-      if (needsParse && playRes.url.isNotEmpty &&
-          !playRes.variants.any((v) => PanResolver.isDirectlyPlayableUrl(v.url))) {
+          (playRes.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(playRes.url)) ||
+          (playRes.url.isEmpty &&
+              playRes.variants.any(
+                (v) => v.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(v.url),
+              ));
+      if (needsParse) {
         // v1.3.8 parse=1/jx 网盘免登录线路: token/webpage -> direct via
         // webpage sniff, config parses APIs, bundle-local proxy.
         String? bundleBase;
@@ -1548,11 +1583,22 @@ class SourceManager extends ChangeNotifier {
             bundleBase = 'http://127.0.0.1:$port';
           } catch (_) {}
         }
-        final parsed = await ParseResolver(_http).resolve(
-          rawUrl: playRes.url, flag: effectiveFlag, siteKey: site.key,
-          siteName: site.name, headers: playRes.headers,
-          parses: _parses, bundleBase: bundleBase,
-        );
+        // Try main url then every variant token; some免登录 routes
+        // put the token only in variants or leave url empty.
+        ParsedStream? parsed;
+        final parseCandidates = <String>{
+          if (playRes.url.isNotEmpty) playRes.url,
+          for (final v in playRes.variants)
+            if (v.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(v.url)) v.url,
+        };
+        for (final candidate in parseCandidates) {
+          parsed = await ParseResolver(_http).resolve(
+            rawUrl: candidate, flag: effectiveFlag, siteKey: site.key,
+            siteName: site.name, headers: playRes.headers,
+            parses: _parses, bundleBase: bundleBase,
+          );
+          if (parsed != null) break;
+        }
         if (parsed != null) {
           return PlayableStream(
             url: parsed.url, headers: parsed.headers, title: episode.name,
@@ -1561,7 +1607,13 @@ class SourceManager extends ChangeNotifier {
             danmakuUrl: playRes.danmakuUrl, danmakuHeaders: playRes.danmakuHeaders,
           );
         }
-        throw StateError('该线路解析失败（parse=${playRes.parse}），请切换线路');
+        // Parse failed but a directly playable variant exists: use it
+        // instead of erroring (player auto-switches route otherwise).
+        if (!playRes.variants.any(
+          (v) => PanResolver.isDirectlyPlayableUrl(v.url),
+        )) {
+          throw StateError('该线路解析失败（parse=${playRes.parse}），请切换线路');
+        }
       }
       if (playRes.url.isNotEmpty) {
         final directCloudStream = isCloudDriveDirectStreamUrl(playRes.url);

@@ -326,13 +326,17 @@ process.on('SIGINT', shutdown);
 // dead port (connection refused) for the full budget. Before READY an
 // uncaught error is a genuine boot failure: exit so the host reports
 // it fast instead of waiting out the ready timeout.
+// v1.4.1: never exit on stray async errors, even before READY.
+// On a slow phone danmu/pan warm-up can reject before /config is
+// ready; exiting there made local-package import fail with
+// connection-refused although the bundle itself was fine (dist
+// package verified serving /config on desktop). Genuine boot
+// failure still surfaces via waitForReady timeout + logged stack.
 process.on('uncaughtException', (e) => {
   reportError('HOST_UNCAUGHT', e);
-  if (!readyReported) process.exit(1);
 });
 process.on('unhandledRejection', (e) => {
   reportError('HOST_UNHANDLED_REJECTION', e);
-  if (!readyReported) process.exit(1);
 });
 
 async function main() {

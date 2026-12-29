@@ -103,7 +103,7 @@ void main() {
       'probe fails fast and restarts once', () {
     final runner = File('assets/host/host_runner.js').readAsStringSync();
     expect(runner.contains('readyReported = true'), isTrue);
-    expect(runner.contains('if (!readyReported) process.exit(1)'), isTrue);
+    expect(runner.contains('never exit on stray'), isTrue);
     final graft = File(
       'lib/host/bundle_host_graft.dart',
     ).readAsStringSync();
@@ -141,11 +141,11 @@ void main() {
 
   test('v1.4.0 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.0+41'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.1+42'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.0'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 41'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.1'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 42'), isTrue);
   });
 }

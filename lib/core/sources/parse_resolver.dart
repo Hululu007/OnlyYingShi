@@ -108,7 +108,7 @@ class ParseResolver {
     if (v is Map) {
       for (final k in ['url', 'playUrl', 'play_url', 'src', 'file']) {
         final u = (v[k] ?? '').toString().trim();
-        if (PanResolver.isDirectlyPlayableUrl(u) && _mediaRe.hasMatch(u)) return PanResolver.normalizePlayableUrl(u);
+        if (PanResolver.isDirectlyPlayableUrl(u)) return PanResolver.normalizePlayableUrl(u);
       }
       for (final e in v.values) {
         final r = _urlFromJson(e, depth + 1);
@@ -150,8 +150,12 @@ class ParseResolver {
     return [
       '$base/proxy/$enc',
       '$base/proxy?url=$enc',
+      '$base/proxy?do=$enc',
       '$base/spider/$siteKey/proxy?url=$enc',
+      '$base/spider/$siteKey/proxy/$enc',
       '$base/spider/$siteKey/3/proxy?url=$enc',
+      '$base/website/proxy?url=$enc',
+      if (token.startsWith('/')) '$base$token',
     ];
   }
 
@@ -176,8 +180,9 @@ class ParseResolver {
       ...parses.where((p) => p.matchesFlag(flag, siteKey, siteName)),
       ...parses.where((p) => !p.matchesFlag(flag, siteKey, siteName)),
     ];
-    for (final p in ordered.take(8)) {
-      final r = await _fetchSniff(buildParseUrl(p.url, raw), headers);
+    for (final p in ordered.take(12)) {
+      var r = await _fetchSniff(buildParseUrl(p.url, raw), headers);
+      r ??= await _fetchSniff(p.url, headers, postUrl: raw);
       if (r != null) return r;
     }
     // 3) Bundle-local proxy for bare token.
@@ -190,9 +195,11 @@ class ParseResolver {
     return null;
   }
 
-  Future<ParsedStream?> _fetchSniff(String url, Map<String, String> headers, {bool candidateItself = false}) async {
+  Future<ParsedStream?> _fetchSniff(String url, Map<String, String> headers, {bool candidateItself = false, String? postUrl}) async {
     try {
-      final resp = await _http.getResponse(url, headers: headers, receiveTimeout: const Duration(seconds: 12));
+      final resp = postUrl == null
+          ? await _http.getResponse(url, headers: headers, receiveTimeout: const Duration(seconds: 12))
+          : await _http.postResponse(url, data: {'url': postUrl}, headers: headers, receiveTimeout: const Duration(seconds: 12));
       final body = resp.data ?? '';
       final ct = (resp.headers.value('content-type') ?? '').toLowerCase();
       if (candidateItself && (ct.contains('video') || ct.contains('mpegurl') || ct.contains('octet-stream'))) {

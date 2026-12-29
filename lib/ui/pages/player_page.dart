@@ -3478,7 +3478,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final panLoginMessage = _bundlePanLoginMessage(e);
       // A missing pan cookie fails on every route of this bundle;
       // auto-switching routes would just repeat the same error.
-      if (panLoginMessage == null && _tryAutoSwitchNextVodRoute()) return;
+      if ((panLoginMessage == null || '$e'.contains('解析失败')) &&
+          _tryAutoSwitchNextVodRoute()) {
+        return;
+      }
       final providerLabel = switch (ep.panProvider) {
         'quark' => '夸克网盘',
         'uc' => 'UC 网盘',

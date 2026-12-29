@@ -519,6 +519,9 @@ class _PosterCardState extends State<PosterCard> {
         }
         return _GuardedPosterImage(
           imageProvider: ResizeImage.resizeIfNeeded(width, null, provider),
+          fallbackProvider: widget.debugImageProvider == null && url.isNotEmpty
+              ? NetworkImage(url, headers: MediaMetaService.imageHeadersFor(url))
+              : null,
           placeholder: _buildPlaceholder(),
           onInvalidImage: () =>
               _notifyPosterInvalid(url.isNotEmpty ? url : 'debug://poster'),
@@ -571,11 +574,13 @@ class _PosterCardState extends State<PosterCard> {
 class _GuardedPosterImage extends StatefulWidget {
   const _GuardedPosterImage({
     required this.imageProvider,
+    this.fallbackProvider,
     required this.placeholder,
     required this.onInvalidImage,
   });
 
   final ImageProvider imageProvider;
+  final ImageProvider? fallbackProvider;
   final Widget placeholder;
   final VoidCallback onInvalidImage;
 
@@ -588,6 +593,8 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
   ImageStreamListener? _listener;
   bool? _isValidImage;
   bool _notifiedInvalid = false;
+  bool _triedFallback = false;
+  ImageProvider? _activeProvider;
 
   @override
   void didChangeDependencies() {
@@ -601,6 +608,8 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
     if (oldWidget.imageProvider != widget.imageProvider) {
       _isValidImage = null;
       _notifiedInvalid = false;
+      _triedFallback = false;
+      _activeProvider = null;
       _resolveProvider();
     }
   }
@@ -621,7 +630,7 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
 
   void _resolveProvider() {
     _detachStream();
-    final stream = widget.imageProvider.resolve(
+    final stream = (_activeProvider ?? widget.imageProvider).resolve(
       createLocalImageConfiguration(context),
     );
     final listener = ImageStreamListener(
@@ -645,6 +654,15 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
         }
       },
       onError: (_, _) {
+        // v1.4.1: cached-image failure (stale cache / dead proxy port
+        // entry) must not blank the cover forever — retry once via
+        // plain NetworkImage bypassing the disk cache.
+        if (!_triedFallback && widget.fallbackProvider != null) {
+          _triedFallback = true;
+          _activeProvider = widget.fallbackProvider;
+          _resolveProvider();
+          return;
+        }
         if (!_notifiedInvalid) {
           _notifiedInvalid = true;
           widget.onInvalidImage();
@@ -673,7 +691,7 @@ class _GuardedPosterImageState extends State<_GuardedPosterImage> {
             )
           : Image(
               key: const ValueKey('poster_image'),
-      image: widget.imageProvider,
+      image: _activeProvider ?? widget.imageProvider,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
