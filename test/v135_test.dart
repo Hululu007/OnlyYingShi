@@ -1,9 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/live/live_models.dart';
-import 'package:only_yingshi/core/models/playback_models.dart';
 import 'package:only_yingshi/core/player/danmaku.dart';
-import 'package:only_yingshi/ui/pages/library_page.dart';
 
 void main() {
   test('v1.3.5 Mac mouse drag scroll behavior', () {
@@ -27,16 +25,10 @@ void main() {
     expect(sm.contains('resolveLiveUrl'), isTrue);
   });
   test('v1.3.5 update calendar not history', () {
-    final fav = FavoriteItem(vodKey: 's::1', siteKey: 's', siteName: '站',
-        vodId: '1', title: '周二剧', remarks: '每周二更新', addedAt: 0);
-    final byDay = LibraryPage.updateCalendarByDay(
-        const [], [fav], DateTime(2026, 12));
-    // 2026-12-01 is Tuesday; Tuesdays 1,8,15,22,29
-    expect(byDay.keys.toList()..sort(), [1, 8, 15, 22, 29]);
-    expect(byDay[29]!.single.estimated, isFalse);
+    // v1.4.8: 追剧日历 temporarily removed entirely.
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(s.contains('cellHeight = wide ? 42.0 : 36.0'), isTrue);
-    expect(s.contains('追的剧哪天更新'), isTrue);
+    expect(s.contains('_TrackingCalendarCard'), isFalse);
+    expect(s.contains('updateCalendarByDay'), isFalse);
   });
   test('v1.3.5 danmaku sheet desktop webview guard + auto load', () {
     final w = File('lib/host/bundle_web_page.dart').readAsStringSync();

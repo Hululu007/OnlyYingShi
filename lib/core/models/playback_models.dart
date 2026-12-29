@@ -440,6 +440,9 @@ class FavoriteItem {
     this.remarks = '',
     this.year = '',
     required this.addedAt,
+    this.episodeCount = 0,
+    this.episodeCheckedAt = 0,
+    this.updateLog = const [],
   });
 
   final String vodKey;
@@ -452,6 +455,61 @@ class FavoriteItem {
   final String year;
   final int addedAt;
 
+  /// v1.4.8 追剧日历: last known episode count snapshot for this
+  /// FAVORITED show (0 = no baseline yet). Update dates are detected,
+  /// never guessed: when a later check sees a larger count, that day
+  /// is recorded in [updateLog].
+  final int episodeCount;
+  final int episodeCheckedAt;
+
+  /// Detected updates, newest last: (atMs, episodeCountAfterUpdate).
+  final List<({int at, int count})> updateLog;
+
+  FavoriteItem copyWith({
+    String? remarks,
+    int? episodeCount,
+    int? episodeCheckedAt,
+    List<({int at, int count})>? updateLog,
+  }) => FavoriteItem(
+    vodKey: vodKey, siteKey: siteKey, siteName: siteName, vodId: vodId,
+    title: title, posterUrl: posterUrl, remarks: remarks ?? this.remarks,
+    year: year, addedAt: addedAt,
+    episodeCount: episodeCount ?? this.episodeCount,
+    episodeCheckedAt: episodeCheckedAt ?? this.episodeCheckedAt,
+    updateLog: updateLog ?? this.updateLog,
+  );
+
+  /// Episode count of a detail payload: max episodes across routes,
+  /// falling back to remarks like 更新至第12集 / 第12集.
+  static int episodeCountOf(VodItem vod) {
+    var best = 0;
+    for (final s in vod.playSources) {
+      if (s.episodes.length > best) best = s.episodes.length;
+    }
+    final m = RegExp(r'第\s*(\d+)\s*集').firstMatch(vod.remarks);
+    final fromRemarks = m == null ? 0 : int.parse(m.group(1)!);
+    return best > fromRemarks ? best : fromRemarks;
+  }
+
+  /// Apply a fresh count check. Baseline (known 0) records no fake
+  /// update; an increase appends today's detected update; a decrease
+  /// (route/source change) only re-baselines.
+  FavoriteItem withEpisodeCheck(int count, int nowMs) {
+    if (count <= 0) return copyWith(episodeCheckedAt: nowMs);
+    if (episodeCount > 0 && count > episodeCount) {
+      final day = DateTime.fromMillisecondsSinceEpoch(nowMs);
+      final sameDay = updateLog.isNotEmpty &&
+          () { final d = DateTime.fromMillisecondsSinceEpoch(updateLog.last.at);
+               return d.year == day.year && d.month == day.month && d.day == day.day; }();
+      final log = [...updateLog];
+      if (sameDay) { log[log.length - 1] = (at: nowMs, count: count); }
+      else { log.add((at: nowMs, count: count)); }
+      return copyWith(episodeCount: count, episodeCheckedAt: nowMs,
+          updateLog: log.length > 90 ? log.sublist(log.length - 90) : log);
+    }
+    return copyWith(episodeCount: count, episodeCheckedAt: nowMs);
+  }
+
   Map<String, dynamic> toJson() => {
     'vodKey': vodKey,
     'siteKey': siteKey,
@@ -462,6 +520,9 @@ class FavoriteItem {
     'remarks': remarks,
     'year': year,
     'addedAt': addedAt,
+    'episodeCount': episodeCount,
+    'episodeCheckedAt': episodeCheckedAt,
+    'updateLog': [for (final e in updateLog) {'at': e.at, 'count': e.count}],
   };
 
   factory FavoriteItem.fromJson(Map<String, dynamic> json) {
@@ -480,6 +541,15 @@ class FavoriteItem {
       addedAt: json['addedAt'] is num
           ? (json['addedAt'] as num).toInt()
           : DateTime.now().millisecondsSinceEpoch,
+      episodeCount: json['episodeCount'] is num
+          ? (json['episodeCount'] as num).toInt() : 0,
+      episodeCheckedAt: json['episodeCheckedAt'] is num
+          ? (json['episodeCheckedAt'] as num).toInt() : 0,
+      updateLog: json['updateLog'] is List
+          ? [for (final e in json['updateLog'] as List)
+              if (e is Map && e['at'] is num && e['count'] is num)
+                (at: (e['at'] as num).toInt(), count: (e['count'] as num).toInt())]
+          : const [],
     );
   }
 }

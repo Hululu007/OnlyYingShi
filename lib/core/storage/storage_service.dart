@@ -764,6 +764,27 @@ class StorageService {
     );
   }
 
+  /// v1.4.8: persist an episode-count check for a favorited show.
+  /// Returns true when an update was detected (count increased).
+  Future<bool> recordFavoriteEpisodeCheck(
+      String vodKey, int count, {int? nowMs, String? remarks}) async {
+    final list = getFavorites().toList();
+    final i = list.indexWhere((e) => e.vodKey == vodKey);
+    if (i < 0) return false;
+    final before = list[i];
+    var after = before.withEpisodeCheck(
+        count, nowMs ?? DateTime.now().millisecondsSinceEpoch);
+    if (remarks != null && remarks.isNotEmpty) {
+      after = after.copyWith(remarks: remarks);
+    }
+    list[i] = after;
+    await _requirePrefs.setString(_kFavoritesJson,
+        jsonEncode(list.map((e) => e.toJson()).toList()));
+    return after.updateLog.length != before.updateLog.length ||
+        (after.updateLog.isNotEmpty && before.updateLog.isNotEmpty &&
+            after.updateLog.last.count != before.updateLog.last.count);
+  }
+
   Future<bool> toggleFavorite(FavoriteItem item) async {
     if (isFavorite(item.siteKey, item.vodId)) {
       await removeFavorite(item.siteKey, item.vodId);

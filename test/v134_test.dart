@@ -17,7 +17,7 @@ void main() {
   });
   test('v1.3.4 tracking real stats calendar segments', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    for (final k in ['观影时光', '追剧日历', '在看 (', '待看 (', '收藏 (', '历史 (']) {
+    for (final k in ['观影时光', '在看 (', '待看 (', '收藏 (', '历史 (']) {
       expect(s.contains(k), isTrue, reason: k);
     }
     final now = DateTime(2026, 12, 29);

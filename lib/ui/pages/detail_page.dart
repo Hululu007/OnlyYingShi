@@ -465,6 +465,15 @@ class _DetailPageState extends State<DetailPage> {
           _selectedChunkIndex = 0;
         }
       });
+      // v1.4.8: opening a favorited show's detail also runs the
+      // episode-count check, so updates are caught outside 追剧 too.
+      if (widget.sourceManager.storage.isFavorite(_vod.siteKey, _vod.id)) {
+        final count = FavoriteItem.episodeCountOf(_vod);
+        if (count > 0) {
+          widget.sourceManager.storage.recordFavoriteEpisodeCheck(
+              _vod.vodKey, count, remarks: _vod.remarks);
+        }
+      }
       if (_vod.playSources.isEmpty) _startSameTitleSearch();
     } catch (e) {
       if (mounted) {
@@ -623,6 +632,10 @@ class _DetailPageState extends State<DetailPage> {
         remarks: _vod.remarks,
         year: _vod.year,
         addedAt: DateTime.now().millisecondsSinceEpoch,
+        // v1.4.8 baseline snapshot at favorite time; later increases
+        // are detected as update days (no fake update today).
+        episodeCount: FavoriteItem.episodeCountOf(_vod),
+        episodeCheckedAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
     if (!mounted) return;

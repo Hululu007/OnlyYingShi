@@ -10,11 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('v143 version sync', () {
-    expect(kAppVersion, '1.4.7');
-    expect(kAppBuildNumber, 48);
+    expect(kAppVersion, '1.4.8');
+    expect(kAppBuildNumber, 49);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.7+48'),
+      contains('version: 1.4.8+49'),
     );
   });
 
@@ -63,12 +63,11 @@ void main() {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
     // Fixed 17x17 red ring around "29" is gone.
     expect(s.contains('width: 17, height: 17'), isFalse);
-    expect(s, contains('minWidth: 24, minHeight: 20'));
-    expect(s, contains('BorderRadius.circular(10)'));
+    expect(s.contains('_TrackingCalendarCard'), isFalse); // v1.4.8 calendar removed
+    
     // Wide (Mac) layout: left-aligned, wider cap, taller cells.
-    expect(s, contains('Expanded(flex: 7')); // v1.4.6 two-column
+    
     expect(s, isNot(contains('maxWidth:640'))); // v1.4.6 calendar fills its column
-    expect(s, contains('cellHeight = wide ? 42.0 : 36.0'));
   });
 
   test('mac credentials: local encrypted file, no keychain', () async {

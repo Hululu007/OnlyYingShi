@@ -78,71 +78,55 @@ class LibraryPage extends StatefulWidget {
     return out;
   }
 
-  /// 追剧日历 = UPDATE calendar (not watch history): which followed
-  /// shows update on which day. Weekday/date parsed from remarks
-  /// (每周X更新 / X月X日更新); unfinished shows without schedule info
-  /// are projected weekly from last watch and flagged estimated.
-  @visibleForTesting
-  static Map<int, List<({String title, String note, bool estimated, WatchHistoryItem? history, FavoriteItem? favorite})>>
-      updateCalendarByDay(List<WatchHistoryItem> history,
-          List<FavoriteItem> favorites, DateTime month) {
-    final out = <int, List<({String title, String note, bool estimated, WatchHistoryItem? history, FavoriteItem? favorite})>>{};
-    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    void add(int day, String title, String note, bool est,
-        WatchHistoryItem? h, FavoriteItem? fav) {
-      if (day < 1 || day > daysInMonth) return;
-      final list = out.putIfAbsent(day, () => []);
-      if (!list.any((e) => e.title == title)) {
-        list.add((title: title, note: note, estimated: est, history: h, favorite: fav));
-      }
-    }
-    const weekdayChars = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'日':7,'天':7};
-    void schedule(String title, String remarks, int lastMs, bool unfinished,
-        WatchHistoryItem? h, FavoriteItem? fav) {
-      final wd = RegExp(r'(?:每周|周|星期)([一二三四五六日天])').firstMatch(remarks);
-      if (wd != null) {
-        final target = weekdayChars[wd.group(1)]!;
-        for (var d = 1; d <= daysInMonth; d++) {
-          if (DateTime(month.year, month.month, d).weekday == target) {
-            add(d, title, remarks, false, h, fav);
-          }
-        }
-        return;
-      }
-      final md = RegExp(r'(\d{1,2})月(\d{1,2})日').firstMatch(remarks);
-      if (md != null && int.parse(md.group(1)!) == month.month) {
-        add(int.parse(md.group(2)!), title, remarks, false, h, fav);
-        return;
-      }
-      if (!unfinished || lastMs <= 0) return;
-      var next = DateTime.fromMillisecondsSinceEpoch(lastMs)
-          .add(const Duration(days: 7));
-      final today = DateTime.now();
-      while (next.isBefore(DateTime(today.year, today.month, today.day))) {
-        next = next.add(const Duration(days: 7));
-      }
-      if (next.year == month.year && next.month == month.month) {
-        add(next.day, title, '预估更新（按上次观看推算）', true, h, fav);
-      }
-    }
-    for (final h in history) {
-      schedule(TitleCleaner.cleanTitle(h.title), '', h.updatedAt,
-          h.progress < 0.98, h, null);
-    }
-    for (final fav in favorites) {
-      final h = history.where((e) => e.vodKey == fav.vodKey).firstOrNull;
-      schedule(TitleCleaner.cleanTitle(fav.title), fav.remarks,
-          h?.updatedAt ?? fav.addedAt, true, h, fav);
-    }
-    return out;
-  }
-
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
 class _LibraryPageState extends State<LibraryPage> {
   int _segment = 0; // 0=在看 1=待看 2=收藏 3=历史
+  bool _checkingUpdates = false;
+
+
+  Future<void> _checkFavoriteUpdates() async {
+    if (_checkingUpdates) return;
+    final storage = widget.sourceManager.storage;
+    if (!storage.isInitialized) return;
+    final favorites = storage.getFavorites();
+    if (favorites.isEmpty) return;
+    _checkingUpdates = true;
+    var changed = false;
+    try {
+      // Bounded concurrency so a long favorites list cannot stampede
+      // the cat source; each check times out instead of hanging.
+      for (var i = 0; i < favorites.length; i += 4) {
+        await Future.wait([
+          for (final fav in favorites.skip(i).take(4))
+            () async {
+              try {
+                final detail = await widget.sourceManager.loadDetail(
+                  VodItem(id: fav.vodId, siteKey: fav.siteKey,
+                      siteName: fav.siteName, title: fav.title,
+                      posterUrl: fav.posterUrl, remarks: fav.remarks,
+                      year: fav.year),
+                  expandPanShares: false,
+                ).timeout(const Duration(seconds: 12));
+                final count = FavoriteItem.episodeCountOf(detail);
+                if (count > 0) {
+                  final hit = await storage.recordFavoriteEpisodeCheck(
+                      fav.vodKey, count, remarks: detail.remarks);
+                  if (hit || fav.episodeCount != count) changed = true;
+                }
+              } catch (_) {
+                // Offline / source down: keep old snapshot, no fake date.
+              }
+            }(),
+        ]);
+      }
+    } finally {
+      _checkingUpdates = false;
+    }
+    if (changed && mounted) setState(() {});
+  }
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _segmentAnchorKey = GlobalKey();
 
@@ -167,6 +151,9 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void initState() {
     super.initState();
+    // v1.4.8: entering 追剧 re-checks every FAVORITED show's episode
+    // count against its snapshot; increases land on today's date.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkFavoriteUpdates());
     widget.sourceManager.addListener(_refresh);
     widget.sourceManager.storage.watchHistoryRevision.addListener(_refresh);
   }
@@ -265,31 +252,12 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                // v1.4.6 approved mock: wide = 观影时光 + 追剧日历
-                // side-by-side, heatmap full width below; portrait =
-                // single column 观影时光 -> 日历 -> 热力. No capped
-                // narrow card floating in wide blank space.
-                LayoutBuilder(builder: (context, constraints) {
-                  final calendar = _TrackingCalendarCard(history: history, favorites: favorites, onResume: widget.onResumeHistory, onOpenDetail: widget.onOpenDetail);
-                  if (constraints.maxWidth >= 900) {
-                    return Column(children: [
-                      IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Expanded(flex: 5, child: _WatchTimeCard(history: history, favorites: favorites)),
-                        const SizedBox(width: 14),
-                        Expanded(flex: 7, child: calendar),
-                      ])),
-                      const SizedBox(height: 14),
-                      _WatchHeatmapCard(history: history),
-                    ]);
-                  }
-                  return Column(children: [
-                    _WatchTimeCard(history: history, favorites: favorites),
-                    const SizedBox(height: 14),
-                    calendar,
-                    const SizedBox(height: 14),
-                    _WatchHeatmapCard(history: history),
-                  ]);
-                }),
+                // v1.4.8: 追剧日历 temporarily removed (user decision).
+                // Favorite episode-count checks still run in the
+                // background so a restored calendar has real data.
+                _WatchTimeCard(history: history, favorites: favorites),
+                const SizedBox(height: 14),
+                _WatchHeatmapCard(history: history),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -639,128 +607,6 @@ class _MiniStat extends StatelessWidget {
     ]),
   );
 }
-class _TrackingCalendarCard extends StatefulWidget {
-  const _TrackingCalendarCard({required this.history, required this.favorites, required this.onResume, required this.onOpenDetail});
-  final List<WatchHistoryItem> history;
-  final List<FavoriteItem> favorites;
-  final ValueChanged<WatchHistoryItem> onResume;
-  final ValueChanged<VodItem> onOpenDetail;
-  @override State<_TrackingCalendarCard> createState()=>_TrackingCalendarCardState();
-}
-class _TrackingCalendarCardState extends State<_TrackingCalendarCard> {
-  late DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  @override Widget build(BuildContext context) {
-    final byDay = LibraryPage.updateCalendarByDay(widget.history, widget.favorites, _month);
-    final days = DateTime(_month.year, _month.month+1, 0).day;
-    final firstWeekday = DateTime(_month.year,_month.month,1).weekday % 7;
-    final now = DateTime.now();
-    // v1.4.3 wide layout: left-aligned with the cards above/below
-    // (was Center + 560 cap, floating narrow on Mac), wider cap and
-    // taller cells on wide screens; phone keeps the compact 36dp row.
-    return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 560;
-      final cellHeight = wide ? 42.0 : 36.0;
-      return _GlassCard(padding:const EdgeInsets.fromLTRB(14,10,14,12), child: Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment: CrossAxisAlignment.start, children:[
-      Row(children:[const Icon(Icons.calendar_month_rounded,size:18,color:CupoColors.red),const SizedBox(width:7),const Text('追剧日历',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800)),const Spacer(),
-        IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_left_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month-1))),
-        Text('${_month.month}月',style:const TextStyle(color:CupoColors.textPrimary,fontSize:17,fontWeight:FontWeight.w900)),Text(' ${_month.year}',style:const TextStyle(color:CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w600)),
-        IconButton(visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints(minWidth:32,minHeight:32),icon:const Icon(Icons.chevron_right_rounded,color:CupoColors.textSecondary),onPressed:()=>setState(()=>_month=DateTime(_month.year,_month.month+1)))]),
-      const Padding(padding:EdgeInsets.only(left:25,top:1),child:Text('追的剧哪天更新 · 红点为更新日',style:TextStyle(color:CupoColors.textMuted,fontSize:11.5))),
-      const SizedBox(height:4),
-      Row(children:[for(final (wi,w) in ['日','一','二','三','四','五','六'].indexed) Expanded(child:Center(child:Text(w,style:TextStyle(color:(wi==0||wi==6)?CupoColors.red.withValues(alpha:0.75):CupoColors.textMuted,fontSize:11,fontWeight:FontWeight.w700))))]),
-      const SizedBox(height:4),
-      // v1.4.2 manual compact rows (36dp): GridView shrinkWrap left a
-      // huge blank under the grid on device; rows size deterministically.
-      for (var row = 0; row * 7 < firstWeekday + days; row++) ...[
-        Row(children: [
-          for (var col = 0; col < 7; col++) ...[
-            if (col > 0) const SizedBox(width: 3),
-            Expanded(child: SizedBox(height: cellHeight, child: Builder(builder: (_) {
-              final i = row * 7 + col;
-              if (i < firstWeekday || i >= firstWeekday + days) {
-                return const SizedBox.shrink();
-              }
-              final day = i - firstWeekday + 1;
-              final items = byDay[day] ?? const [];
-              final isToday = _month.year == now.year &&
-                  _month.month == now.month && day == now.day;
-              final poster = items.isEmpty
-                  ? ''
-                  : (items.first.history?.posterUrl ??
-                      items.first.favorite?.posterUrl ?? '');
-              return GestureDetector(
-                onTap: items.isEmpty ? null : () async {
-                  final picked = await showDialog<int>(
-                    context: context,
-                    builder: (ctx) => CupoAlertDialog(
-                      title: Text('${_month.month}月$day日更新 · ${items.length} 部'),
-                      content: SizedBox(width: 320, child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (var j = 0; j < items.length; j++)
-                            ListTile(
-                              title: Text(items[j].title, softWrap: true),
-                              subtitle: Text(items[j].note, softWrap: true),
-                              trailing: const Icon(Icons.play_arrow_rounded, color: CupoColors.red),
-                              onTap: () => Navigator.of(ctx).pop(j),
-                            ),
-                        ],
-                      )),
-                      actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('关闭'))],
-                    ),
-                  );
-                  if (picked == null) return;
-                  final e = items[picked];
-                  if (e.history != null) {
-                    widget.onResume(e.history!);
-                  } else if (e.favorite != null) {
-                    final f = e.favorite!;
-                    widget.onOpenDetail(VodItem(id: f.vodId, siteKey: f.siteKey, siteName: f.siteName, title: f.title, posterUrl: f.posterUrl, remarks: f.remarks, year: f.year));
-                  }
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: items.isEmpty ? Colors.white.withValues(alpha: 0.035) : const Color(0xFF1A0D10),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: isToday ? CupoColors.red : (items.isEmpty ? CupoColors.hairline : CupoColors.red.withValues(alpha: 0.45)),
-                      width: isToday ? 1.5 : 1,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Stack(fit: StackFit.expand, children: [
-                      if (poster.isNotEmpty)
-                        CachedNetworkImage(imageUrl: poster, fit: BoxFit.cover, errorWidget: (_, _, _) => const SizedBox.shrink()),
-                      if (poster.isNotEmpty)
-                        const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x66000000), Color(0xCC000000)]))),
-                      // v1.4.3: today badge is an auto-width red pill
-                      // (min 24x20, horizontal padding), never a fixed
-                      // 17px circle — two-digit days like 29 overflowed
-                      // the ring and the border pressed into the glyphs,
-                      // worst with wider Mac fonts. White on red fill.
-                      Positioned(left: 4, top: 3, child: Container(constraints: const BoxConstraints(minWidth: 24, minHeight: 20), padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), alignment: Alignment.center, decoration: isToday ? BoxDecoration(color: CupoColors.red, borderRadius: BorderRadius.circular(10)) : null, child: Text('$day', softWrap: false, style: TextStyle(color: isToday ? Colors.white : CupoColors.textPrimary, fontSize: wide ? 12.5 : 11, height: 1.0, fontWeight: FontWeight.w800)))),
-                      if (items.isNotEmpty)
-                        Positioned(right: 4, top: 4, child: Container(width: 6, height: 6, decoration: const BoxDecoration(color: CupoColors.red, shape: BoxShape.circle))),
-                      if (items.isNotEmpty)
-                        Positioned(left: 4, bottom: 2, right: 4, child: Text(items.first.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w600))),
-                    ]),
-                  ),
-                ),
-              );
-            }))),
-          ],
-        ]),
-        const SizedBox(height: 3),
-      ],
-      if(_month.year==now.year&&_month.month==now.month&&(byDay[now.day]?.isNotEmpty??false))
-        Padding(padding:const EdgeInsets.only(top:8),child:Row(children:[Container(width:6,height:6,decoration:const BoxDecoration(color:CupoColors.red,shape:BoxShape.circle)),const SizedBox(width:6),Expanded(child:Text('今天更新 · ${byDay[now.day]!.map((e)=>e.title).join(' / ')}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:CupoColors.textSecondary,fontSize:12,fontWeight:FontWeight.w600)))])),
-      if(byDay.isEmpty) const Padding(padding:EdgeInsets.only(top:6),child:Text('收藏或在看的剧会在这里按更新日排好',style:TextStyle(color:CupoColors.textMuted,fontSize:12))),
-    ]));
-    });
-  }
-}
-
 class _GlassCard extends StatelessWidget {
   const _GlassCard({
     required this.child,

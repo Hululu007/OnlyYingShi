@@ -3,22 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 void main() {
   test('v1.4.6 version sync', () {
-    expect(kAppVersion, '1.4.7');
-    expect(kAppBuildNumber, 48);
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.7+48'));
+    expect(kAppVersion, '1.4.8');
+    expect(kAppBuildNumber, 49);
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.8+49'));
   });
-  test('track wide two-column portrait single no blank caps', () {
+  test('track page calendar removed v1.4.8, watch+heatmap remain', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(s, contains('constraints.maxWidth >= 900'));
-    expect(s, contains('Expanded(flex: 5'));
-    expect(s, contains('Expanded(flex: 7'));
-    expect(s, isNot(contains('maxWidth:640')));
-    expect(s, contains('min(32.0'));
+    expect(s.contains('_TrackingCalendarCard'), isFalse);
+    expect(s, contains('_WatchTimeCard'));
+    expect(s, contains('_WatchHeatmapCard'));
     expect(s, contains('_MiniStat'));
-    // portrait order watch -> calendar -> heatmap in the else branch
-    final elsePart = s.substring(s.indexOf('return Column(children: [\n                    _WatchTimeCard'));
-    expect(elsePart.indexOf('_WatchTimeCard') < elsePart.indexOf('calendar,'), isTrue);
-    expect(elsePart.indexOf('calendar,') < elsePart.indexOf('_WatchHeatmapCard'), isTrue);
   });
 
   test('pan qr page obsidian red glass wide two-column', () {
