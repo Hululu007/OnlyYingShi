@@ -50,4 +50,14 @@ void main() {
     final aeTile = s.substring(s.indexOf('player_kernel_ae'));
     expect(aeTile.substring(0, 1600).contains('nativeEdr'), isFalse);
   });
+  test('mac config center native QR in-app, never browser', () {
+    for (final fp in [
+      'lib/ui/pages/settings_page.dart',
+      'lib/ui/shell/cupo_shell.dart',
+    ]) {
+      final s = File(fp).readAsStringSync();
+      expect(s, contains('!BundleWebPage.supportsEmbeddedWebView'), reason: fp);
+      expect(s, contains('BundleConfigCenterPage('), reason: fp);
+    }
+  });
 }

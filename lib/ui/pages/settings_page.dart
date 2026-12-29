@@ -630,9 +630,7 @@ class SettingsPageState extends State<SettingsPage> {
       );
     } catch (e) {
       if (mounted) {
-        _toast(
-          '打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}',
-        );
+        _toast('打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}');
       }
       return;
     }
@@ -664,9 +662,7 @@ class SettingsPageState extends State<SettingsPage> {
           install.entryUrl,
         );
         if (!res.usable) {
-          throw FormatException(
-            res.warnings.firstOrNull ?? '本地包未解析出可用站源',
-          );
+          throw FormatException(res.warnings.firstOrNull ?? '本地包未解析出可用站源');
         }
         return (install: install, res: res);
       });
@@ -1126,9 +1122,7 @@ class SettingsPageState extends State<SettingsPage> {
       );
     } catch (e) {
       if (mounted) {
-        _toast(
-          '打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}',
-        );
+        _toast('打开文件选择失败：${HttpClient.redactCredentialsInText('$e')}');
       }
       return;
     }
@@ -1386,7 +1380,13 @@ class SettingsPageState extends State<SettingsPage> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) =>
-              url.startsWith('${BundleHostGraft.configCenterFallbackScheme}://')
+              url.startsWith(
+                    '${BundleHostGraft.configCenterFallbackScheme}://',
+                  ) ||
+                  // Mac/desktop has no embedded WebView: use the
+                  // native QR config center in-app, never jump to
+                  // the system browser.
+                  !BundleWebPage.supportsEmbeddedWebView
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,
@@ -1731,632 +1731,638 @@ class SettingsPageState extends State<SettingsPage> {
                 onTap: () => setState(() => _playerSubgroup = null),
               ),
             if (_playerSubgroup == 'picture')
-            SettingsSwitchRow(
-              icon: Icons.image_search_rounded,
-              title: '启用豆瓣免 Key 高清剧照刮削',
-              subtitle: '自动拉取 16:9 横版剧照、评分与简介，本地磁盘缓存 30 天',
-              value: initialized ? storage.doubanScrapeEnabled : true,
-              onChanged: (v) async {
-                await storage.setDoubanScrapeEnabled(v);
-                if (mounted) setState(() {});
-              },
-            ),
-            if (_playerSubgroup == 'picture')
-            SettingsCustomRow(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: CupoTvTextField(
-                      controller: _tmdbController,
-                      decoration: const InputDecoration(
-                        labelText: '可选 TMDB API Key / Bearer Token',
-                        hintText: '留空则纯免 Key 走豆瓣高清剧照（按确定编辑）',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: () async {
-                      await storage.setTmdbToken(_tmdbController.text.trim());
-                      _toast('TMDB 配置已保存');
-                    },
-                    child: const Text('保存'),
-                  ),
-                ],
+              SettingsSwitchRow(
+                icon: Icons.image_search_rounded,
+                title: '启用豆瓣免 Key 高清剧照刮削',
+                subtitle: '自动拉取 16:9 横版剧照、评分与简介，本地磁盘缓存 30 天',
+                value: initialized ? storage.doubanScrapeEnabled : true,
+                onChanged: (v) async {
+                  await storage.setDoubanScrapeEnabled(v);
+                  if (mounted) setState(() {});
+                },
               ),
-            ),
             if (_playerSubgroup == 'picture')
-            SettingsRow(
-              icon: Icons.cleaning_services_outlined,
-              title: '清空剧照缓存',
-              subtitle: '清除本地缓存的剧照、评分与简介，下次自动重新刮削',
-              value: '$_metaCacheCount 条',
-              onTap: () async {
-                await widget.sourceManager.mediaMetaService.clearAllCache();
-                if (mounted) {
-                  setState(() => _metaCacheCount = 0);
-                  _toast('已清空全部本地剧照缓存');
-                }
-              },
-            ),
-
-            if (_playerSubgroup == 'kernel')
-            SettingsRow(
-              key: const ValueKey('settings_playback_kernel_row'),
-              icon: Icons.memory_rounded,
-              title: '播放内核',
-              subtitle: Platform.isAndroid
-                  ? 'MPV / ExoPlayer（Media3）双内核，播放界面「内核」切换'
-                  : Platform.isIOS || Platform.isMacOS
-                  ? (AeKernel.isSupported(
-                        isIOS: Platform.isIOS,
-                        isMacOS: Platform.isMacOS,
-                        osVersion: Platform.operatingSystemVersion,
-                      )
-                      ? 'AetherEngine（ae）当前系统可用，播放界面「内核」切换，不兼容自动回退 MPV'
-                      : '当前系统过旧无 AetherEngine（需 iOS 17.4 / macOS 14.4+），自动回退 MPV')
-                  : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
-              value: storage.playerKernel == 'exoplayer'
-                  ? 'ExoPlayer'
-                  : storage.playerKernel == 'ae'
-                  ? 'AetherEngine'
-                  : 'MPV',
-              onTap: _showKernelInfo,
-            ),
-            if (_playerSubgroup == 'kernel')
-            SettingsSwitchRow(
-              icon: Icons.speed_rounded,
-              title: '启用 GPU 硬件解码 (VideoToolbox / D3D11 / MediaCodec)',
-              value: initialized ? storage.hardwareDecode : true,
-              onChanged: (v) async {
-                await storage.setHardwareDecode(v);
-                if (mounted) setState(() {});
-              },
-            ),
-            if (_playerSubgroup == 'gesture')
-            ListenableBuilder(
-              listenable: sync,
-              builder: (context, _) {
-                final enabled = initialized && storage.lanHistorySyncEnabled;
-                final count = sync.onlinePeerCount;
-                return Row(
+              SettingsCustomRow(
+                child: Row(
                   children: [
                     Expanded(
-                      child: SettingsSwitchRow(
-                        icon: Icons.sync_rounded,
-                        title: '局域网自动同步观看进度',
-                        subtitle: !enabled
-                            ? '同 Wi-Fi 下自动双向同步观影历史与续播进度'
-                            : count == 0
-                            ? '等待发现同 Wi-Fi 设备'
-                            : '已发现 $count 台局域网设备',
-                        value: enabled,
-                        onChanged: sync.setEnabled,
+                      child: CupoTvTextField(
+                        controller: _tmdbController,
+                        decoration: const InputDecoration(
+                          labelText: '可选 TMDB API Key / Bearer Token',
+                          hintText: '留空则纯免 Key 走豆瓣高清剧照（按确定编辑）',
+                        ),
                       ),
                     ),
-                    TextButton(
-                      onPressed: !enabled || sync.isSyncing
-                          ? null
-                          : () async {
-                              await sync.start();
-                              final synced = await sync.syncNow();
-                              if (!mounted) return;
-                              _toast(
-                                synced > 0
-                                    ? '已同步 $synced 台设备'
-                                    : sync.onlinePeerCount == 0
-                                    ? '等待发现同 Wi-Fi 设备'
-                                    : '同步未成功，请检查网络',
-                              );
-                            },
-                      child: Text(sync.isSyncing ? '同步中' : '立即同步'),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await storage.setTmdbToken(_tmdbController.text.trim());
+                        _toast('TMDB 配置已保存');
+                      },
+                      child: const Text('保存'),
                     ),
                   ],
-                );
-              },
-            ),
-            if (_playerSubgroup == 'kernel')
-            SettingsCustomRow(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.fast_forward_rounded,
-                    size: 19,
-                    color: CupoColors.red,
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    '默认倍速',
-                    style: TextStyle(
-                      color: CupoColors.textPrimary,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.end,
-                        children: [
-                          for (final rate in const [1.0, 1.25, 1.5, 2.0])
-                            CupoFocusPill(
-                              label: '${rate}x',
-                              selected:
-                                  initialized &&
-                                  (storage.defaultSpeed - rate).abs() < 0.01,
-                              fontSize: 12,
-                              borderRadius: 10,
-                              backgroundColor: CupoColors.surfaceElevated,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              onSelect: () async {
-                                await storage.setDefaultSpeed(rate);
-                                if (mounted) setState(() {});
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
             if (_playerSubgroup == 'picture')
-            SettingsCustomRow(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Icon(
-                    Icons.aspect_ratio_rounded,
-                    size: 19,
-                    color: CupoColors.red,
-                  ),
-                  const SizedBox(width: 12),
-                  const Text(
-                    '默认画面比例',
-                    style: TextStyle(
-                      color: CupoColors.textPrimary,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.end,
-                        children: [
-                          for (final spec in PlayerAspectSpec.cycleOrder)
-                            CupoFocusPill(
-                              label: spec.shortLabel,
-                              selected:
-                                  initialized &&
-                                  storage.aspectRatioMode == spec.id,
-                              fontSize: 12,
-                              borderRadius: 10,
-                              backgroundColor: CupoColors.surfaceElevated,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              onSelect: () async {
-                                await storage.setAspectRatioMode(spec.id);
-                                await storage.setStringSetting(
-                                  PlayerSettingKeys.aspectFill,
-                                  PlayerSettings.specIdToAspectFill(spec.id),
+              SettingsRow(
+                icon: Icons.cleaning_services_outlined,
+                title: '清空剧照缓存',
+                subtitle: '清除本地缓存的剧照、评分与简介，下次自动重新刮削',
+                value: '$_metaCacheCount 条',
+                onTap: () async {
+                  await widget.sourceManager.mediaMetaService.clearAllCache();
+                  if (mounted) {
+                    setState(() => _metaCacheCount = 0);
+                    _toast('已清空全部本地剧照缓存');
+                  }
+                },
+              ),
+
+            if (_playerSubgroup == 'kernel')
+              SettingsRow(
+                key: const ValueKey('settings_playback_kernel_row'),
+                icon: Icons.memory_rounded,
+                title: '播放内核',
+                subtitle: Platform.isAndroid
+                    ? 'MPV / ExoPlayer（Media3）双内核，播放界面「内核」切换'
+                    : Platform.isIOS || Platform.isMacOS
+                    ? (AeKernel.isSupported(
+                            isIOS: Platform.isIOS,
+                            isMacOS: Platform.isMacOS,
+                            osVersion: Platform.operatingSystemVersion,
+                          )
+                          ? 'AetherEngine（ae）当前系统可用，播放界面「内核」切换，不兼容自动回退 MPV'
+                          : '当前系统过旧无 AetherEngine（需 iOS 17.4 / macOS 14.4+），自动回退 MPV')
+                    : '当前 MPV；AetherEngine（ae）仅支持苹果平台，本平台维持 MPV',
+                value: storage.playerKernel == 'exoplayer'
+                    ? 'ExoPlayer'
+                    : storage.playerKernel == 'ae'
+                    ? 'AetherEngine'
+                    : 'MPV',
+                onTap: _showKernelInfo,
+              ),
+            if (_playerSubgroup == 'kernel')
+              SettingsSwitchRow(
+                icon: Icons.speed_rounded,
+                title: '启用 GPU 硬件解码 (VideoToolbox / D3D11 / MediaCodec)',
+                value: initialized ? storage.hardwareDecode : true,
+                onChanged: (v) async {
+                  await storage.setHardwareDecode(v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            if (_playerSubgroup == 'gesture')
+              ListenableBuilder(
+                listenable: sync,
+                builder: (context, _) {
+                  final enabled = initialized && storage.lanHistorySyncEnabled;
+                  final count = sync.onlinePeerCount;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: SettingsSwitchRow(
+                          icon: Icons.sync_rounded,
+                          title: '局域网自动同步观看进度',
+                          subtitle: !enabled
+                              ? '同 Wi-Fi 下自动双向同步观影历史与续播进度'
+                              : count == 0
+                              ? '等待发现同 Wi-Fi 设备'
+                              : '已发现 $count 台局域网设备',
+                          value: enabled,
+                          onChanged: sync.setEnabled,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: !enabled || sync.isSyncing
+                            ? null
+                            : () async {
+                                await sync.start();
+                                final synced = await sync.syncNow();
+                                if (!mounted) return;
+                                _toast(
+                                  synced > 0
+                                      ? '已同步 $synced 台设备'
+                                      : sync.onlinePeerCount == 0
+                                      ? '等待发现同 Wi-Fi 设备'
+                                      : '同步未成功，请检查网络',
                                 );
-                                if (mounted) setState(() {});
                               },
-                            ),
-                        ],
+                        child: Text(sync.isSyncing ? '同步中' : '立即同步'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            if (_playerSubgroup == 'kernel')
+              SettingsCustomRow(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.fast_forward_rounded,
+                      size: 19,
+                      color: CupoColors.red,
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      '默认倍速',
+                      style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 14,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            for (final rate in const [1.0, 1.25, 1.5, 2.0])
+                              CupoFocusPill(
+                                label: '${rate}x',
+                                selected:
+                                    initialized &&
+                                    (storage.defaultSpeed - rate).abs() < 0.01,
+                                fontSize: 12,
+                                borderRadius: 10,
+                                backgroundColor: CupoColors.surfaceElevated,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                onSelect: () async {
+                                  await storage.setDefaultSpeed(rate);
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             if (_playerSubgroup == 'picture')
-            _choiceSettingRow(
-              icon: Icons.aspect_ratio_rounded,
-              title: '画面填充 / 调整比例',
-              subtitle: '视频画面适配方式，播放页切换画面也会同步到这里',
-              settingKey: 'player.aspect_fill',
-              options: const {
-                'fit': '适应屏幕',
-                'fill': '填充裁剪',
-                'stretch': '拉伸铺满',
-                'original': '原始比例',
-              },
-              defaultValue: 'fit',
-              currentOverride:
-                  initialized &&
-                      !storage.hasSetting(PlayerSettingKeys.aspectFill)
-                  ? PlayerSettings.specIdToAspectFill(storage.aspectRatioMode)
-                  : null,
-              onPicked: (picked) => storage.setAspectRatioMode(
-                PlayerSettings.aspectFillToSpecId(picked),
+              SettingsCustomRow(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.aspect_ratio_rounded,
+                      size: 19,
+                      color: CupoColors.red,
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      '默认画面比例',
+                      style: TextStyle(
+                        color: CupoColors.textPrimary,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            for (final spec in PlayerAspectSpec.cycleOrder)
+                              CupoFocusPill(
+                                label: spec.shortLabel,
+                                selected:
+                                    initialized &&
+                                    storage.aspectRatioMode == spec.id,
+                                fontSize: 12,
+                                borderRadius: 10,
+                                backgroundColor: CupoColors.surfaceElevated,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                onSelect: () async {
+                                  await storage.setAspectRatioMode(spec.id);
+                                  await storage.setStringSetting(
+                                    PlayerSettingKeys.aspectFill,
+                                    PlayerSettings.specIdToAspectFill(spec.id),
+                                  );
+                                  if (mounted) setState(() {});
+                                },
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             if (_playerSubgroup == 'picture')
-            _boolSettingRow(
-              icon: Icons.screen_rotation_rounded,
-              title: '优先横屏播放',
-              subtitle: '进入播放页自动横屏，退出恢复',
-              settingKey: 'player.prefer_landscape',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.subtitles_rounded,
-              title: '字幕大小',
-              subtitle: '外挂/内封字幕字号档位，与播放页字幕缩放同步',
-              settingKey: 'player.subtitle_size',
-              options: const {
-                'small': '小',
-                'medium': '中',
-                'large': '大',
-                'xlarge': '特大',
-              },
-              defaultValue: 'medium',
-              currentOverride:
-                  initialized &&
-                      !storage.hasSetting(PlayerSettingKeys.subtitleSize)
-                  ? PlayerSettings.subtitleScaleToSizeKey(storage.subtitleScale)
-                  : null,
-              onPicked: (picked) => storage.setSubtitleScale(
-                PlayerSettings.subtitleSizeScale(picked),
+              _choiceSettingRow(
+                icon: Icons.aspect_ratio_rounded,
+                title: '画面填充 / 调整比例',
+                subtitle: '视频画面适配方式，播放页切换画面也会同步到这里',
+                settingKey: 'player.aspect_fill',
+                options: const {
+                  'fit': '适应屏幕',
+                  'fill': '填充裁剪',
+                  'stretch': '拉伸铺满',
+                  'original': '原始比例',
+                },
+                defaultValue: 'fit',
+                currentOverride:
+                    initialized &&
+                        !storage.hasSetting(PlayerSettingKeys.aspectFill)
+                    ? PlayerSettings.specIdToAspectFill(storage.aspectRatioMode)
+                    : null,
+                onPicked: (picked) => storage.setAspectRatioMode(
+                  PlayerSettings.aspectFillToSpecId(picked),
+                ),
               ),
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.opacity_rounded,
-              title: '字幕透明度',
-              subtitle: '字幕文字不透明度',
-              settingKey: 'player.subtitle_opacity',
-              options: const {'100': '100%', '85': '85%', '70': '70%'},
-              defaultValue: '100',
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.format_color_text_rounded,
-              title: '字幕颜色',
-              subtitle: '字幕文字颜色（播放页覆盖层与内核渲染同步）',
-              settingKey: 'player.subtitle_color',
-              options: const {
-                'white': '白色',
-                'yellow': '黄色',
-                'cyan': '青色',
-                'green': '绿色',
-              },
-              defaultValue: 'white',
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.border_color_rounded,
-              title: '字幕描边',
-              subtitle: '字幕文字描边粗细',
-              settingKey: 'player.subtitle_border',
-              options: const {'none': '无描边', 'thin': '细描边', 'thick': '粗描边'},
-              defaultValue: 'thin',
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.rectangle_rounded,
-              title: '字幕底框',
-              subtitle: '字幕文字背景框',
-              settingKey: 'player.subtitle_background',
-              options: const {
-                'none': '无底框',
-                'translucent': '半透明黑',
-                'solid': '不透明黑',
-              },
-              defaultValue: 'none',
-            ),
-            if (_playerSubgroup == 'audio')
-            _choiceSettingRow(
-              icon: Icons.vertical_align_bottom_rounded,
-              title: '字幕底部位置',
-              subtitle: '字幕距画面底部的距离，与播放页字幕位置同步',
-              settingKey: 'player.subtitle_bottom',
-              options: const {'low': '靠下', 'default': '默认', 'high': '靠上'},
-              defaultValue: 'default',
-              currentOverride:
-                  initialized &&
-                      !storage.hasSetting(PlayerSettingKeys.subtitleBottom)
-                  ? PlayerSettings.subtitleMarginToBottomKey(
-                      storage.subtitleBottomMargin,
-                    )
-                  : null,
-              onPicked: (picked) => storage.setSubtitleBottomMargin(
-                PlayerSettings.subtitleBottomMargin(picked),
+            if (_playerSubgroup == 'picture')
+              _boolSettingRow(
+                icon: Icons.screen_rotation_rounded,
+                title: '优先横屏播放',
+                subtitle: '进入播放页自动横屏，退出恢复',
+                settingKey: 'player.prefer_landscape',
+                defaultValue: true,
               ),
-            ),
-            if (_playerSubgroup == 'gesture')
-            _choiceSettingRow(
-              icon: Icons.fast_forward_rounded,
-              title: '快进 / 快退秒数',
-              subtitle: '双击或方向键单次跳转时长',
-              settingKey: 'player.seek_seconds',
-              options: const {
-                '5': '5 秒',
-                '10': '10 秒',
-                '15': '15 秒',
-                '30': '30 秒',
-              },
-              defaultValue: '10',
-            ),
-            if (_playerSubgroup == 'gesture')
-            _choiceSettingRow(
-              icon: Icons.speed_rounded,
-              title: '长按倍速',
-              subtitle: '长按画面临时加速的倍率',
-              settingKey: 'player.long_press_speed',
-              options: const {'1.5': '1.5x', '2': '2x', '3': '3x'},
-              defaultValue: '2',
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.pause_circle_outline_rounded,
-              title: '切后台自动暂停',
-              subtitle: '切到后台或锁屏时暂停，回来手动继续',
-              settingKey: 'player.background_pause',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.history_rounded,
-              title: '续播弹窗提示',
-              subtitle: '有历史进度时弹窗确认从上次位置继续',
-              settingKey: 'player.resume_prompt',
-              defaultValue: false,
-            ),
-            if (_playerSubgroup == 'buffer')
-            _boolSettingRow(
-              icon: Icons.skip_next_rounded,
-              title: '预加载下一集',
-              subtitle: '接近播完时提前缓冲下一集，减少切集等待',
-              settingKey: 'player.preload_next',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'buffer')
-            _choiceSettingRow(
-              icon: Icons.timelapse_rounded,
-              title: '预加载触发进度',
-              subtitle: '播放进度达到该比例时开始预加载下一集',
-              settingKey: 'player.preload_trigger',
-              options: const {'70': '70%', '80': '80%', '90': '90%'},
-              defaultValue: '80',
-            ),
-            if (_playerSubgroup == 'buffer')
-            _choiceSettingRow(
-              icon: Icons.storage_rounded,
-              title: '缓冲上限',
-              subtitle: '前向缓冲时长（传内核 cache-secs），越大越抗抖动越占内存',
-              settingKey: 'player.buffer_limit',
-              options: const {
-                'auto': '自动（按设备）',
-                '30': '30 秒',
-                '60': '60 秒',
-                '120': '120 秒',
-                '300': '300 秒',
-              },
-              defaultValue: 'auto',
-            ),
-            if (_playerSubgroup == 'buffer')
-            _choiceSettingRow(
-              icon: Icons.history_rounded,
-              title: '向后缓冲时长',
-              subtitle: '回退时保留的已缓冲内容（传内核 demuxer-max-back-bytes）',
-              settingKey: 'player.back_buffer',
-              options: const {
-                'auto': '自动（按设备）',
-                '10': '10 秒',
-                '30': '30 秒',
-                '60': '60 秒',
-                '120': '120 秒',
-              },
-              defaultValue: 'auto',
-            ),
-            if (_playerSubgroup == 'buffer')
-            _boolSettingRow(
-              icon: Icons.wifi_rounded,
-              title: '仅 Wi-Fi 预加载',
-              subtitle: '移动网络下不预加载下一集，省流量',
-              settingKey: 'player.preload_wifi_only',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'picture')
-            _boolSettingRow(
-              icon: Icons.info_outline_rounded,
-              title: '播放信息显示',
-              subtitle: '播放页顶栏显示网速与缓冲进度信息',
-              settingKey: 'player.show_info',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.bookmark_rounded,
-              title: '记忆播放进度',
-              subtitle: '关闭后不保存进度、也不从上次位置续播',
-              settingKey: 'player.remember_progress',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.skip_next_rounded,
-              title: '自动播放下一集',
-              subtitle: '播完或到片尾时倒计时自动切下一集',
-              settingKey: 'player.auto_next_episode',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.fast_forward_rounded,
-              title: '自动跳片头片尾',
-              subtitle: '按播放页为该剧设置的片头/片尾时长自动跳过',
-              settingKey: 'player.auto_skip_intro_outro',
-              defaultValue: true,
-            ),
-            if (_playerSubgroup == 'gesture')
-            _boolSettingRow(
-              icon: Icons.volume_up_rounded,
-              title: '系统音量手势',
-              subtitle: '开启：右侧上下滑调系统音量；关闭：调应用内音量',
-              settingKey: 'player.system_volume',
-              defaultValue: true,
-            ),
             if (_playerSubgroup == 'audio')
-            _storageChoiceRow(
-              icon: Icons.audiotrack_rounded,
-              title: '默认音轨语言',
-              subtitle: '多音轨时优先选择该语言（播放页选音轨也会更新）',
-              current: initialized ? storage.preferredAudioLang : '',
-              options: const {
-                '': '自动',
-                'zh': '中文',
-                'yue': '粤语',
-                'en': '英语',
-                'ja': '日语',
-                'ko': '韩语',
-              },
-              onPicked: storage.setPreferredAudioLang,
-            ),
+              _choiceSettingRow(
+                icon: Icons.subtitles_rounded,
+                title: '字幕大小',
+                subtitle: '外挂/内封字幕字号档位，与播放页字幕缩放同步',
+                settingKey: 'player.subtitle_size',
+                options: const {
+                  'small': '小',
+                  'medium': '中',
+                  'large': '大',
+                  'xlarge': '特大',
+                },
+                defaultValue: 'medium',
+                currentOverride:
+                    initialized &&
+                        !storage.hasSetting(PlayerSettingKeys.subtitleSize)
+                    ? PlayerSettings.subtitleScaleToSizeKey(
+                        storage.subtitleScale,
+                      )
+                    : null,
+                onPicked: (picked) => storage.setSubtitleScale(
+                  PlayerSettings.subtitleSizeScale(picked),
+                ),
+              ),
             if (_playerSubgroup == 'audio')
-            _storageChoiceRow(
-              icon: Icons.subtitles_rounded,
-              title: '默认字幕语言',
-              subtitle: '多字幕时优先选择该语言；选关闭则默认不显示字幕',
-              current: initialized ? storage.preferredSubtitleLang : '',
-              options: const {
-                '': '自动',
-                'zh': '中文',
-                'yue': '粤语',
-                'en': '英语',
-                'ja': '日语',
-                'ko': '韩语',
-                'off': '关闭字幕',
-              },
-              onPicked: storage.setPreferredSubtitleLang,
-            ),
-            if (_playerSubgroup == 'picture')
-            _boolSettingRow(
-              icon: Icons.badge_rounded,
-              title: '媒体徽章显示',
-              subtitle: '播放页顶栏显示清晰度与硬解/软解徽章',
-              settingKey: 'player.show_media_badges',
-              defaultValue: true,
-            ),
+              _choiceSettingRow(
+                icon: Icons.opacity_rounded,
+                title: '字幕透明度',
+                subtitle: '字幕文字不透明度',
+                settingKey: 'player.subtitle_opacity',
+                options: const {'100': '100%', '85': '85%', '70': '70%'},
+                defaultValue: '100',
+              ),
+            if (_playerSubgroup == 'audio')
+              _choiceSettingRow(
+                icon: Icons.format_color_text_rounded,
+                title: '字幕颜色',
+                subtitle: '字幕文字颜色（播放页覆盖层与内核渲染同步）',
+                settingKey: 'player.subtitle_color',
+                options: const {
+                  'white': '白色',
+                  'yellow': '黄色',
+                  'cyan': '青色',
+                  'green': '绿色',
+                },
+                defaultValue: 'white',
+              ),
+            if (_playerSubgroup == 'audio')
+              _choiceSettingRow(
+                icon: Icons.border_color_rounded,
+                title: '字幕描边',
+                subtitle: '字幕文字描边粗细',
+                settingKey: 'player.subtitle_border',
+                options: const {'none': '无描边', 'thin': '细描边', 'thick': '粗描边'},
+                defaultValue: 'thin',
+              ),
+            if (_playerSubgroup == 'audio')
+              _choiceSettingRow(
+                icon: Icons.rectangle_rounded,
+                title: '字幕底框',
+                subtitle: '字幕文字背景框',
+                settingKey: 'player.subtitle_background',
+                options: const {
+                  'none': '无底框',
+                  'translucent': '半透明黑',
+                  'solid': '不透明黑',
+                },
+                defaultValue: 'none',
+              ),
+            if (_playerSubgroup == 'audio')
+              _choiceSettingRow(
+                icon: Icons.vertical_align_bottom_rounded,
+                title: '字幕底部位置',
+                subtitle: '字幕距画面底部的距离，与播放页字幕位置同步',
+                settingKey: 'player.subtitle_bottom',
+                options: const {'low': '靠下', 'default': '默认', 'high': '靠上'},
+                defaultValue: 'default',
+                currentOverride:
+                    initialized &&
+                        !storage.hasSetting(PlayerSettingKeys.subtitleBottom)
+                    ? PlayerSettings.subtitleMarginToBottomKey(
+                        storage.subtitleBottomMargin,
+                      )
+                    : null,
+                onPicked: (picked) => storage.setSubtitleBottomMargin(
+                  PlayerSettings.subtitleBottomMargin(picked),
+                ),
+              ),
+            if (_playerSubgroup == 'gesture')
+              _choiceSettingRow(
+                icon: Icons.fast_forward_rounded,
+                title: '快进 / 快退秒数',
+                subtitle: '双击或方向键单次跳转时长',
+                settingKey: 'player.seek_seconds',
+                options: const {
+                  '5': '5 秒',
+                  '10': '10 秒',
+                  '15': '15 秒',
+                  '30': '30 秒',
+                },
+                defaultValue: '10',
+              ),
+            if (_playerSubgroup == 'gesture')
+              _choiceSettingRow(
+                icon: Icons.speed_rounded,
+                title: '长按倍速',
+                subtitle: '长按画面临时加速的倍率',
+                settingKey: 'player.long_press_speed',
+                options: const {'1.5': '1.5x', '2': '2x', '3': '3x'},
+                defaultValue: '2',
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.pause_circle_outline_rounded,
+                title: '切后台自动暂停',
+                subtitle: '切到后台或锁屏时暂停，回来手动继续',
+                settingKey: 'player.background_pause',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.history_rounded,
+                title: '续播弹窗提示',
+                subtitle: '有历史进度时弹窗确认从上次位置继续',
+                settingKey: 'player.resume_prompt',
+                defaultValue: false,
+              ),
             if (_playerSubgroup == 'buffer')
-            SettingsSwitchRow(
-              key: const ValueKey('settings_ignore_ssl_switch'),
-              icon: Icons.lock_open_rounded,
-              title: '忽略 SSL 证书错误',
-              subtitle: '证书过期/自签名的 HTTPS 源也能加载（UZN 同款，默认关，开启有安全风险）',
-              value: initialized && storage.boolSetting('player.ignore_ssl'),
-              onChanged: (v) async {
-                HttpClient.ignoreSslErrors = v;
-                await storage.setBoolSetting('player.ignore_ssl', v);
-                if (mounted) setState(() {});
-              },
-            ),
-            if (_playerSubgroup == 'picture')
-            _boolSettingRow(
-              icon: Icons.title_rounded,
-              title: '标题与 Logo 显示',
-              subtitle: '播放页顶栏显示 Only Logo 与片名',
-              settingKey: 'player.show_title_logo',
-              defaultValue: true,
-            ),
+              _boolSettingRow(
+                icon: Icons.skip_next_rounded,
+                title: '预加载下一集',
+                subtitle: '接近播完时提前缓冲下一集，减少切集等待',
+                settingKey: 'player.preload_next',
+                defaultValue: true,
+              ),
             if (_playerSubgroup == 'buffer')
-            SettingsRow(
-              key: const ValueKey('settings_playback_cache_row'),
-              icon: Icons.cleaning_services_outlined,
-              title: '缓冲文件管理',
-              subtitle: '剧照/首页/海报图片/内核磁盘缓存，点击清理',
-              value: _playbackCacheBytes == null
-                  ? '计算中'
-                  : formatBytes(_playbackCacheBytes!),
-              onTap: _clearPlaybackCache,
-            ),
+              _choiceSettingRow(
+                icon: Icons.timelapse_rounded,
+                title: '预加载触发进度',
+                subtitle: '播放进度达到该比例时开始预加载下一集',
+                settingKey: 'player.preload_trigger',
+                options: const {'70': '70%', '80': '80%', '90': '90%'},
+                defaultValue: '80',
+              ),
+            if (_playerSubgroup == 'buffer')
+              _choiceSettingRow(
+                icon: Icons.storage_rounded,
+                title: '缓冲上限',
+                subtitle: '前向缓冲时长（传内核 cache-secs），越大越抗抖动越占内存',
+                settingKey: 'player.buffer_limit',
+                options: const {
+                  'auto': '自动（按设备）',
+                  '30': '30 秒',
+                  '60': '60 秒',
+                  '120': '120 秒',
+                  '300': '300 秒',
+                },
+                defaultValue: 'auto',
+              ),
+            if (_playerSubgroup == 'buffer')
+              _choiceSettingRow(
+                icon: Icons.history_rounded,
+                title: '向后缓冲时长',
+                subtitle: '回退时保留的已缓冲内容（传内核 demuxer-max-back-bytes）',
+                settingKey: 'player.back_buffer',
+                options: const {
+                  'auto': '自动（按设备）',
+                  '10': '10 秒',
+                  '30': '30 秒',
+                  '60': '60 秒',
+                  '120': '120 秒',
+                },
+                defaultValue: 'auto',
+              ),
+            if (_playerSubgroup == 'buffer')
+              _boolSettingRow(
+                icon: Icons.wifi_rounded,
+                title: '仅 Wi-Fi 预加载',
+                subtitle: '移动网络下不预加载下一集，省流量',
+                settingKey: 'player.preload_wifi_only',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'picture')
+              _boolSettingRow(
+                icon: Icons.info_outline_rounded,
+                title: '播放信息显示',
+                subtitle: '播放页顶栏显示网速与缓冲进度信息',
+                settingKey: 'player.show_info',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.bookmark_rounded,
+                title: '记忆播放进度',
+                subtitle: '关闭后不保存进度、也不从上次位置续播',
+                settingKey: 'player.remember_progress',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.skip_next_rounded,
+                title: '自动播放下一集',
+                subtitle: '播完或到片尾时倒计时自动切下一集',
+                settingKey: 'player.auto_next_episode',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.fast_forward_rounded,
+                title: '自动跳片头片尾',
+                subtitle: '按播放页为该剧设置的片头/片尾时长自动跳过',
+                settingKey: 'player.auto_skip_intro_outro',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'gesture')
+              _boolSettingRow(
+                icon: Icons.volume_up_rounded,
+                title: '系统音量手势',
+                subtitle: '开启：右侧上下滑调系统音量；关闭：调应用内音量',
+                settingKey: 'player.system_volume',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'audio')
+              _storageChoiceRow(
+                icon: Icons.audiotrack_rounded,
+                title: '默认音轨语言',
+                subtitle: '多音轨时优先选择该语言（播放页选音轨也会更新）',
+                current: initialized ? storage.preferredAudioLang : '',
+                options: const {
+                  '': '自动',
+                  'zh': '中文',
+                  'yue': '粤语',
+                  'en': '英语',
+                  'ja': '日语',
+                  'ko': '韩语',
+                },
+                onPicked: storage.setPreferredAudioLang,
+              ),
+            if (_playerSubgroup == 'audio')
+              _storageChoiceRow(
+                icon: Icons.subtitles_rounded,
+                title: '默认字幕语言',
+                subtitle: '多字幕时优先选择该语言；选关闭则默认不显示字幕',
+                current: initialized ? storage.preferredSubtitleLang : '',
+                options: const {
+                  '': '自动',
+                  'zh': '中文',
+                  'yue': '粤语',
+                  'en': '英语',
+                  'ja': '日语',
+                  'ko': '韩语',
+                  'off': '关闭字幕',
+                },
+                onPicked: storage.setPreferredSubtitleLang,
+              ),
+            if (_playerSubgroup == 'picture')
+              _boolSettingRow(
+                icon: Icons.badge_rounded,
+                title: '媒体徽章显示',
+                subtitle: '播放页顶栏显示清晰度与硬解/软解徽章',
+                settingKey: 'player.show_media_badges',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'buffer')
+              SettingsSwitchRow(
+                key: const ValueKey('settings_ignore_ssl_switch'),
+                icon: Icons.lock_open_rounded,
+                title: '忽略 SSL 证书错误',
+                subtitle: '证书过期/自签名的 HTTPS 源也能加载（UZN 同款，默认关，开启有安全风险）',
+                value: initialized && storage.boolSetting('player.ignore_ssl'),
+                onChanged: (v) async {
+                  HttpClient.ignoreSslErrors = v;
+                  await storage.setBoolSetting('player.ignore_ssl', v);
+                  if (mounted) setState(() {});
+                },
+              ),
+            if (_playerSubgroup == 'picture')
+              _boolSettingRow(
+                icon: Icons.title_rounded,
+                title: '标题与 Logo 显示',
+                subtitle: '播放页顶栏显示 Only Logo 与片名',
+                settingKey: 'player.show_title_logo',
+                defaultValue: true,
+              ),
+            if (_playerSubgroup == 'buffer')
+              SettingsRow(
+                key: const ValueKey('settings_playback_cache_row'),
+                icon: Icons.cleaning_services_outlined,
+                title: '缓冲文件管理',
+                subtitle: '剧照/首页/海报图片/内核磁盘缓存，点击清理',
+                value: _playbackCacheBytes == null
+                    ? '计算中'
+                    : formatBytes(_playbackCacheBytes!),
+                onTap: _clearPlaybackCache,
+              ),
             if (_playerSubgroup == 'kernel')
-            _choiceSettingRow(
-              icon: Icons.memory_rounded,
-              title: '内核高级 · 解码模式',
-              subtitle: '传内核 hwdec；自动跟随上方硬件解码开关，其余为强制模式',
-              settingKey: 'player.hwdec_mode',
-              options: const {
-                'auto': '自动',
-                'direct': '硬解直出',
-                'copy': '硬解拷贝',
-                'software': '软件解码',
-              },
-              defaultValue: 'auto',
-            ),
+              _choiceSettingRow(
+                icon: Icons.memory_rounded,
+                title: '内核高级 · 解码模式',
+                subtitle: '传内核 hwdec；自动跟随上方硬件解码开关，其余为强制模式',
+                settingKey: 'player.hwdec_mode',
+                options: const {
+                  'auto': '自动',
+                  'direct': '硬解直出',
+                  'copy': '硬解拷贝',
+                  'software': '软件解码',
+                },
+                defaultValue: 'auto',
+              ),
             if (_playerSubgroup == 'kernel')
-            _boolSettingRow(
-              icon: Icons.cached_rounded,
-              title: '内核高级 · 启用缓存',
-              subtitle: '传内核 cache；关闭后边下边播不预缓冲（弱网易卡）',
-              settingKey: 'player.mpv_cache',
-              defaultValue: true,
-            ),
+              _boolSettingRow(
+                icon: Icons.cached_rounded,
+                title: '内核高级 · 启用缓存',
+                subtitle: '传内核 cache；关闭后边下边播不预缓冲（弱网易卡）',
+                settingKey: 'player.mpv_cache',
+                defaultValue: true,
+              ),
             if (_playerSubgroup == 'kernel')
-            _boolSettingRow(
-              icon: Icons.folder_rounded,
-              title: '内核高级 · 磁盘缓存',
-              subtitle: '传内核 cache-on-disk/cache-dir，缓冲落盘（可在上方清理）',
-              settingKey: 'player.mpv_disk_cache',
-              defaultValue: false,
-            ),
+              _boolSettingRow(
+                icon: Icons.folder_rounded,
+                title: '内核高级 · 磁盘缓存',
+                subtitle: '传内核 cache-on-disk/cache-dir，缓冲落盘（可在上方清理）',
+                settingKey: 'player.mpv_disk_cache',
+                defaultValue: false,
+              ),
             if (_playerSubgroup == 'kernel')
-            _choiceSettingRow(
-              icon: Icons.timer_outlined,
-              title: '内核高级 · 网络超时',
-              subtitle: '传内核 network-timeout，超时后自动重试/切线路',
-              settingKey: 'player.mpv_network_timeout',
-              options: const {
-                '10': '10 秒',
-                '20': '20 秒',
-                '30': '30 秒',
-                '60': '60 秒',
-              },
-              defaultValue: '20',
-            ),
+              _choiceSettingRow(
+                icon: Icons.timer_outlined,
+                title: '内核高级 · 网络超时',
+                subtitle: '传内核 network-timeout，超时后自动重试/切线路',
+                settingKey: 'player.mpv_network_timeout',
+                options: const {
+                  '10': '10 秒',
+                  '20': '20 秒',
+                  '30': '30 秒',
+                  '60': '60 秒',
+                },
+                defaultValue: '20',
+              ),
             if (_playerSubgroup == 'kernel')
-            _choiceSettingRow(
-              icon: Icons.speed_rounded,
-              title: '内核高级 · 掉帧策略',
-              subtitle: '传内核 framedrop；解码跟不上时如何丢帧保流畅',
-              settingKey: 'player.mpv_framedrop',
-              options: const {'vo': '丢显示帧（推荐）', 'decoder': '丢解码帧', 'no': '不丢帧'},
-              defaultValue: 'vo',
-            ),
+              _choiceSettingRow(
+                icon: Icons.speed_rounded,
+                title: '内核高级 · 掉帧策略',
+                subtitle: '传内核 framedrop；解码跟不上时如何丢帧保流畅',
+                settingKey: 'player.mpv_framedrop',
+                options: const {
+                  'vo': '丢显示帧（推荐）',
+                  'decoder': '丢解码帧',
+                  'no': '不丢帧',
+                },
+                defaultValue: 'vo',
+              ),
             if (_playerSubgroup == 'kernel')
-            _choiceSettingRow(
-              icon: Icons.volume_up_rounded,
-              title: '内核高级 · 音量上限',
-              subtitle: '传内核 volume-max，播放页音量滑杆上限同步',
-              settingKey: 'player.mpv_volume_max',
-              options: const {'100': '100%', '130': '130%', '150': '150%'},
-              defaultValue: '130',
-            ),
+              _choiceSettingRow(
+                icon: Icons.volume_up_rounded,
+                title: '内核高级 · 音量上限',
+                subtitle: '传内核 volume-max，播放页音量滑杆上限同步',
+                settingKey: 'player.mpv_volume_max',
+                options: const {'100': '100%', '130': '130%', '150': '150%'},
+                defaultValue: '130',
+              ),
             if (_playerSubgroup == 'kernel')
-            _storageChoiceRow(
-              icon: Icons.speaker_rounded,
-              title: '内核高级 · 音频声道',
-              subtitle: '传内核 audio-channels；环绕声异常时可强制立体声',
-              current: initialized ? storage.audioChannelMode : 'auto-safe',
-              options: const {'auto-safe': '自动', 'stereo': '强制立体声'},
-              onPicked: storage.setAudioChannelMode,
-            ),
+              _storageChoiceRow(
+                icon: Icons.speaker_rounded,
+                title: '内核高级 · 音频声道',
+                subtitle: '传内核 audio-channels；环绕声异常时可强制立体声',
+                current: initialized ? storage.audioChannelMode : 'auto-safe',
+                options: const {'auto-safe': '自动', 'stereo': '强制立体声'},
+                onPicked: storage.setAudioChannelMode,
+              ),
           ],
         ),
       ),
@@ -2383,7 +2389,8 @@ class SettingsPageState extends State<SettingsPage> {
                   ? '尚未添加订阅'
                   : '当前：${widget.sourceManager.savedSubscriptions.where((s) => s.isCurrent).map((s) => s.name).firstOrNull ?? '未选择'} · 点开列表自己选',
               value: '${widget.sourceManager.savedSubscriptions.length} 个',
-              onTap: _isImporting ||
+              onTap:
+                  _isImporting ||
                       widget.sourceManager.savedSubscriptions.isEmpty
                   ? null
                   : _showSwitchSubscriptionDialog,
@@ -3142,10 +3149,7 @@ class SettingsPageState extends State<SettingsPage> {
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    error!,
-                    style: const TextStyle(color: CupoColors.red),
-                  ),
+                  Text(error!, style: const TextStyle(color: CupoColors.red)),
                 ],
                 const SizedBox(height: 14),
                 Row(
@@ -3223,11 +3227,12 @@ class SettingsPageState extends State<SettingsPage> {
       'mpv': 'MPV（libmpv）· 格式兼容最强',
       if (Platform.isAndroid) 'exoplayer': 'ExoPlayer（Media3）· 省电流畅',
       if (Platform.isIOS || Platform.isMacOS)
-        'ae': AeKernel.isSupported(
-          isIOS: Platform.isIOS,
-          isMacOS: Platform.isMacOS,
-          osVersion: Platform.operatingSystemVersion,
-        )
+        'ae':
+            AeKernel.isSupported(
+              isIOS: Platform.isIOS,
+              isMacOS: Platform.isMacOS,
+              osVersion: Platform.operatingSystemVersion,
+            )
             ? 'AetherEngine（ae）· 当前系统可用，不兼容自动回退 MPV'
             : 'AetherEngine（ae）· 当前系统过旧，选后自动回退 MPV',
     };
@@ -3517,15 +3522,27 @@ class SettingsPageState extends State<SettingsPage> {
 
           Widget sectionTitle(String text) => Padding(
             padding: const EdgeInsets.only(top: 18, bottom: 6),
-            child: Row(children: [
-              Container(width: 4, height: 15,
-                  decoration: BoxDecoration(color: CupoColors.red,
-                      borderRadius: BorderRadius.circular(2))),
-              const SizedBox(width: 8),
-              Text(text, style: const TextStyle(
-                  color: CupoColors.textPrimary,
-                  fontWeight: FontWeight.w800, fontSize: 14)),
-            ]),
+            child: Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: CupoColors.red,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  text,
+                  style: const TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
           );
 
           Widget switchRow(
@@ -3545,265 +3562,277 @@ class SettingsPageState extends State<SettingsPage> {
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    switchRow(
-                      '启用弹幕',
-                      '总开关，关闭后不加载也不显示',
-                      settings.enabled,
-                      (v) => save(settings.copyWith(enabled: v)),
-                    ),
-                    sectionTitle('显示'),
-                    _DanmakuSlider(
-                      label: '显示行数',
-                      value: settings.maxLines.toDouble(),
-                      min: 0,
-                      max: 20,
-                      divisions: 20,
-                      display: settings.maxLines == 0
-                          ? '自动'
-                          : '${settings.maxLines} 行',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(maxLines: v.round()),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      switchRow(
+                        '启用弹幕',
+                        '总开关，关闭后不加载也不显示',
+                        settings.enabled,
+                        (v) => save(settings.copyWith(enabled: v)),
                       ),
-                      onChangeEnd: (v) =>
-                          save(settings.copyWith(maxLines: v.round())),
-                    ),
-                    _DanmakuSlider(
-                      label: '顶部边距',
-                      value: settings.topMargin,
-                      min: 0,
-                      max: 240,
-                      display: '${settings.topMargin.round()}',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(topMargin: v),
-                      ),
-                      onChangeEnd: (v) => save(settings.copyWith(topMargin: v)),
-                    ),
-                    _DanmakuSlider(
-                      label: '透明度',
-                      value: settings.opacity,
-                      min: 0.1,
-                      max: 1,
-                      display: '${(settings.opacity * 100).round()}%',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(opacity: v),
-                      ),
-                      onChangeEnd: (v) => save(settings.copyWith(opacity: v)),
-                    ),
-                    _DanmakuSlider(
-                      label: '字号',
-                      value: settings.fontSize,
-                      min: 12,
-                      max: 36,
-                      display: settings.fontSize.round().toString(),
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(fontSize: v),
-                      ),
-                      onChangeEnd: (v) => save(settings.copyWith(fontSize: v)),
-                    ),
-                    _DanmakuSlider(
-                      label: '速度',
-                      value: settings.speed,
-                      min: 0.5,
-                      max: 2.5,
-                      display: '${settings.speed.toStringAsFixed(1)}x',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(speed: v),
-                      ),
-                      onChangeEnd: (v) => save(settings.copyWith(speed: v)),
-                    ),
-                    _DanmakuSlider(
-                      label: '同屏上限',
-                      value: settings.maxOnScreen.toDouble(),
-                      min: 0,
-                      max: 200,
-                      divisions: 40,
-                      display: '${settings.maxOnScreen}',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(
-                          maxOnScreen: v.round(),
+                      sectionTitle('显示'),
+                      _DanmakuSlider(
+                        label: '显示行数',
+                        value: settings.maxLines.toDouble(),
+                        min: 0,
+                        max: 20,
+                        divisions: 20,
+                        display: settings.maxLines == 0
+                            ? '自动'
+                            : '${settings.maxLines} 行',
+                        onChanged: (v) => setLocal(
+                          () =>
+                              settings = settings.copyWith(maxLines: v.round()),
                         ),
+                        onChangeEnd: (v) =>
+                            save(settings.copyWith(maxLines: v.round())),
                       ),
-                      onChangeEnd: (v) =>
-                          save(settings.copyWith(maxOnScreen: v.round())),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final area in DanmakuArea.values)
-                          ChoiceChip(
-                            label: Text(area.label),
-                            selected: settings.area == area,
-                            onSelected: (_) =>
-                                save(settings.copyWith(area: area)),
+                      _DanmakuSlider(
+                        label: '顶部边距',
+                        value: settings.topMargin,
+                        min: 0,
+                        max: 240,
+                        display: '${settings.topMargin.round()}',
+                        onChanged: (v) => setLocal(
+                          () => settings = settings.copyWith(topMargin: v),
+                        ),
+                        onChangeEnd: (v) =>
+                            save(settings.copyWith(topMargin: v)),
+                      ),
+                      _DanmakuSlider(
+                        label: '透明度',
+                        value: settings.opacity,
+                        min: 0.1,
+                        max: 1,
+                        display: '${(settings.opacity * 100).round()}%',
+                        onChanged: (v) => setLocal(
+                          () => settings = settings.copyWith(opacity: v),
+                        ),
+                        onChangeEnd: (v) => save(settings.copyWith(opacity: v)),
+                      ),
+                      _DanmakuSlider(
+                        label: '字号',
+                        value: settings.fontSize,
+                        min: 12,
+                        max: 36,
+                        display: settings.fontSize.round().toString(),
+                        onChanged: (v) => setLocal(
+                          () => settings = settings.copyWith(fontSize: v),
+                        ),
+                        onChangeEnd: (v) =>
+                            save(settings.copyWith(fontSize: v)),
+                      ),
+                      _DanmakuSlider(
+                        label: '速度',
+                        value: settings.speed,
+                        min: 0.5,
+                        max: 2.5,
+                        display: '${settings.speed.toStringAsFixed(1)}x',
+                        onChanged: (v) => setLocal(
+                          () => settings = settings.copyWith(speed: v),
+                        ),
+                        onChangeEnd: (v) => save(settings.copyWith(speed: v)),
+                      ),
+                      _DanmakuSlider(
+                        label: '同屏上限',
+                        value: settings.maxOnScreen.toDouble(),
+                        min: 0,
+                        max: 200,
+                        divisions: 40,
+                        display: '${settings.maxOnScreen}',
+                        onChanged: (v) => setLocal(
+                          () => settings = settings.copyWith(
+                            maxOnScreen: v.round(),
                           ),
-                      ],
-                    ),
-                    sectionTitle('颜色与字体'),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final mode in DanmakuColorMode.values)
-                          ChoiceChip(
-                            label: Text(mode.label),
-                            selected: settings.colorMode == mode,
-                            onSelected: (_) =>
-                                save(settings.copyWith(colorMode: mode)),
-                          ),
-                      ],
-                    ),
-                    if (settings.colorMode == DanmakuColorMode.custom) ...[
+                        ),
+                        onChangeEnd: (v) =>
+                            save(settings.copyWith(maxOnScreen: v.round())),
+                      ),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         children: [
-                          for (final argb in colorSwatches)
-                            InkWell(
-                              onTap: () {
-                                customColorController.text =
-                                    '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
-                                save(settings.copyWith(customColorArgb: argb));
-                              },
-                              child: Container(
-                                width: 30,
-                                height: 30,
-                                decoration: BoxDecoration(
-                                  color: Color(argb),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: settings.customColorArgb == argb
-                                        ? CupoColors.red
-                                        : Colors.black26,
-                                    width: settings.customColorArgb == argb
-                                        ? 2.5
-                                        : 1,
+                          for (final area in DanmakuArea.values)
+                            ChoiceChip(
+                              label: Text(area.label),
+                              selected: settings.area == area,
+                              onSelected: (_) =>
+                                  save(settings.copyWith(area: area)),
+                            ),
+                        ],
+                      ),
+                      sectionTitle('颜色与字体'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final mode in DanmakuColorMode.values)
+                            ChoiceChip(
+                              label: Text(mode.label),
+                              selected: settings.colorMode == mode,
+                              onSelected: (_) =>
+                                  save(settings.copyWith(colorMode: mode)),
+                            ),
+                        ],
+                      ),
+                      if (settings.colorMode == DanmakuColorMode.custom) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final argb in colorSwatches)
+                              InkWell(
+                                onTap: () {
+                                  customColorController.text =
+                                      '#${(argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+                                  save(
+                                    settings.copyWith(customColorArgb: argb),
+                                  );
+                                },
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: Color(argb),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: settings.customColorArgb == argb
+                                          ? CupoColors.red
+                                          : Colors.black26,
+                                      width: settings.customColorArgb == argb
+                                          ? 2.5
+                                          : 1,
+                                    ),
                                   ),
                                 ),
                               ),
+                          ],
+                        ),
+                        TextField(
+                          controller: customColorController,
+                          decoration: const InputDecoration(
+                            labelText: '自定义颜色（#RRGGBB）',
+                            hintText: '#FFCC00',
+                          ),
+                          onSubmitted: (v) {
+                            final parsed = DanmakuParser.parseColorValue(v);
+                            if (parsed != null) {
+                              save(settings.copyWith(customColorArgb: parsed));
+                            }
+                          },
+                        ),
+                      ],
+                      sectionTitle('花样弹幕'),
+                      _DanmakuSlider(
+                        label: '触发概率',
+                        value: settings.fancyProbability,
+                        min: 0,
+                        max: 1,
+                        display:
+                            '${(settings.fancyProbability * 100).round()}%',
+                        onChanged: (v) => setLocal(
+                          () =>
+                              settings = settings.copyWith(fancyProbability: v),
+                        ),
+                        onChangeEnd: (v) =>
+                            save(settings.copyWith(fancyProbability: v)),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final style in DanmakuFancyStyle.values)
+                            ChoiceChip(
+                              label: Text(style.label),
+                              selected: settings.fancyStyle == style,
+                              onSelected: (_) =>
+                                  save(settings.copyWith(fancyStyle: style)),
                             ),
                         ],
                       ),
+                      const SizedBox(height: 8),
                       TextField(
-                        controller: customColorController,
+                        controller: roleController,
                         decoration: const InputDecoration(
-                          labelText: '自定义颜色（#RRGGBB）',
-                          hintText: '#FFCC00',
+                          labelText: '角色名（可选）',
+                          hintText: '例如：阿甘，花样弹幕前加【阿甘】',
                         ),
-                        onSubmitted: (v) {
-                          final parsed = DanmakuParser.parseColorValue(v);
-                          if (parsed != null) {
-                            save(settings.copyWith(customColorArgb: parsed));
-                          }
-                        },
+                        onSubmitted: (v) =>
+                            save(settings.copyWith(fancyRoleName: v.trim())),
                       ),
-                    ],
-                    sectionTitle('花样弹幕'),
-                    _DanmakuSlider(
-                      label: '触发概率',
-                      value: settings.fancyProbability,
-                      min: 0,
-                      max: 1,
-                      display: '${(settings.fancyProbability * 100).round()}%',
-                      onChanged: (v) => setLocal(
-                        () => settings = settings.copyWith(fancyProbability: v),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          children: [
+                            TextButton(
+                              onPressed: () {
+                                roleController.text = '';
+                                save(settings.resetFancy());
+                              },
+                              child: const Text('花样恢复默认'),
+                            ),
+                            TextButton(
+                              onPressed: () => save(
+                                settings.copyWith(
+                                  fancyRoleName: roleController.text.trim(),
+                                ),
+                              ),
+                              child: const Text('保存角色名'),
+                            ),
+                          ],
+                        ),
                       ),
-                      onChangeEnd: (v) =>
-                          save(settings.copyWith(fancyProbability: v)),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final style in DanmakuFancyStyle.values)
-                          ChoiceChip(
-                            label: Text(style.label),
-                            selected: settings.fancyStyle == style,
-                            onSelected: (_) =>
-                                save(settings.copyWith(fancyStyle: style)),
+                      sectionTitle('屏蔽词'),
+                      TextField(
+                        controller: blockedController,
+                        decoration: const InputDecoration(
+                          labelText: '屏蔽词（逗号分隔）',
+                          hintText: '例如：剧透，广告',
+                        ),
+                        onSubmitted: (v) => save(
+                          settings.copyWith(
+                            blockedWords: DanmakuSettings.parseBlockedWords(v),
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: roleController,
-                      decoration: const InputDecoration(
-                        labelText: '角色名（可选）',
-                        hintText: '例如：阿甘，花样弹幕前加【阿甘】',
+                        ),
                       ),
-                      onSubmitted: (v) =>
-                          save(settings.copyWith(fancyRoleName: v.trim())),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        children: [
-                          TextButton(
-                            onPressed: () {
-                              roleController.text = '';
-                              save(settings.resetFancy());
-                            },
-                            child: const Text('花样恢复默认'),
-                          ),
-                          TextButton(
-                            onPressed: () => save(
-                              settings.copyWith(
-                                fancyRoleName: roleController.text.trim(),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => save(
+                            settings.copyWith(
+                              blockedWords: DanmakuSettings.parseBlockedWords(
+                                blockedController.text,
                               ),
                             ),
-                            child: const Text('保存角色名'),
                           ),
-                        ],
-                      ),
-                    ),
-                    sectionTitle('屏蔽词'),
-                    TextField(
-                      controller: blockedController,
-                      decoration: const InputDecoration(
-                        labelText: '屏蔽词（逗号分隔）',
-                        hintText: '例如：剧透，广告',
-                      ),
-                      onSubmitted: (v) => save(
-                        settings.copyWith(
-                          blockedWords: DanmakuSettings.parseBlockedWords(v),
+                          child: const Text('保存屏蔽词'),
                         ),
                       ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => save(
-                          settings.copyWith(
-                            blockedWords: DanmakuSettings.parseBlockedWords(
-                              blockedController.text,
-                            ),
-                          ),
-                        ),
-                        child: const Text('保存屏蔽词'),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              )),
+              ),
               const SizedBox(height: 14),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                TextButton(
-                  onPressed: () async {
-                    blockedController.text = '';
-                    roleController.text = '';
-                    await save(DanmakuSettings.defaults);
-                  },
-                  child: const Text('全部恢复默认'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('完成'),
-                ),
-              ]),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () async {
+                      blockedController.text = '';
+                      roleController.text = '';
+                      await save(DanmakuSettings.defaults);
+                    },
+                    child: const Text('全部恢复默认'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
             ],
           );
         },

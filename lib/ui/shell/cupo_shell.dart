@@ -1308,7 +1308,13 @@ class _CupoShellState extends State<CupoShell>
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) =>
-              url.startsWith('${BundleHostGraft.configCenterFallbackScheme}://')
+              url.startsWith(
+                    '${BundleHostGraft.configCenterFallbackScheme}://',
+                  ) ||
+                  // Mac/desktop has no embedded WebView: use the
+                  // native QR config center in-app, never jump to
+                  // the system browser.
+                  !BundleWebPage.supportsEmbeddedWebView
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,
