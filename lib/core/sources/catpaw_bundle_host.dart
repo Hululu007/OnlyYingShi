@@ -819,13 +819,30 @@ class CatPawBundleHost {
       } catch (_) {}
     }
 
+    // Local package: reuse the cached copy when the installed file
+    // is unchanged (length+mtime marker), so switching back to a
+    // local source does not re-copy/re-hash 13MB+ every time. An
+    // updated package changes mtime and re-copies.
+    final metaFile = File('${dir.path}${Platform.pathSeparator}bundle.filemeta');
+    String localMeta = '';
+    if (bundleUrl.startsWith('file://')) {
+      try {
+        final src = File(Uri.parse(bundleUrl).toFilePath());
+        final stat = src.statSync();
+        localMeta = '${stat.size}:${stat.modified.millisecondsSinceEpoch}';
+      } catch (_) {}
+    }
+    final cachedMeta = metaFile.existsSync()
+        ? metaFile.readAsStringSync().trim()
+        : '';
     var canReuseCache =
-        !bundleUrl.startsWith('file://') &&
         !forceRefresh &&
         prefetchedJsSource == null &&
         jsFile.existsSync() &&
         jsFile.lengthSync() > 0 &&
-        (cleanExpectedMd5.isEmpty || cleanExpectedMd5 == cachedMd5);
+        (bundleUrl.startsWith('file://')
+            ? localMeta.isNotEmpty && localMeta == cachedMeta
+            : (cleanExpectedMd5.isEmpty || cleanExpectedMd5 == cachedMd5));
     if (canReuseCache && _isVerifiableMd5(cleanExpectedMd5)) {
       // A matching bundle.md5 marker is not proof the cached bytes are
       // intact (partial write / tampering): verify before reuse, and
@@ -841,7 +858,29 @@ class CatPawBundleHost {
     }
 
     String contentSha256;
-    if (!canReuseCache) {
+    if (!canReuseCache && bundleUrl.startsWith('file://')) {
+      // Direct file copy: no 13MB String decode/encode round-trip.
+      final srcPath = Uri.parse(effectiveBundleUrl).toFilePath();
+      final src = File(srcPath);
+      if (!src.existsSync() || src.lengthSync() == 0) {
+        throw StateError('本地包文件不存在或为空，请重新导入本地包');
+      }
+      await src.copy(jsFile.path);
+      final cfgSrc = File(
+        '${src.parent.path}${Platform.pathSeparator}index.config.js',
+      );
+      if (cfgSrc.existsSync() && cfgSrc.lengthSync() > 0) {
+        await cfgSrc.copy(cfgFile.path);
+      } else if (cfgFile.existsSync()) {
+        // Updated package dropped its config: a stale cached config
+        // must not initialise the new bundle's db.
+        await cfgFile.delete();
+      }
+      contentSha256 = 'file:$localMeta';
+      await shaFile.writeAsString(contentSha256);
+      if (localMeta.isNotEmpty) await metaFile.writeAsString(localMeta);
+      if (md5File.existsSync()) await md5File.delete();
+    } else if (!canReuseCache) {
       final jsText =
           prefetchedJsSource ??
           (effectiveBundleUrl.startsWith('file://')
@@ -894,6 +933,8 @@ class CatPawBundleHost {
               !cfgText.trimLeft().toLowerCase().startsWith('<!doctype html') &&
               !cfgText.trimLeft().toLowerCase().startsWith('<html')) {
             await cfgFile.writeAsString(cfgText);
+          } else if (cfgFile.existsSync()) {
+            await cfgFile.delete();
           }
         } catch (_) {
           // Optional sibling config; ignore 404/network errors cleanly.

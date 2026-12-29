@@ -127,6 +127,7 @@ class NodeHostController(private val context: Context) {
                     result,
                 )
                 "stopNode" -> beginStop(result)
+                "nodeAlive" -> result.success(state == NodeState.RUNNING && bound)
                 else -> result.notImplemented()
             }
         }

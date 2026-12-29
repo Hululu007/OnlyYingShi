@@ -223,6 +223,7 @@ function probeConfig(port) {
 }
 
 let startSettled = false;
+let readyReported = false;
 let startSettledAt = 0;
 let startReturnValue = null;
 
@@ -309,13 +310,21 @@ if (process.env.ONLY_STDIN_SHUTDOWN === '1') {
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
+// After READY the bundle is serving /config: a stray rejection from
+// background work (danmu_api warm-up search, pan token refresh, ...)
+// must not kill the whole cat source. Measured on dist local package:
+// danmu warm-up runs after listen; on Android its network failure
+// surfaced as unhandledRejection, Node exited, and Dart then probed a
+// dead port (connection refused) for the full budget. Before READY an
+// uncaught error is a genuine boot failure: exit so the host reports
+// it fast instead of waiting out the ready timeout.
 process.on('uncaughtException', (e) => {
   reportError('HOST_UNCAUGHT', e);
-  process.exit(1);
+  if (!readyReported) process.exit(1);
 });
 process.on('unhandledRejection', (e) => {
   reportError('HOST_UNHANDLED_REJECTION', e);
-  process.exit(1);
+  if (!readyReported) process.exit(1);
 });
 
 async function main() {
@@ -383,6 +392,7 @@ async function main() {
   // Desktop handshake (Dart parses this line). On Android stdout goes
   // to node.log, harmless; the port file is the real signal and is
   // written only now that /config is verified ready.
+  readyReported = true;
   process.stdout.write('__CUPO_CATPAW_READY__' + JSON.stringify(ready) + '\n');
   if (process.env.ONLY_PORT_FILE) {
     fs.writeFileSync(process.env.ONLY_PORT_FILE, String(ready.port));

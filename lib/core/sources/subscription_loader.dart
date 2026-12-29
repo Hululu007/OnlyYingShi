@@ -853,14 +853,37 @@ class SubscriptionLoader {
     );
   }
 
+  Future<String> _readLocalBundleSample(String jsUrl) async {
+    final file = File(Uri.parse(jsUrl).toFilePath());
+    final raf = await file.open();
+    try {
+      final length = await raf.length();
+      const sample = 2 * 1024 * 1024;
+      if (length <= sample * 2) {
+        return utf8.decode(await raf.read(length), allowMalformed: true);
+      }
+      final head = await raf.read(sample);
+      await raf.setPosition(length - sample);
+      final tail = await raf.read(sample);
+      return '${utf8.decode(head, allowMalformed: true)}\n'
+          '${utf8.decode(tail, allowMalformed: true)}';
+    } finally {
+      await raf.close();
+    }
+  }
+
   Future<SubscriptionImportResult?> _tryLoadJsAggregateBundle(
     String jsUrl,
   ) async {
     await _guardMobileLargeBundleBeforeDownload(jsUrl, fromMd5Manifest: false);
     String jsSource;
+    final isLocalFile = jsUrl.startsWith('file://');
     try {
-      jsSource = jsUrl.startsWith('file://')
-          ? await File(Uri.parse(jsUrl).toFilePath()).readAsString()
+      // Local package: sample head+tail for the bundle heuristic
+      // instead of decoding the whole 13MB+ bundle as a String on
+      // the UI isolate, and let the host copy the file directly.
+      jsSource = isLocalFile
+          ? await _readLocalBundleSample(jsUrl)
           : await _http.getText(
               jsUrl,
               headers: const {'User-Agent': 'okhttp/3.15'},
@@ -881,7 +904,7 @@ class SubscriptionLoader {
 
     final configJson = await _catPawHost.fetchConfigJson(
       jsUrl,
-      prefetchedJsSource: jsSource,
+      prefetchedJsSource: isLocalFile ? null : jsSource,
     );
     return parseSubscriptionText(
       configJson,

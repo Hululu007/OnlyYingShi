@@ -646,6 +646,9 @@ class SourceManager extends ChangeNotifier {
   /// update was applied. Failures keep the old source untouched.
   Future<bool> checkCatSourceUpdate() async {
     if (_checkingCatUpdate || _sites.isEmpty) return false;
+    // Local packages update by re-importing a new file, never by
+    // fetching a file:// manifest over HTTP.
+    if (_subscriptionUrl.startsWith('file://')) return false;
     final manifest = catSourceMd5ManifestUrl;
     if (manifest.isEmpty) return false;
     _checkingCatUpdate = true;
@@ -1976,9 +1979,22 @@ class SourceManager extends ChangeNotifier {
     final records = _savedSubscriptionRecords()
       ..removeWhere((r) => '${r['url'] ?? ''}' == url);
     final host = Uri.tryParse(url)?.host ?? '';
+    var displayName = host.isNotEmpty ? host : '订阅';
+    if (url.startsWith('file://')) {
+      // .../local_packages/dist__2_9df15bce/index.js -> dist__2
+      final segs = Uri.parse(url).pathSegments.where((e) => e.isNotEmpty).toList();
+      if (segs.length >= 2) {
+        displayName = segs[segs.length - 2].replaceFirst(
+          RegExp(r'_[0-9a-f]{8}$'),
+          '',
+        );
+      } else {
+        displayName = '本地包';
+      }
+    }
     records.insert(0, {
       'url': url,
-      'name': host.isNotEmpty ? host : '订阅',
+      'name': displayName,
       'sites': [for (final s in _sites) s.toJson()],
       'multiRepo': _multiRepoConfig?.toJson(),
     });
@@ -2030,9 +2046,24 @@ class SourceManager extends ChangeNotifier {
   }
 
   Future<void> deleteSavedSubscription(String url) async {
+    final record = _savedSubscriptionRecords()
+        .where((r) => '${r['url'] ?? ''}' == url)
+        .firstOrNull;
     final records = _savedSubscriptionRecords()
       ..removeWhere((r) => '${r['url'] ?? ''}' == url);
     await storage.setStringSetting(_kSavedSubscriptions, jsonEncode(records));
+    // Stop its bundle so a deleted local package does not keep
+    // serving sites from the cache copy after its files are gone.
+    final sites = [
+      for (final e in (record?['sites'] as List? ?? const []))
+        if (e is Map) SiteConfig.fromJson(Map<String, dynamic>.from(e)),
+    ];
+    for (final bundleUrl in _extractCatPawBundleUrls(sites)) {
+      await _catvodJsEngine.catPawHost.stopBundle(bundleUrl);
+    }
+    if (url == _subscriptionUrl) {
+      await clearSubscription();
+    }
     notifyListeners();
   }
 

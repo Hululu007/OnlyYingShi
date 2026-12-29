@@ -90,22 +90,31 @@ class LocalPackageService {
 
     if (lower.endsWith('.zip')) {
       final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
+      // dist__2.zip shape (measured): index.js + index.config.js +
+      // both .md5 manifests at root, plus __MACOSX/._* AppleDouble
+      // metadata that must never be mistaken for payload files.
+      final entries = <String, ArchiveFile>{};
       ArchiveFile? index;
-      ArchiveFile? config;
-      ArchiveFile? manifest;
+      var indexDir = '';
       for (final entry in archive.files) {
         if (!entry.isFile) continue;
         final path = entry.name.replaceAll('\\', '/');
         if (path.contains('..') || path.startsWith('/')) {
           throw const FormatException('压缩包包含不安全路径，已拒绝导入');
         }
-        final base = path.split('/').last.toLowerCase();
+        final segments = path.split('/');
+        final base = segments.last.toLowerCase();
+        if (segments.contains('__MACOSX') || base.startsWith('._')) continue;
+        entries[path.toLowerCase()] = entry;
         if (base == 'index.js' || base == 'index.mjs') {
-          if (index == null || path.length < index.name.length) index = entry;
-        } else if (base == 'index.config.js') {
-          config = entry;
-        } else if (base == 'index.js.md5' || base == 'index.mjs.md5') {
-          manifest = entry;
+          // Shallowest index wins; ties go to the larger payload.
+          final dir = segments.sublist(0, segments.length - 1).join('/');
+          if (index == null ||
+              dir.split('/').length < indexDir.split('/').length ||
+              (dir == indexDir && entry.size > index.size)) {
+            index = entry;
+            indexDir = dir;
+          }
         }
       }
       if (index == null) {
@@ -114,13 +123,34 @@ class LocalPackageService {
           '可选 index.config.js / index.js.md5）',
         );
       }
+      // Config/manifest only from the SAME directory as the chosen
+      // index.js — a stray config elsewhere in the zip must not
+      // initialise this bundle's db with another package's settings.
+      String sibling(String name) =>
+          (indexDir.isEmpty ? name : '$indexDir/$name').toLowerCase();
+      final config = entries[sibling('index.config.js')];
+      final manifest =
+          entries[sibling('index.js.md5')] ??
+          entries[sibling('index.mjs.md5')];
+      final configManifest = entries[sibling('index.config.js.md5')];
       indexJs = index.content as List<int>;
       configJs = config?.content as List<int>?;
-      if (manifest != null) {
-        declaredMd5 = utf8
-            .decode(manifest.content as List<int>, allowMalformed: true)
-            .trim()
-            .toLowerCase();
+      String? parseManifest(ArchiveFile? f) {
+        if (f == null) return null;
+        final text = utf8.decode(
+          f.content as List<int>,
+          allowMalformed: true,
+        );
+        // Accept bare hash and md5sum format (`hash  index.js`).
+        return RegExp(r'[0-9a-fA-F]{32}').firstMatch(text)?.group(0)?.toLowerCase();
+      }
+
+      declaredMd5 = parseManifest(manifest);
+      final declaredConfigMd5 = parseManifest(configManifest);
+      if (configJs != null &&
+          declaredConfigMd5 != null &&
+          declaredConfigMd5 != host_md5.md5Hex(configJs)) {
+        throw const FormatException('本地包 index.config.js MD5 校验失败，已拒绝安装');
       }
     } else if (lower.endsWith('.js') || lower.endsWith('.mjs')) {
       indexJs = await file.readAsBytes();
@@ -144,9 +174,7 @@ class LocalPackageService {
       throw const FormatException('本地包内容是网页不是猫源代码，已拒绝导入');
     }
     final md5 = host_md5.md5Hex(indexJs);
-    if (declaredMd5 != null &&
-        RegExp(r'^[0-9a-f]{32}$').hasMatch(declaredMd5) &&
-        declaredMd5 != md5) {
+    if (declaredMd5 != null && declaredMd5 != md5) {
       throw FormatException('本地包 MD5 校验失败，已拒绝安装（声明 $declaredMd5，实际 $md5）');
     }
 
@@ -174,7 +202,12 @@ class LocalPackageService {
             'installedAt': DateTime.now().toIso8601String(),
           }),
         );
-    if (await dir.exists()) await dir.delete(recursive: true);
+    // Keep the previous install as .prev until the caller confirms
+    // the new package actually boots (commit) — a failed update
+    // must restore the working package, not leave a broken one.
+    final prev = Directory('${dir.path}.prev');
+    if (await prev.exists()) await prev.delete(recursive: true);
+    if (await dir.exists()) await dir.rename(prev.path);
     await staging.rename(dir.path);
 
     return LocalPackageInstall(
@@ -187,6 +220,29 @@ class LocalPackageService {
     );
   }
 
+  /// New package booted and imported: drop the previous install.
+  static Future<void> commitInstall(String id) async {
+    final root = await packagesRoot();
+    final prev = Directory(
+      '${root.path}${Platform.pathSeparator}$id.prev',
+    );
+    if (await prev.exists()) await prev.delete(recursive: true);
+  }
+
+  /// Import/boot failed: restore the previous install when updating,
+  /// or remove the half-imported package so no orphan remains.
+  static Future<void> rollbackInstall(String id) async {
+    final root = await packagesRoot();
+    final dir = Directory('${root.path}${Platform.pathSeparator}$id');
+    final prev = Directory('${dir.path}.prev');
+    if (await prev.exists()) {
+      if (await dir.exists()) await dir.delete(recursive: true);
+      await prev.rename(dir.path);
+    } else if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
   static Future<void> deleteByEntryUrl(String entryUrl) async {
     final uri = Uri.tryParse(entryUrl);
     if (uri == null || uri.scheme != 'file') return;
@@ -194,6 +250,10 @@ class LocalPackageService {
     final root = await packagesRoot();
     if (!dir.path.startsWith(root.path)) return;
     if (await dir.exists()) await dir.delete(recursive: true);
+    for (final suffix in const ['.prev', '.staging']) {
+      final extra = Directory('${dir.path}$suffix');
+      if (await extra.exists()) await extra.delete(recursive: true);
+    }
   }
 
   static String? idFromEntryUrl(String entryUrl) {

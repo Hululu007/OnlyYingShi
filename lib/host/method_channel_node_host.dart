@@ -50,11 +50,32 @@ class MethodChannelNodeHost {
   bool _sameTarget(String bundlePath, String dataDir) =>
       _bundlePath == bundlePath && _dataDir == dataDir;
 
+  /// Native-side liveness: Dart state alone goes stale when the
+  /// :node process is OOM-killed / crashes after reporting a port
+  /// (local-package import then probed a dead port for 45s).
+  /// Unknown (old native / tests) counts as alive.
+  Future<bool> isAliveNative() async {
+    try {
+      final alive = await _channel.invokeMethod<bool>('nodeAlive');
+      return alive ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<int> start({
     required String bundlePath,
     required String dataDir,
   }) async {
-    if (isRunningSameTarget(bundlePath, dataDir)) return _port!;
+    if (isRunningSameTarget(bundlePath, dataDir)) {
+      if (await isAliveNative()) return _port!;
+      // Cached port belongs to a dead process: reset and boot fresh
+      // instead of handing Dart a connection-refused port.
+      _port = null;
+      _bundlePath = null;
+      _dataDir = null;
+      _set(NodeHostState.stopped);
+    }
     final inFlight = _starting;
     if (inFlight != null && _sameTarget(bundlePath, dataDir)) {
       return inFlight;

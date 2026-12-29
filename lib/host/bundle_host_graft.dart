@@ -199,22 +199,38 @@ class BundleHostGraft {
       await File('${dataDir.path}${sep}bundle_key.txt')
           .writeAsString(request.cacheKey, flush: true);
 
-      final port = await node.start(
-        bundlePath: request.jsFile.path,
-        dataDir: dataDir.path,
-      );
-      // Runner writes the port file only after /config answers, but
-      // keep the bounded retry: a bundle can still 500/reset while
-      // its async init finishes, and Dart must not hand the engine
-      // a port that is not actually serving sites yet.
-      final configJson = await graft._probeConfigWithRetry(port);
-      return CatPawExternalBundleHandle(
-        port: port,
-        configJson: configJson,
-        onStop: node.stop,
-        isAliveCheck: () =>
-            node.isRunningSameTarget(request.jsFile.path, dataDir.path),
-      );
+      // Runner writes the port file only after /config answers, so
+      // Dart only needs a short confirmation probe — the old 45s
+      // budget turned a dead :node process (OOM / stray rejection
+      // after READY, measured on a local package) into a minute of
+      // connection-refused waiting before failing. Probe fast,
+      // fail fast when the process died, and restart once with a
+      // fresh :node process before giving up.
+      Object? lastError;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final port = await node.start(
+          bundlePath: request.jsFile.path,
+          dataDir: dataDir.path,
+        );
+        try {
+          final configJson = await graft._probeConfigWithRetry(
+            port,
+            node: node,
+          );
+          return CatPawExternalBundleHandle(
+            port: port,
+            configJson: configJson,
+            onStop: node.stop,
+            isAliveCheck: () =>
+                node.isRunningSameTarget(request.jsFile.path, dataDir.path),
+          );
+        } catch (e) {
+          lastError = e;
+          await node.stop();
+          if (attempt == 1) rethrow;
+        }
+      }
+      throw StateError('猫源服务启动失败（$lastError）');
     }
 
     final host = CatPawBundleHost(
@@ -273,10 +289,12 @@ class BundleHostGraft {
   /// without sites/video is not readiness.
   Future<String?> _probeConfigWithRetry(
     int port, {
-    Duration budget = const Duration(seconds: 45),
+    Duration budget = const Duration(seconds: 10),
+    MethodChannelNodeHost? node,
   }) async {
     final deadline = DateTime.now().add(budget);
     Object? lastError;
+    var refusedStreak = 0;
     while (DateTime.now().isBefore(deadline)) {
       try {
         final res = await _loopback(port, 'GET', '/config');
@@ -285,12 +303,21 @@ class BundleHostGraft {
           return res.body;
         }
         lastError = 'HTTP ${res.statusCode}';
+        refusedStreak = 0;
       } catch (e) {
         lastError = e;
+        // Connection refused right after the runner verified
+        // /config means the server died, not that it is warming
+        // up: confirm process death and fail in ~2s so the caller
+        // restarts a fresh :node instead of probing a dead port.
+        if ('$e'.contains('Connection refused') && ++refusedStreak >= 4) {
+          if (node == null || !await node.isAliveNative()) break;
+          refusedStreak = 0;
+        }
       }
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
-    throw StateError('猫源服务已启动但 /config 未就绪（$lastError）');
+    throw StateError('猫源服务启动后未响应，请重试或切换猫源（$lastError）');
   }
 
   Future<({int statusCode, String body})> _loopback(

@@ -402,14 +402,21 @@ class SettingsPageState extends State<SettingsPage> {
       _toast('已是当前猫源');
       return;
     }
-    final ok = await _runImportLoading('正在切换订阅…', (setStage) async {
-      setStage('启动站点并加载首页…');
-      return widget.sourceManager.switchSavedSubscription(picked);
-    });
-    if (!mounted) return;
-    _syncSubscriptionUrlField(picked);
-    _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
-    setState(() {});
+    try {
+      final ok = await _runImportLoading('正在切换订阅…', (setStage) async {
+        setStage('启动站点并加载首页…');
+        return widget.sourceManager.switchSavedSubscription(picked);
+      });
+      if (!mounted) return;
+      if (ok) _syncSubscriptionUrlField(picked);
+      _toast(ok ? '已切换订阅，首页为猫源自带推荐' : '切换失败');
+    } catch (e) {
+      if (!mounted) return;
+      _toast(
+        '切换失败：${HttpClient.redactCredentialsInText('$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''))}',
+      );
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _showAddSubscriptionDialog() async {
@@ -606,6 +613,7 @@ class SettingsPageState extends State<SettingsPage> {
     if (path == null || path.isEmpty || !mounted) return;
     setState(() => _isImporting = true);
     late final ({dynamic install, dynamic res}) imported;
+    String? installedId;
     try {
       imported = await _runImportLoading('正在导入本地包…', (setStage) async {
         setStage('校验并安装本地包…');
@@ -615,12 +623,22 @@ class SettingsPageState extends State<SettingsPage> {
               ? null
               : LocalPackageService.idFromEntryUrl(replaceEntryUrl),
         );
+        installedId = install.id;
         setStage('启动站点并加载首页…');
         final res = await widget.sourceManager.importSubscription(
           install.entryUrl,
         );
+        if (!res.usable) {
+          throw FormatException(
+            res.warnings.firstOrNull ?? '本地包未解析出可用站源',
+          );
+        }
         return (install: install, res: res);
       });
+      // Booted + imported: the previous install can go.
+      if (installedId != null) {
+        await LocalPackageService.commitInstall(installedId!);
+      }
       final install = imported.install;
       final res = imported.res;
       if (!mounted) return;
@@ -633,8 +651,15 @@ class SettingsPageState extends State<SettingsPage> {
       );
       setState(() {});
     } catch (e) {
+      // Restore the previous package (update) or remove the orphan
+      // (fresh import) so a failed import leaves no half state.
+      if (installedId != null) {
+        await LocalPackageService.rollbackInstall(installedId!);
+      }
       if (mounted) {
-        _toast('本地包导入失败：${HttpClient.redactCredentialsInText('$e')}');
+        _toast(
+          '本地包导入失败：${HttpClient.redactCredentialsInText('$e'.replaceFirst('Bad state: ', '').replaceFirst('FormatException: ', ''))}',
+        );
       }
     } finally {
       if (mounted) setState(() => _isImporting = false);
