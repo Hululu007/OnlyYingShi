@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/sources/lan_push_server.dart';
 import '../../core/sources/source_manager.dart';
 import '../theme/cupo_theme.dart';
+import 'cupo_snackbar.dart';
 import 'cupo_dialogs.dart';
 
 /// Opens the ephemeral LAN QR push modal shared by [SettingsPage] and HomePage.
@@ -196,9 +197,7 @@ class _LanPushQrDialogState extends State<LanPushQrDialog> {
                         tooltip: '复制地址',
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: url));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已复制局域网推送地址')),
-                          );
+                          showCupoSnackBar(context, '已复制局域网推送地址');
                         },
                         icon: const Icon(
                           Icons.copy_rounded,

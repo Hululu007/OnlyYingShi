@@ -29,6 +29,7 @@ import '../../host/local_package.dart';
 import '../../host/bundle_web_page.dart';
 import '../../host/pan_providers.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_snackbar.dart';
 import '../widgets/cupo_dialogs.dart';
 import '../widgets/cupo_motion.dart';
 import '../widgets/lan_push_qr_dialog.dart';
@@ -837,7 +838,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   void _toast(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    showCupoSnackBar(context, text);
   }
 
   // --- 备份与恢复 (v1.2.3) -------------------------------------------------
@@ -5008,8 +5009,7 @@ class _SiteListPageState extends State<_SiteListPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showCupoSnackBar(context, message);
   }
 
   Future<void> _renameSite(SiteConfig site) async {

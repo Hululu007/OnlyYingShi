@@ -9,6 +9,7 @@ import '../../core/sources/douban_discovery_engine.dart';
 import '../../core/sources/source_manager.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_snackbar.dart';
 import '../widgets/cinema_backdrop.dart';
 import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/multi_repo_switcher_dialog.dart';
@@ -587,8 +588,13 @@ class BrowsePageState extends State<BrowsePage>
     super.didChangeDependencies();
     final wasVisible = _visible;
     _visible = TickerMode.valuesOf(context).enabled;
-    if (_visible && !wasVisible) _onManagerChanged();
+    if (_visible && !wasVisible) {
+      _onManagerChanged();
+      _maybeRetryHome();
+    }
   }
+
+  String _homeRetrySourceId = '';
 
   void _onManagerChanged() {
     if (!mounted || !_visible) return;
@@ -599,7 +605,27 @@ class BrowsePageState extends State<BrowsePage>
         _categories.isNotEmpty) {
       _syncSiteAndLoad();
     } else {
+      _maybeRetryHome();
       setState(() {});
+    }
+  }
+
+  /// Self-heal (v1.3.9): home data empty, not loading, no error yet
+  /// for this source — e.g. a subscription switch reset home
+  /// without reloading. Kick one load per source; the loadHome
+  /// notify then re-enters _onManagerChanged with categories.
+  void _maybeRetryHome() {
+    final m = widget.sourceManager;
+    final activeKey = m.activeSourceId;
+    if (_categories.isEmpty &&
+        m.sites.isNotEmpty &&
+        !DoubanDiscoveryEngine.isDoubanSiteKey(m.activeSite?.key ?? '') &&
+        m.homeData.isEmpty &&
+        !m.isLoadingHome &&
+        m.homeError.isEmpty &&
+        _homeRetrySourceId != activeKey) {
+      _homeRetrySourceId = activeKey;
+      m.loadHome(forceRefresh: true);
     }
   }
 
@@ -904,7 +930,7 @@ class BrowsePageState extends State<BrowsePage>
       sourceManager: widget.sourceManager,
     );
     if (!mounted || msg == null || msg.isEmpty) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    showCupoSnackBar(context, msg);
   }
 
   void _onScroll() {

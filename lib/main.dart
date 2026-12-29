@@ -150,6 +150,13 @@ Future<void> main() async {
   unawaited(sourceManager.loadHome());
   unawaited(sourceManager.updateService.cleanupStaleApks());
   unawaited(sourceManager.updateService.checkForUpdate(silent: true));
+  // Cat-source auto-update: md5 compare against the author manifest
+  // on startup and every 6h while running; changed => refresh sync.
+  unawaited(sourceManager.checkCatSourceUpdate());
+  Timer.periodic(
+    const Duration(hours: 6),
+    (_) => unawaited(sourceManager.checkCatSourceUpdate()),
+  );
 
   runApp(CupoXApp(sourceManager: sourceManager, graft: graft));
   if (storage.lanHistorySyncEnabled) {

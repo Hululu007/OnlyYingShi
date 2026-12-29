@@ -58,11 +58,11 @@ void main() {
 
   test('v1.3.7 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.3.8+39'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.3.9+40'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.3.8'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 39'), isTrue);
+    expect(upd.contains("kAppVersion = '1.3.9'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 40'), isTrue);
   });
 }

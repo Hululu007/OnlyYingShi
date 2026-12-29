@@ -1737,6 +1737,8 @@ abstract final class DanmakuMatcher {
     r'(?:第\s*([0-9一二三四五六七八九十百零〇两]+)\s*[集话話期回]|'
     r'[Ee][Pp]?\s*\.?\s*(\d{1,4})(?!\d)|'
     r'episode\s*(\d{1,4})|'
+    r'[\[【]\s*(\d{1,4})\s*[\]】]|'
+    r'(\d{1,3})\s*[集话話期回]|'
     r'^\s*(\d{1,4})\s*$)',
     caseSensitive: false,
   );
@@ -1750,13 +1752,29 @@ abstract final class DanmakuMatcher {
     if (se != null) return int.tryParse(se.group(2)!);
     final match = _episodePatterns.firstMatch(text);
     if (match == null) return null;
-    for (var i = 1; i <= 4; i++) {
+    // 「更新至12集 / 全12集 / 共12集」is a total, not this episode.
+    final before = text.substring(0, match.start);
+    if (RegExp(r'(更新至|更新到|全|共)\s*$').hasMatch(before)) return null;
+    for (var i = 1; i <= 6; i++) {
       final group = match.group(i);
       if (group == null) continue;
       final value = int.tryParse(group) ?? parseChineseNumber(group);
       if (value != null && value > 0) return value;
     }
     return null;
+  }
+
+  static int? extractSeasonNumber(String raw) {
+    final se = _seasonEpisode.firstMatch(raw);
+    if (se != null) return int.tryParse(se.group(1)!);
+    final m = RegExp(
+      r'第\s*([0-9一二三四五六七八九十两]+)\s*季|season\s*(\d{1,2})',
+      caseSensitive: false,
+    ).firstMatch(raw);
+    if (m == null) return null;
+    final g = m.group(1) ?? m.group(2);
+    if (g == null) return null;
+    return int.tryParse(g) ?? parseChineseNumber(g);
   }
 
   /// Parses Chinese numerals up to hundreds (`十二`, `一百零三`, `两`).
@@ -1818,6 +1836,14 @@ abstract final class DanmakuMatcher {
     int? candidateEpisodeNumber,
     required DanmakuRequestContext context,
   }) {
+    // Same show, different season must not match (normalize strips
+    // season, so without this S2 danmaku could land on S1 playback
+    // or be rejected only by episode luck — intermittent by title).
+    final wantSeason = extractSeasonNumber(context.title);
+    final gotSeason = extractSeasonNumber(candidateTitle);
+    if (wantSeason != null && gotSeason != null && wantSeason != gotSeason) {
+      return -1;
+    }
     final want = normalizeTitle(context.title);
     final got = normalizeTitle(candidateTitle);
     double titleScore;
@@ -2589,7 +2615,7 @@ class DanmakuLoader {
     this._fetcher,
     cupo_http.HttpClient? httpClient,
     this.requestTimeout = const Duration(seconds: 10),
-    this.maxAttempts = 16,
+    this.maxAttempts = 32,
     this.maxSearchDepth = 3,
     this.maxItems = DanmakuParser.defaultMaxItems,
   }) : _http = httpClient;
@@ -2622,8 +2648,16 @@ class DanmakuLoader {
     try {
       return await once();
     } catch (e) {
-      // Bundle may still be waking: one retry on connection refused.
-      if ('$e'.toLowerCase().contains('connection refused')) {
+      // Bundle/API may still be waking: one retry on transient
+      // network failures (refused/reset/timeout/handshake).
+      final msg = '$e'.toLowerCase();
+      if (msg.contains('connection refused') ||
+          msg.contains('connection reset') ||
+          msg.contains('connection closed') ||
+          msg.contains('socket') ||
+          msg.contains('handshake') ||
+          msg.contains('timed out') ||
+          msg.contains('timeout')) {
         await Future<void>.delayed(const Duration(milliseconds: 900));
         return once();
       }
@@ -2735,7 +2769,11 @@ class DanmakuLoader {
           baseUrl: raw,
           headers: candidate.headers,
         );
-        for (final result in results) {
+        // Cap search hops per candidate: a long result list must not
+        // eat the whole budget and starve later candidates (config
+        // search / next custom API) — that made auto-danmaku depend
+        // on how many rows the first API happened to return.
+        for (final result in results.take(8)) {
           if (budget <= 0) break;
           final loaded = await attempt(result, searchDepth + 1);
           if (loaded != null && loaded.items.isNotEmpty) return loaded;

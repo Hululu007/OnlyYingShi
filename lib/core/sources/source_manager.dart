@@ -591,6 +591,90 @@ class SourceManager extends ChangeNotifier {
     url: HttpClient.normalizeUrl(baseUrl ?? ''),
   );
 
+  static const _kBundleMd5ByUrl = 'bundle_md5_by_url_v1';
+  bool _checkingCatUpdate = false;
+
+  /// `index.js.md5` manifest URL for the current cat source, derived
+  /// from the subscription link or the bundle sites it produced.
+  String get catSourceMd5ManifestUrl {
+    String derive(String url) {
+      final u = url.trim();
+      if (u.isEmpty) return '';
+      final lower = u.toLowerCase().split('?').first;
+      if (lower.endsWith('.js.md5') || lower.endsWith('.mjs.md5')) return u;
+      if (lower.endsWith('.js') || lower.endsWith('.mjs')) return '$u.md5';
+      return '';
+    }
+
+    final fromSub = derive(_multiRepoConfig?.rootUrl ?? _subscriptionUrl);
+    if (fromSub.isNotEmpty) return fromSub;
+    for (final url in _extractCatPawBundleUrls(_sites)) {
+      final d = derive(url);
+      if (d.isNotEmpty) return d;
+    }
+    return '';
+  }
+
+  Map<String, String> _knownBundleMd5() {
+    try {
+      final raw = storage.stringSetting(_kBundleMd5ByUrl);
+      if (raw.isEmpty) return {};
+      final d = jsonDecode(raw);
+      if (d is Map) {
+        return {
+          for (final e in d.entries) '${e.key}': '${e.value}'.toLowerCase(),
+        };
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  Future<void> _recordBundleMd5(String md5) async {
+    final manifest = catSourceMd5ManifestUrl;
+    if (manifest.isEmpty || md5.isEmpty) return;
+    final map = _knownBundleMd5()
+      ..[HttpClient.stripUserInfoForDisplay(manifest)] =
+          md5.trim().toLowerCase();
+    await storage.setStringSetting(_kBundleMd5ByUrl, jsonEncode(map));
+  }
+
+  /// Auto-sync author fixes (v1.3.9): compare the author's current
+  /// `index.js.md5` with the md5 we last imported; when it changed
+  /// (or is unknown for an existing source), refresh the subscription
+  /// so the new bundle + sites + homepage replace the stale cache
+  /// without the user re-importing by hand. Returns true when an
+  /// update was applied. Failures keep the old source untouched.
+  Future<bool> checkCatSourceUpdate() async {
+    if (_checkingCatUpdate || _sites.isEmpty) return false;
+    final manifest = catSourceMd5ManifestUrl;
+    if (manifest.isEmpty) return false;
+    _checkingCatUpdate = true;
+    try {
+      var fetchUrl = manifest;
+      final vault = _credentialVault;
+      if (vault != null) fetchUrl = await vault.resolve(manifest);
+      final text = await _http.getText(
+        fetchUrl,
+        headers: const {'User-Agent': 'okhttp/3.15'},
+        receiveTimeout: const Duration(seconds: 10),
+      );
+      final remoteMd5 = SubscriptionLoader.parseMd5Manifest(text);
+      if (remoteMd5.isEmpty) return false;
+      final known =
+          _knownBundleMd5()[HttpClient.stripUserInfoForDisplay(manifest)] ??
+          '';
+      if (known == remoteMd5) return false;
+      final result = await refreshSubscription();
+      if (result == null || !result.usable) return false;
+      await _recordBundleMd5(remoteMd5);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _checkingCatUpdate = false;
+    }
+  }
+
   Future<SubscriptionImportResult?> refreshSubscription() async {
     final current = _multiRepoConfig;
     final url = current?.rootUrl ?? _subscriptionUrl;
@@ -1930,6 +2014,17 @@ class SourceManager extends ChangeNotifier {
       activateFirstSite: true,
       updateMultiRepo: true,
     );
+    // v1.3.9: switching to a new cat source reset home data but
+    // never reloaded it (applySubscriptionResult does not schedule
+    // home), so the homepage recommendation stayed blank until
+    // switching back or restarting. Force-load the new source's
+    // home (its own 豆瓣推荐 / first content site) before returning,
+    // so the settings loading dialog covers it and the homepage is
+    // populated immediately.
+    // Sync author fixes for the newly selected source too: if its
+    // md5 moved since last import, refresh before loading home.
+    await checkCatSourceUpdate();
+    await loadHome(forceRefresh: true);
     notifyListeners();
     return true;
   }
@@ -2133,6 +2228,9 @@ class SourceManager extends ChangeNotifier {
     );
     if (next.isNotEmpty && _subscriptionUrl.isNotEmpty) {
       await _recordSavedSubscription();
+    }
+    if (next.isNotEmpty && result.bundleMd5.isNotEmpty) {
+      await _recordBundleMd5(result.bundleMd5);
     }
     if (next.isNotEmpty) {
       CrashBlackBox.instance.recordBreadcrumb('REPO', 'sites=${_sites.length}');

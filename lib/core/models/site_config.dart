@@ -409,6 +409,7 @@ class SubscriptionImportResult {
     this.warnings = const [],
     this.multiRepo,
     this.parses = const [],
+    this.bundleMd5 = '',
   });
 
   SubscriptionImportResult withSelection(
@@ -424,6 +425,7 @@ class SubscriptionImportResult {
     warnings: messages ?? warnings,
     multiRepo: config,
     parses: parses,
+    bundleMd5: bundleMd5,
   );
 
   final List<SiteConfig> sites;
@@ -446,6 +448,10 @@ class SubscriptionImportResult {
   final List<String> warnings;
   final MultiRepoConfig? multiRepo;
   final List<ParseConfig> parses;
+
+  /// Author-declared bundle md5 (`index.js.md5`) when known; used to
+  /// auto-sync author fixes by comparing on startup.
+  final String bundleMd5;
 
   /// True when the subscription contained Android-only `.jar` spiders and zero
   /// cross-platform playable sites.

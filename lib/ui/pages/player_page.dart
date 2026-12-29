@@ -3510,6 +3510,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     bool manual = false,
     String? titleOverride,
     int? episodeOverride,
+    int attempt = 0,
   }) async {
     final seq = ++_danmakuLoadSeq;
     final storage = widget.sourceManager.storage;
@@ -3545,23 +3546,43 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // rewrite never fired and auto-danmaku hit a dead port, forcing
     // manual search. Resolve against the running bundle instead.
     if (danmuSearchUrl.isNotEmpty) {
-      danmuSearchUrl = await widget.sourceManager.resolveBundleLoopbackUrl(
-        danmuSearchUrl,
-      );
+      try {
+        danmuSearchUrl = await widget.sourceManager.resolveBundleLoopbackUrl(
+          danmuSearchUrl,
+        );
+      } catch (_) {
+        // Keep the advertised URL; loader retries transient failures.
+        // (This await used to sit outside the try, so one throw killed
+        // auto-danmaku for the whole episode with no retry.)
+      }
       if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
     }
     try {
       final result = await DanmakuLoader().loadForPlayback(
         context: DanmakuRequestContext.fromEpisodeIndex(
-          title: (titleOverride == null || titleOverride.trim().isEmpty)
-              ? TitleCleaner.cleanTitle(widget.vod.title)
-              : titleOverride.trim(),
+          // Retry attempts vary the search title (cleaned -> raw ->
+          // season/year stripped): danmu APIs index titles
+          // differently, and one exact form missing made auto-load
+          // work for some shows and never for others.
+          title: (titleOverride != null && titleOverride.trim().isNotEmpty)
+              ? titleOverride.trim()
+              : switch (attempt) {
+                  0 => TitleCleaner.cleanTitle(widget.vod.title),
+                  1 => widget.vod.title.trim(),
+                  _ => DanmakuMatcher.normalizeTitle(widget.vod.title),
+                },
           episodeName: episodeOverride == null
               ? (ep?.name ?? '')
               : '第$episodeOverride集',
-          episodeIndex: episodeOverride == null
-              ? _episodeIndex
-              : episodeOverride - 1,
+          // Single-episode movie with unnumbered name （正片/HD):
+          // do not invent episode=1, which misses movie danmaku.
+          episodeIndex: episodeOverride != null
+              ? episodeOverride - 1
+              : ((_currentSource?.episodes.length ?? 0) <= 1 &&
+                        DanmakuMatcher.extractEpisodeNumber(ep?.name ?? '') ==
+                            null)
+                    ? null
+                    : _episodeIndex,
           id: widget.vod.id,
           siteKey: widget.vod.siteKey,
           flag: _currentSource?.name ?? ep?.playFlag ?? '',
@@ -3587,21 +3608,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         manual: manual,
       );
       if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
-      if (result.items.isEmpty && !manual) {
-        // Enabled danmaku must appear without manual search: one
-        // delayed retry covers bundle-just-booted / transient empty.
-        _danmakuRetryTimer?.cancel();
-        _danmakuRetryWait = Completer<void>();
-        _danmakuRetryTimer = Timer(const Duration(milliseconds: 1500), () {
-          if (!_danmakuRetryWait!.isCompleted) _danmakuRetryWait!.complete();
-        });
-        await _danmakuRetryWait!.future;
+      if (result.items.isEmpty && !manual && attempt < 3) {
+        // Enabled danmaku must appear without manual search. One
+        // 1.5s retry was not enough when the bundle/danmu API was
+        // cold or the first title form missed: back off 1.5/4/9s
+        // with title variants (see context above), cancellable on
+        // dispose / episode change via the seq guard.
+        await _danmakuBackoff(attempt);
         if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
         return await _loadDanmakuForCurrent(
           stream,
-          manual: true,
           titleOverride: titleOverride,
           episodeOverride: episodeOverride,
+          attempt: attempt + 1,
         );
       }
       // Consume the pushed danmu URL so the next episode does not
@@ -3616,14 +3635,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       return result.items.length;
     } catch (_) {
-      // Danmaku is best-effort: never disturb playback.
-      if (!mounted || seq != _danmakuLoadSeq) return -1;
+      // Danmaku is best-effort: never disturb playback. Auto-load
+      // retries transient errors with the same backoff instead of
+      // giving up for the whole episode.
+      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
+      if (!manual && attempt < 3) {
+        await _danmakuBackoff(attempt);
+        if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
+        return await _loadDanmakuForCurrent(
+          stream,
+          titleOverride: titleOverride,
+          episodeOverride: episodeOverride,
+          attempt: attempt + 1,
+        );
+      }
       setState(() {
         _danmakuItems = const [];
         _danmakuSearchPageUrl = '';
       });
       return -1;
     }
+  }
+
+  Future<void> _danmakuBackoff(int attempt) async {
+    const delays = [1500, 4000, 9000];
+    _danmakuRetryTimer?.cancel();
+    final wait = Completer<void>();
+    _danmakuRetryWait = wait;
+    _danmakuRetryTimer = Timer(
+      Duration(milliseconds: delays[attempt.clamp(0, delays.length - 1)]),
+      () {
+        if (!wait.isCompleted) wait.complete();
+      },
+    );
+    await wait.future;
   }
 
   Future<void> _toggleDanmaku() async {
@@ -3642,7 +3687,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!mounted) return;
       final stream = _activePlayableStream;
       if (stream != null) {
-        unawaited(_loadDanmakuForCurrent(stream, manual: true));
+        unawaited(_loadDanmakuForCurrent(stream));
       }
       return;
     }
@@ -3655,7 +3700,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _showHudHint(next.enabled ? '弹幕开' : '弹幕关');
     final stream = _activePlayableStream;
     if (next.enabled && stream != null && _danmakuItems.isEmpty) {
-      unawaited(_loadDanmakuForCurrent(stream, manual: true));
+      unawaited(_loadDanmakuForCurrent(stream));
     }
   }
 
@@ -3991,7 +4036,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               if (next.enabled && _danmakuItems.isEmpty) {
                 final stream = _activePlayableStream;
                 if (stream != null) {
-                  unawaited(_loadDanmakuForCurrent(stream, manual: true));
+                  unawaited(_loadDanmakuForCurrent(stream));
                 }
               }
             }

@@ -14,6 +14,7 @@ import '../../core/sources/source_manager.dart';
 import '../../core/utils/device_profile.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_snackbar.dart';
 import '../widgets/lan_push_qr_dialog.dart';
 import '../widgets/poster_card.dart';
 import '../widgets/tv_focusable.dart';
@@ -1017,8 +1018,7 @@ class SearchPageState extends State<SearchPage> {
       readyHint: '手机连同一 Wi-Fi 扫码，即可一键推送猫源订阅或猫源 JS 站源',
       onPushApplied: (_, result) {
         if (!mounted || !result.ok) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('扫码导源成功：${result.message}')));
+        showCupoSnackBar(context, '扫码导源成功：${result.message}');
       },
     );
   }

@@ -32,6 +32,7 @@ import '../pages/player_page.dart';
 import '../pages/search_page.dart';
 import '../pages/settings_page.dart';
 import '../theme/cupo_theme.dart';
+import '../widgets/cupo_snackbar.dart';
 import '../widgets/multi_repo_switcher_dialog.dart';
 import '../widgets/tv_focusable.dart';
 import '../widgets/cupo_dialogs.dart';
@@ -692,18 +693,11 @@ class _CupoShellState extends State<CupoShell>
     _exitPromptTimer = Timer(const Duration(seconds: 2), () {
       _exitArmed = false;
     });
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    // Sit just above the floating bar (height 64, bottom margin 14,
-    // +8 gap + safe area): never covering it, never floating high.
-    final exitToastBottom = MediaQuery.paddingOf(context).bottom + 86;
-    messenger?.showSnackBar(
-      SnackBar(
-        content: const Text('再按一次返回键退出 Only影视'),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        margin: EdgeInsets.fromLTRB(24, 0, 24, exitToastBottom),
-      ),
+    showCupoSnackBar(
+      context,
+      '再按一次返回键退出 Only影视',
+      duration: const Duration(seconds: 2),
+      hideCurrent: true,
     );
   }
 
@@ -853,13 +847,11 @@ class _CupoShellState extends State<CupoShell>
   @override
   void toast(String message, int? durationMs) {
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: Duration(milliseconds: durationMs ?? 3000),
-      ),
+    showCupoSnackBar(
+      context,
+      message,
+      duration: Duration(milliseconds: durationMs ?? 3000),
+      hideCurrent: true,
     );
   }
 
@@ -1345,7 +1337,7 @@ class _CupoShellState extends State<CupoShell>
     );
     if (!mounted) return;
     if (msg != null && msg.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      showCupoSnackBar(context, msg);
     }
     setState(() => _railFocused = false);
     _focusContentFirst();

@@ -768,6 +768,11 @@ class SubscriptionLoader {
     }
   }
 
+  static String parseMd5Manifest(String text) {
+    final m = RegExp(r'\b([0-9a-fA-F]{32})\b').firstMatch(text);
+    return m?.group(1)?.toLowerCase() ?? '';
+  }
+
   Future<SubscriptionImportResult> _loadJsMd5Bundle(String md5Url) async {
     String md5Text = '';
     try {
@@ -786,9 +791,11 @@ class SubscriptionLoader {
     }
 
     final jsUrl = CatPawBundleHost.stripMd5Suffix(md5Url);
-    final expectedMd5 = RegExp(r'^[0-9a-fA-F]{16,64}$').hasMatch(md5Text)
-        ? md5Text.toLowerCase()
-        : '';
+    // Manifests are often `md5sum` format (`<hash>  index.js`),
+    // uppercase, or wrapped in HTML/JSON: extract the first 32-hex
+    // token instead of requiring the whole body to be the hash
+    // (that silently disabled verification + update detection).
+    final expectedMd5 = parseMd5Manifest(md5Text);
 
     await _guardMobileLargeBundleBeforeDownload(jsUrl, fromMd5Manifest: true);
 
@@ -819,6 +826,7 @@ class SubscriptionLoader {
       );
       return SubscriptionImportResult(
         sites: parsed.sites,
+        bundleMd5: expectedMd5,
         skippedJarCount: parsed.skippedJarCount,
         skippedPythonCount: parsed.skippedPythonCount,
         warnings: [
