@@ -9,7 +9,7 @@ permissions:
 jobs:
   ios-node-ipa:
     name: Build unsigned iOS IPA with NodeMobile embedded
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       NODE_MOBILE_VERSION: v18.20.4
@@ -20,7 +20,6 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.7'
           channel: stable
           cache: true
 
@@ -42,6 +41,10 @@ jobs:
           test -f "$FRAMEWORK/NodeMobile"
           file "$FRAMEWORK/NodeMobile"
           echo "NODE_MOBILE_FRAMEWORK=$FRAMEWORK" >> "$GITHUB_ENV"
+
+      - name: Decode binary assets
+        shell: bash
+        run: bash tool/decode_binary_assets.sh
 
       - name: Build iOS app (unsigned)
         shell: bash
@@ -65,7 +68,7 @@ jobs:
           printf 'nodejs-mobile %s\n' "$NODE_MOBILE_VERSION" > Payload/Runner.app/NodeMobile.version.txt
           test -f Payload/Runner.app/Frameworks/NodeMobile.framework/NodeMobile
           file Payload/Runner.app/Frameworks/NodeMobile.framework/NodeMobile
-          zip -qry OnlyYingShi-Node-unsigned.ipa Payload
+          zip -r -y -q OnlyYingShi-Node-unsigned.ipa Payload
           ls -lh OnlyYingShi-Node-unsigned.ipa
 
       - name: Verify IPA contains NodeMobile
