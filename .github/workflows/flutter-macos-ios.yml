@@ -96,18 +96,18 @@ jobs:
       - name: Re-sign ad-hoc after bundling Node
         run: |
           set -euo pipefail
-          # MIT requires the Node license text to travel with the binary.
-        # The bundle script already copied LICENSE-node into node/; put
-        # a copy where a user browsing the .app will find it, and verify
-        # it is the real text (not an empty placeholder).
-        test -s "$APP/Contents/MacOS/node/LICENSE-node"
-        cp "$APP/Contents/MacOS/node/LICENSE-node" \
-          "$APP/Contents/Resources/LICENSE-node.txt"
-        head -3 "$APP/Contents/Resources/LICENSE-node.txt"
-        grep -q "Node.js is licensed" \
-          "$APP/Contents/Resources/LICENSE-node.txt" || \
-          grep -q "Permission is hereby granted" \
+            # MIT requires the Node license text to travel with the binary.
+          # The bundle script already copied LICENSE-node into node/; put
+          # a copy where a user browsing the .app will find it, and verify
+          # it is the real text (not an empty placeholder).
+          test -s "$APP/Contents/MacOS/node/LICENSE-node"
+          cp "$APP/Contents/MacOS/node/LICENSE-node" \
             "$APP/Contents/Resources/LICENSE-node.txt"
+          head -3 "$APP/Contents/Resources/LICENSE-node.txt"
+          grep -q "Node.js is licensed" \
+            "$APP/Contents/Resources/LICENSE-node.txt" || \
+            grep -q "Permission is hereby granted" \
+              "$APP/Contents/Resources/LICENSE-node.txt"
         codesign --force --sign - "$APP/Contents/MacOS/node/node"
           codesign --force --sign - \
             --preserve-metadata=entitlements,requirements,flags,runtime \
