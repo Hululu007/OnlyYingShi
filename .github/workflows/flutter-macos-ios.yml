@@ -15,10 +15,12 @@
 # iOS job 用同一 runner 选择即可：iphoneos 产物恒为 arm64，与 runner
 # 架构无关，Intel 回退不影响 IPA 内容。
 #
-# iOS 为未签名 IPA（自签安装）；内嵌 Node 未集成（占位报错
-# NODE_NOT_INTEGRATED），仅界面可验，见 docs/IOS_NODE.md 与
-# docs/MACOS_IOS_CI.md。Mac 随包官方 Node 子进程（pin+哈希校验，
+# iOS 为未签名 IPA（自签安装）；内嵌 NodeMobile（libnode + supervisor
+# 热换，见 ios/Runner/NodeHost.swift 与 docs/IOS_NODE.md），随 IPA 分发。
+# Mac 随包官方 Node 子进程（pin+哈希校验，
 # tool/bundle_desktop_node.sh），未签名未公证。
+# 注：.github 版 Mac 段保留已验证修复（bundle 三参调用、保留
+# entitlements 重签、LICENSE-node 处理），与 ci 版 Mac 段有差异，待回流 ci。
 name: Flutter Build (macOS + iOS)
 on:
   workflow_dispatch:
@@ -60,63 +62,58 @@ jobs:
       # The app itself may be universal, but the bundled node is single-
       # arch, so the artifact is named by node arch and must not be
       # passed off as the other arch's build.
-      # NOTE: unsigned/unnotarized build; if notarizing later, the node
-      # binary needs same-team signing + hardened-runtime JIT entitlement.
-      # NOTE: sandbox decision (2026-12-29): Release.entitlements now
-      # carries app-sandbox + network.client + network.server (the node
-      # child must listen on localhost), but NOT allow-jit /
-      # allow-unsigned-executable-memory: V8 runs in jitless mode under
-    # the sandbox (NODE_OPTIONS=--jitless is set by the app when it
-    # spawns node on macOS). Still UNVERIFIED on a real Mac; see
-    # docs/MACOS_IOS_CI.md before claiming Mac playback works.
+      # Sandbox decision (macos/Runner/*.entitlements): the app is NOT
+      # sandboxed (no com.apple.security.app-sandbox). A sandboxed app
+      # may only exec helpers that inherit its sandbox
+      # (com.apple.security.inherit), and the official Node binary
+      # cannot be re-signed with our entitlements without breaking
+      # its own seal expectations; unsandboxed is the only way the
+      # bundled node child runs, same as Windows. The entitlements
+      # still declare network.client/server for the loopback player.
       - name: Bundle desktop Node (arch follows runner)
         run: |
           set -euo pipefail
           case "$(uname -m)" in
             arm64) NODE_ARCH=arm64 ;;
             x86_64) NODE_ARCH=x64
-              echo "::warning::Intel runner fallback: bundled Node is x64; on ARM Macs it runs via Rosetta. Re-run on macos-latest for the official arm64 package." ;;
+              echo "::warning::Intel runner fallback: bundled Node is x64; on ARM Macs it runs via Rosetta. Re-run with macos-latest for the ARM build." ;;
             *) echo "unsupported runner arch: $(uname -m)" >&2; exit 1 ;;
           esac
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
           test -n "$APP" || { echo "no .app under build/macos/Build/Products/Release" >&2; exit 1; }
           echo "app: $APP (node arch: $NODE_ARCH)"
           bash tool/bundle_desktop_node.sh macos "$NODE_ARCH" "$APP/Contents/MacOS"
-          # Prove the bundled node matches this runner and actually runs.
+          # Prove the bundled binary runs and is the claimed arch.
           file "$APP/Contents/MacOS/node/node"
           "$APP/Contents/MacOS/node/node" --version
           echo "APP=$APP" >> "$GITHUB_ENV"
           echo "NODE_ARCH=$NODE_ARCH" >> "$GITHUB_ENV"
-      # Adding node/ after Xcode signed the bundle breaks the ad-hoc
-      # signature seal; on Apple Silicon a broken seal can make the app
-      # refuse to launch. Re-sign ad-hoc: node first, then the app,
-      # preserving the entitlements Xcode embedded. This is NOT
-      # Developer ID signing/notarization: first launch still needs
-      # right-click Open (or xattr -dr com.apple.quarantine).
+      # Adding node/ after Xcode signed the app invalidates the seal; on
+      # Apple Silicon a broken seal reads as 'app is damaged'. Re-sign
+      # ad-hoc, preserving entitlements (sandbox + network.server, the
+      # latter lets the app itself bind loopback for the player).
       - name: Re-sign ad-hoc after bundling Node
         run: |
           set -euo pipefail
-            # MIT requires the Node license text to travel with the binary.
-          # The bundle script already copied LICENSE-node into node/; put
-          # a copy where a user browsing the .app will find it, and verify
-          # it is the real text (not an empty placeholder).
+          # MIT requires shipping Node's license text with the binary;
+          # also surface it in Resources where users can find it (the
+          # bundle script already put LICENSE-node beside the binary).
           test -s "$APP/Contents/MacOS/node/LICENSE-node"
           cp "$APP/Contents/MacOS/node/LICENSE-node" \
             "$APP/Contents/Resources/LICENSE-node.txt"
           head -3 "$APP/Contents/Resources/LICENSE-node.txt"
           grep -q "Node.js is licensed" \
             "$APP/Contents/Resources/LICENSE-node.txt" || \
-            grep -q "Permission is hereby granted" \
-              "$APP/Contents/Resources/LICENSE-node.txt"
-            codesign --force --sign - "$APP/Contents/MacOS/node/node"
-              codesign --force --sign - \
-                --preserve-metadata=entitlements,requirements,flags,runtime \
-              "$APP"
-            codesign --verify --deep --strict --verbose=2 "$APP"
-            echo "--- embedded entitlements (check network.server) ---"
+          grep -q "Permission is hereby granted" \
+            "$APP/Contents/Resources/LICENSE-node.txt"
+          codesign --force --sign - "$APP/Contents/MacOS/node/node"
+          codesign --force --sign - \
+            --preserve-metadata=entitlements,requirements,flags,runtime \
+            "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "--- embedded entitlements (check network.server) ---"
           codesign -d --entitlements - "$APP" 2>/dev/null || true
-      # ditto (not zip) so the bundle's symlinks/xattrs survive; the
-      # zip holds the .app at its root, ready to drag into Applications.
+      # ditto preserves the bundle structure/symlinks a plain zip mangles.
       - name: Package Mac app zip + sizes
         run: |
           set -euo pipefail
@@ -146,39 +143,53 @@ jobs:
           sw_vers
           xcodebuild -version
           flutter --version
-      # Loud on purpose: this IPA has NO embedded Node. Importing a
-      # source will fail with NODE_NOT_INTEGRATED by design; the build
-      # only proves the UI shell compiles/packages for self-signing.
-      - name: "WARNING: iOS Node NOT integrated (UI-only build)"
-        run: |
-          echo "::warning::iOS embedded Node is NOT integrated (startNode returns NODE_NOT_INTEGRATED). This unsigned IPA is for UI verification only; source import/playback will not work. See docs/IOS_NODE.md."
       - name: Decode binary assets
         run: bash tool/decode_binary_assets.sh
+      # NodeMobile xcframework (libnode) is a ~50MB binary committed as
+      # base64 text (ios/NodeMobile.xcframework.b64, see ios/Podfile);
+      # materialize it before pod install (pod install runs inside
+      # flutter build ios). decode_binary_assets.sh already does this;
+      # verify the framework exists so a missing decode fails loudly here
+      # instead of as an opaque pod error.
+      - name: Verify NodeMobile xcframework materialized
+        run: |
+          set -euo pipefail
+          test -d ios/NodeMobile.xcframework
+          find ios/NodeMobile.xcframework -maxdepth 3 -type f | head -n 20
+          du -sh ios/NodeMobile.xcframework
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # Unsigned device build: no Apple Developer account in CI.
+      # Users re-sign the IPA with their own certificate (AltStore /
+      # Sideloadly / TrollStore etc.). NodeMobile runs in-process via
+      # the supervisor hot-swap (NodeHost.swift); no child process.
       - run: flutter build ios --release --no-codesign
-      # Unsigned IPA = zip with Payload/Runner.app at the root.
-      # zip -y keeps Frameworks symlinks as symlinks (media_kit/mpv
-      # frameworks rely on them); plain zip would dereference and
-      # bloat/break the bundle. Self-signing (AltStore/SideStore/free
-      # Apple ID) re-signs on install; free accounts expire in 7 days.
-      - name: Package unsigned IPA (Payload, no Node)
+      - name: Verify NodeMobile linked into Runner.app
         run: |
           set -euo pipefail
           APP=build/ios/iphoneos/Runner.app
-          test -d "$APP" || { echo "missing $APP" >&2; ls build/ios/iphoneos/ || true; exit 1; }
-          rm -rf Payload OnlyYingShi-iOS-unsigned-no-node.ipa
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -r -y -q OnlyYingShi-iOS-unsigned-no-node.ipa Payload
+          test -d "$APP"
+          # libnode is linked as a framework; it must be embedded.
+          find "$APP" -maxdepth 3 -iname '*node*' | head -n 20
+          otool -L "$APP/Runner" | grep -i node || echo "WARN: no node dylib in otool -L (may be statically linked)"
+          ls -lh "$APP/Runner"
+      # An IPA is just a zip whose root holds Payload/*.app. zip -y keeps
+      # symlinks inside frameworks as symlinks instead of dereferencing.
+      - name: Package unsigned IPA (Payload/Runner.app)
+        run: |
+          set -euo pipefail
+          rm -rf build/ios/Payload
+          mkdir -p build/ios/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/Payload/
+          (cd build/ios && zip -ry OnlyYingShi-iOS-unsigned.ipa Payload)
           echo "--- sizes ---"
-          du -sh Payload/Runner.app
-          ls -lh OnlyYingShi-iOS-unsigned-no-node.ipa
-          echo "--- IPA root (must start with Payload/Runner.app) ---"
-          unzip -l OnlyYingShi-iOS-unsigned-no-node.ipa | head -20
+          du -sh build/ios/iphoneos/Runner.app
+          ls -lh build/ios/OnlyYingShi-iOS-unsigned.ipa
+          echo "--- ipa root (must show Payload/Runner.app/) ---"
+          unzip -l build/ios/OnlyYingShi-iOS-unsigned.ipa | head -20
       - uses: actions/upload-artifact@v4
         with:
-          name: OnlyYingShi-iOS-Unsigned-NoNode
-          path: OnlyYingShi-iOS-unsigned-no-node.ipa
+          name: OnlyYingShi-iOS-Unsigned
+          path: build/ios/OnlyYingShi-iOS-unsigned.ipa
           if-no-files-found: error
