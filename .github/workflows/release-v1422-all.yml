@@ -1,0 +1,115 @@
+name: release-v1422-all
+
+# One-off: bump main to 1.4.22+63, build all platforms, assemble Release v1.4.22
+on:
+  push:
+    branches: [release-v1422-all]
+    paths: ['.github/workflows/release-v1422-all.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.bump.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Bump to 1.4.22+63
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.4.22 >/dev/null 2>&1; then echo "release v1.4.22 exists"; exit 1; fi
+          grep -q '^version: 1.4.21+62' pubspec.yaml
+          sed -i 's/^version: 1.4.21+62/version: 1.4.22+63/' pubspec.yaml
+          grep '^version:' pubspec.yaml
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add pubspec.yaml
+          git commit -m 'chore: bump version to 1.4.22+63'
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  dispatch:
+    needs: bump
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch platform builds on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for wf in flutter.yml flutter-macos-ios.yml ios-node-ipa.yml; do
+            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref main
+            sleep 3
+          done
+  assemble:
+    needs: bump
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Wait for platform builds at bump sha and assemble release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.bump.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          wait_run() {
+            local wf="$1" id="" st="" concl="" i
+            for i in $(seq 1 240); do
+              id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --commit "$SHA" --limit 5 --json databaseId,event --jq '[.[]|select(.event=="workflow_dispatch")][0].databaseId // empty')
+              if [ -n "$id" ]; then
+                st=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status --jq .status)
+                echo "$wf run $id status=$st"
+                if [ "$st" = completed ]; then
+                  concl=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+                  echo "$wf conclusion=$concl"
+                  [ "$concl" = success ] || return 1
+                  echo "$id" > "dist/.run-$wf"
+                  return 0
+                fi
+              else
+                echo "$wf no dispatch run yet for $SHA"
+              fi
+              sleep 30
+            done
+            echo "$wf timeout"; return 1
+          }
+          wait_run flutter.yml
+          wait_run flutter-macos-ios.yml
+          wait_run ios-node-ipa.yml
+          dl() { gh run download "$(cat dist/.run-$1)" --repo "$GITHUB_REPOSITORY" -n "$2" -D "dist/$2"; }
+          dl flutter.yml OnlyYingShi-android-arm64-v8a
+          dl flutter.yml OnlyYingShi-android-armeabi-v7a
+          dl flutter.yml OnlyYingShi-windows
+          dl flutter-macos-ios.yml OnlyYingShi-macos
+          dl ios-node-ipa.yml OnlyYingShi-ios-ipa
+          find dist -type f | sort
+          cp dist/OnlyYingShi-android-arm64-v8a/OnlyYingShi-android-arm64-v8a-v1.4.22.apk dist/
+          cp dist/OnlyYingShi-android-armeabi-v7a/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk dist/
+          cp dist/OnlyYingShi-windows/OnlyYingShi-windows-v1.4.22.zip dist/
+          cp dist/OnlyYingShi-macos/OnlyYingShi-macos-v1.4.22.zip dist/
+          cp dist/OnlyYingShi-ios-ipa/OnlyYingShi-unsigned-v1.4.22.ipa dist/
+          ls -lh dist/*.apk dist/*.zip dist/*.ipa
+          cat > notes.md <<'EOF'
+          ## Only影视 v1.4.22
+
+          仅构建发布：版本号 1.4.21+62 → 1.4.22+63，无功能改动。
+
+          ### 下载
+          - Android arm64-v8a：`OnlyYingShi-android-arm64-v8a-v1.4.22.apk`
+          - Android armeabi-v7a：`OnlyYingShi-android-armeabi-v7a-v1.4.22.apk`
+          - Windows：`OnlyYingShi-windows-v1.4.22.zip`
+          - macOS：`OnlyYingShi-macos-v1.4.22.zip`
+          - iOS 未签名 IPA：`OnlyYingShi-unsigned-v1.4.22.ipa`（需自签）
+          EOF
+          gh release create v1.4.22 --repo "$GITHUB_REPOSITORY" --target "$SHA" --title 'Only影视 v1.4.22' --notes-file notes.md dist/OnlyYingShi-android-arm64-v8a-v1.4.22.apk dist/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk dist/OnlyYingShi-windows-v1.4.22.zip dist/OnlyYingShi-macos-v1.4.22.zip dist/OnlyYingShi-unsigned-v1.4.22.ipa
+          gh release view v1.4.22 --repo "$GITHUB_REPOSITORY" --json tagName,name,url,assets --jq '{tagName,name,url,assets:[.assets[]|{name,size}]}'
