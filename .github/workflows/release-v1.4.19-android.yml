@@ -22,6 +22,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Base on v1.4.18 tag (main may already be newer)
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          git checkout -f v1.4.18
+          grep -q '^version: 1.4.18+59$' pubspec.yaml
+
       - name: Guard against existing release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,12 +112,12 @@ jobs:
           sha256sum dist/*.apk
           ls -lh dist
 
-      - name: Commit version bump, tag and push
+      - name: Commit version bump and push tag only
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm -q .github/workflows/release-v1.4.19-android.yml
+          git rm -q --ignore-unmatch .github/workflows/release-v1.4.19-android.yml
           git add -A -- pubspec.yaml README.md lib test
           if git diff --cached --quiet; then
             echo "no version changes to commit" >&2
@@ -118,7 +125,6 @@ jobs:
           fi
           git commit -m "release: v1.4.19 (Android)"
           git tag -a v1.4.19 -m "Only影视 v1.4.19"
-          git push origin HEAD:main
           git push origin v1.4.19
 
       - name: Create GitHub release with APKs
