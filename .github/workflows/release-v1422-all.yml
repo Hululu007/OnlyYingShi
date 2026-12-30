@@ -37,7 +37,7 @@ jobs:
           if gh release view v1.4.22 >/dev/null 2>&1; then echo "release v1.4.22 exists"; exit 1; fi
           git ls-files -z -- ':!.github' ':!*.png' ':!*.jpg' ':!*.ico' ':!*.icns' ':!*.jar' ':!*.so' ':!*.a' ':!*.dylib' ':!*.dll' ':!*.exe' ':!*.zip' | xargs -0 grep -l -e '1.4.21' -e 'kAppBuildNumber = 62' -e 'kAppBuildNumber, 62' 2>/dev/null | while IFS= read -r f; do sed -i 's/1\.4\.21+62/1.4.22+63/g; s/1\.4\.21/1.4.22/g; s/kAppBuildNumber = 62/kAppBuildNumber = 63/g; s/kAppBuildNumber, 62/kAppBuildNumber, 63/g' "$f"; done
           grep '^version:' pubspec.yaml; grep -q '^version: 1.4.22+63' pubspec.yaml
-          grep -rn 'kAppBuildNumber = ' lib/core/app_version.dart
+          grep -rn 'kAppBuildNumber = ' lib
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A -- ':!.github'
