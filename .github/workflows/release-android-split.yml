@@ -1,0 +1,67 @@
+name: Split Android release assets (drop x86_64)
+
+# One-off maintenance for the v1.4.13 release: replace the bundled
+# OnlyYingShi-Android.zip (arm64-v8a + armeabi-v7a + x86_64) with the two
+# ARM architectures published as separate APK assets, no x86_64.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: v1.4.13
+    steps:
+    - name: Download bundled Android asset
+      run: |
+        set -euo pipefail
+        mkdir -p work && cd work
+        gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+          --pattern 'OnlyYingShi-Android.zip'
+        unzip -o OnlyYingShi-Android.zip
+        ls -lh
+        test -f app-arm64-v8a-release.apk
+        test -f app-armeabi-v7a-release.apk
+        cp app-arm64-v8a-release.apk "OnlyYingShi-Android-${TAG}-arm64-v8a.apk"
+        cp app-armeabi-v7a-release.apk "OnlyYingShi-Android-${TAG}-armeabi-v7a.apk"
+        ls -lh OnlyYingShi-Android-*.apk
+
+    - name: Upload two architecture APKs separately
+      run: |
+        set -euo pipefail
+        cd work
+        gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+          "OnlyYingShi-Android-${TAG}-arm64-v8a.apk" \
+          "OnlyYingShi-Android-${TAG}-armeabi-v7a.apk" --clobber
+
+    - name: Remove bundled zip (contains x86_64)
+      run: |
+        set -euo pipefail
+        gh release delete-asset "$TAG" OnlyYingShi-Android.zip \
+          --repo "$GITHUB_REPOSITORY" --yes
+
+    - name: Update release notes download table
+      run: |
+        set -euo pipefail
+        gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+          --json body --jq .body > notes.md
+        python3 - <<'PY'
+        import re
+        s = open('notes.md', encoding='utf-8').read()
+        s = s.replace(
+            '| Android / Android TV | `OnlyYingShi-Android.zip` | Android 构建产物（原产物 118 MB） |',
+            '| Android / Android TV（arm64-v8a） | `OnlyYingShi-Android-v1.4.13-arm64-v8a.apk` | 新手机 / 新电视选这个 |\n'
+            '| Android / Android TV（armeabi-v7a） | `OnlyYingShi-Android-v1.4.13-armeabi-v7a.apk` | 老电视盒子选这个；不含 x86_64 |')
+        s = s.replace(
+            '- **Android / Android TV**：下载 Android 资产后解压并安装其中的 APK。',
+            '- **Android / Android TV**：按架构下载对应 APK 直接安装，新手机 / 新电视选 arm64-v8a，老电视盒子选 armeabi-v7a。')
+        open('notes.md', 'w', encoding='utf-8').write(s)
+        PY
+        gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+
+    - name: Verify final assets
+      run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
