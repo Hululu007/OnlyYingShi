@@ -1,14 +1,19 @@
 name: Materialize README screenshots
 
-# Screenshots are stored base64 under tool/binary-assets/docs/screenshots/
-# because the push channel only carries UTF-8 text. This workflow decodes
-# them into docs/screenshots/ so the README images render on GitHub.
+# README images are stored base64 under tool/binary-assets/ because the
+# push channel only carries UTF-8 text. This workflow decodes them so
+# the README images render on GitHub:
+# - docs/screenshots/*.jpg  (screenshot grid)
+# - assets/icon-src/icon-512.png  (header icon; without this decode the
+#   README header icon is a broken image, since only the .b64 exists
+#   in the repo -- root cause of the 2026-12-30 broken-icon report)
 on:
   push:
     branches:
       - main
     paths:
       - 'tool/binary-assets/docs/screenshots/**'
+      - 'tool/binary-assets/assets/icon-src/icon-512.png.b64'
       - '.github/workflows/screenshots.yml'
   workflow_dispatch:
 
@@ -26,25 +31,37 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Decode screenshots
+      - name: Decode screenshots and README header icon
         run: |
           set -euo pipefail
-          mkdir -p docs/screenshots
+          mkdir -p docs/screenshots assets/icon-src
           for f in tool/binary-assets/docs/screenshots/*.b64; do
             name="$(basename "$f" .b64)"
             tr -d '\r' < "$f" | base64 -d > "docs/screenshots/$name"
           done
-          ls -lh docs/screenshots
+          tr -d '\r' < tool/binary-assets/assets/icon-src/icon-512.png.b64 \
+            | base64 -d > assets/icon-src/icon-512.png
+          # Fail loudly instead of committing a broken/empty image.
+          test -s assets/icon-src/icon-512.png
+          python3 - <<'PY'
+          import struct
+          data = open('assets/icon-src/icon-512.png','rb').read()
+          assert data[:8] == b'\x89PNG\r\n\x1a\n', 'icon is not a PNG'
+          w, h = struct.unpack('>II', data[16:24])
+          print(f'icon-512.png: {len(data)} bytes, {w}x{h}')
+          assert (w, h) == (512, 512), f'unexpected icon size {w}x{h}'
+          PY
+          ls -lh docs/screenshots assets/icon-src/icon-512.png
 
-      - name: Commit decoded screenshots
+      - name: Commit decoded README images
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots
+          git add docs/screenshots assets/icon-src/icon-512.png
           if git diff --cached --quiet; then
-            echo "screenshots already up to date"
+            echo "README images already up to date"
             exit 0
           fi
-          git commit -m "docs: materialize README screenshots from base64"
+          git commit -m "docs: materialize README screenshots and header icon from base64"
           git push
