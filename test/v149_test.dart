@@ -9,10 +9,10 @@ import 'package:only_yingshi/ui/theme/cupo_theme.dart';
 
 void main() {
   test('v1.4.9 version sync', () {
-    expect(kAppVersion, '1.4.11');
-    expect(kAppBuildNumber, 52);
+    expect(kAppVersion, '1.4.12');
+    expect(kAppBuildNumber, 53);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.11+52'));
+        contains('version: 1.4.12+53'));
   });
   test('v1.4.9 watch time + heatmap row/column wiring', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();

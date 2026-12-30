@@ -73,7 +73,6 @@ class _BundleWebPageState extends State<BundleWebPage> {
         try {
         _controller = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          ..setBackgroundColor(CupoColors.canvas)
           ..setNavigationDelegate(
             NavigationDelegate(
               onPageStarted: (_) {
@@ -93,7 +92,25 @@ class _BundleWebPageState extends State<BundleWebPage> {
             ),
           )
           ..loadRequest(uri);
-        } catch (_) { _controller = null; }
+        // v1.4.12 root-cause fix: NEVER call setBackgroundColor on
+        // macOS. webview_flutter_wkwebview 3.27.x throws
+        // UnimplementedError('backgroundColor is not implemented on
+        // macOS') SYNCHRONOUSLY (setOpaque/scrollView evaluated
+        // inside Future.wait), so the old cascade threw, the catch
+        // nulled the controller, and Mac fell back to the
+        // "用系统浏览器打开" page instead of embedding the bundle's
+        // original config-center page. Background color is cosmetic:
+        // apply it only where implemented, in its own try, so it
+        // can never kill the embedded page again.
+        if (!Platform.isMacOS) {
+          try {
+            _controller!.setBackgroundColor(CupoColors.canvas);
+          } catch (_) {}
+        }
+        } catch (e) {
+          _controller = null;
+          _error = '$e';
+        }
       }
     }
   }
@@ -127,8 +144,10 @@ class _BundleWebPageState extends State<BundleWebPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    '当前平台暂不支持内嵌网页，请复制下面的地址到浏览器打开：',
+                  Text(
+                    _error.isNotEmpty
+                        ? '内嵌网页打开失败：$_error\n可复制下面的地址到浏览器打开：'
+                        : '当前平台暂不支持内嵌网页，请复制下面的地址到浏览器打开：',
                     style: TextStyle(
                       color: CupoColors.textSecondary,
                       height: 1.7,

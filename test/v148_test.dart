@@ -6,10 +6,10 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v1.4.8 version sync', () {
-    expect(kAppVersion, '1.4.11');
-    expect(kAppBuildNumber, 52);
+    expect(kAppVersion, '1.4.12');
+    expect(kAppBuildNumber, 53);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.11+52'));
+        contains('version: 1.4.12+53'));
   });
   test('v1.4.8 tracking calendar temporarily removed', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
