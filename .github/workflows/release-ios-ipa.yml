@@ -1,0 +1,79 @@
+name: Publish iOS release asset as IPA (drop zip)
+
+# One-off maintenance for the v1.4.13 release: the iOS asset was
+# uploaded as OnlyYingShi-iOS-Unsigned-NoNode.zip (the GitHub Actions
+# artifact zip wrapping the .ipa). Users should download the .ipa
+# directly, so extract it, verify the Payload/Runner.app structure,
+# upload it as OnlyYingShi-iOS-v1.4.13-unsigned.ipa, delete the zip
+# asset, and update the release-notes download table/install line.
+# Future releases: upload the .ipa itself, never the artifact zip.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.4.13
+    steps:
+      - name: Download iOS zip asset and extract IPA
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'OnlyYingShi-iOS-Unsigned-NoNode.zip'
+          unzip -o OnlyYingShi-iOS-Unsigned-NoNode.zip
+          ls -lhR
+          IPA="$(find . -name '*.ipa' -print -quit)"
+          test -n "$IPA" || { echo "no .ipa inside the zip asset" >&2; exit 1; }
+          echo "found IPA: $IPA"
+          # A valid unsigned IPA is a zip whose root holds Payload/*.app.
+          unzip -l "$IPA" | head -20
+          unzip -l "$IPA" | grep -q 'Payload/[^/]*\.app/' \
+            || { echo "IPA has no Payload/*.app structure" >&2; exit 1; }
+          cp "$IPA" "OnlyYingShi-iOS-${TAG}-unsigned.ipa"
+          ls -lh "OnlyYingShi-iOS-${TAG}-unsigned.ipa"
+
+      - name: Upload IPA directly
+        run: |
+          set -euo pipefail
+          cd work
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            "OnlyYingShi-iOS-${TAG}-unsigned.ipa" --clobber
+
+      - name: Remove zip asset
+        run: |
+          set -euo pipefail
+          gh release delete-asset "$TAG" OnlyYingShi-iOS-Unsigned-NoNode.zip \
+            --repo "$GITHUB_REPOSITORY" --yes
+
+      - name: Update release notes download table
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json body --jq .body > notes.md
+          python3 - <<'PY'
+          s = open('notes.md', encoding='utf-8').read()
+          s = s.replace(
+              '| iOS | `OnlyYingShi-iOS-Unsigned-NoNode.zip` | 未签名 IPA，需自行签名后安装（原产物 17.5 MB） |',
+              '| iOS | `OnlyYingShi-iOS-v1.4.13-unsigned.ipa` | 未签名 IPA，直接下载，用 AltStore / SideStore 等工具自签安装 |')
+          s = s.replace(
+              '- **iOS**：本资产为未签名 IPA，需使用自己的证书/签名工具签名后安装。',
+              '- **iOS**：直接下载未签名 `.ipa`，用 AltStore / SideStore 等工具自签安装；免费账号签名 7 天有效，需定期续签。')
+          assert 'OnlyYingShi-iOS-Unsigned-NoNode.zip' not in s, 'zip asset still referenced in notes'
+          assert 'OnlyYingShi-iOS-v1.4.13-unsigned.ipa' in s, 'IPA asset not in notes'
+          open('notes.md', 'w', encoding='utf-8').write(s)
+          PY
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+
+      - name: Verify final assets
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[] | "\(.name) \(.size)"' | tee assets.txt
+          grep -q '^OnlyYingShi-iOS-v1.4.13-unsigned.ipa ' assets.txt
+          ! grep -q 'OnlyYingShi-iOS-Unsigned-NoNode.zip' assets.txt
