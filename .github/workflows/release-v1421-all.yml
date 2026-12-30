@@ -5,71 +5,24 @@ on:
     paths: ['.github/workflows/release-v1421-all.yml']
 permissions:
   contents: write
-  actions: write
+  actions: read
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
+      RUN_A: '52754222894'
+      RUN_B: '52754226559'
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
-      - name: Bump version to 1.4.21+62 on main
-        run: |
-          set -eux
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if grep -q '^version: 1.4.21+62' pubspec.yaml; then
-            echo 'already bumped'
-          else
-            grep -q '^version: 1.4.20+61' pubspec.yaml
-            files=$(git grep -l '1\.4\.20' -- . ':!.github/workflows' ':!docs' | grep -v -i changelog || true)
-            echo "$files"
-            test -n "$files"
-            echo "$files" | xargs sed -i 's/1\.4\.20+61/1.4.21+62/g; s/1\.4\.20/1.4.21/g; s/kAppBuildNumber = 61/kAppBuildNumber = 62/g; s/kAppBuildNumber, 61/kAppBuildNumber, 62/g'
-            if git grep -n '1\.4\.20' -- pubspec.yaml lib test README.md; then exit 1; fi
-            git add -A
-            git diff --cached --stat
-            git commit -m 'release: v1.4.21 bump 1.4.21+62'
-            ok=0
-            for i in 1 2 3; do
-              if git push origin HEAD:main; then ok=1; break; fi
-              git fetch origin main
-              git rebase origin/main
-            done
-            test "$ok" = 1
-          fi
-          grep '^version:' pubspec.yaml
-          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-      - name: Dispatch platform builds and wait
-        run: |
-          set -eux
-          before_a=$(gh run list --workflow flutter.yml --event workflow_dispatch --branch main --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-          before_b=$(gh run list --workflow flutter-macos-ios.yml --event workflow_dispatch --branch main --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-          gh workflow run flutter.yml --ref main
-          gh workflow run flutter-macos-ios.yml --ref main
-          find_run() {
-            wf=$1; before=$2; id=''
-            for i in $(seq 1 60); do
-              id=$(gh run list --workflow "$wf" --event workflow_dispatch --branch main --limit 10 --json databaseId --jq "[.[] | select(.databaseId > $before)][0].databaseId // empty")
-              if [ -n "$id" ]; then echo "$id"; return 0; fi
-              sleep 10
-            done
-            return 1
-          }
-          run_a=$(find_run flutter.yml "$before_a")
-          run_b=$(find_run flutter-macos-ios.yml "$before_b")
-          echo "RUN_A=$run_a" >> "$GITHUB_ENV"
-          echo "RUN_B=$run_b" >> "$GITHUB_ENV"
-          echo "flutter run $run_a, macos-ios run $run_b, sha $SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-          gh run watch "$run_a" --exit-status --interval 30
-          gh run watch "$run_b" --exit-status --interval 30
       - name: Assemble and publish release v1.4.21
         run: |
           set -eux
+          gh run view "$RUN_A" --json conclusion,headSha --jq .
+          gh run view "$RUN_B" --json conclusion,headSha --jq .
+          sha=$(gh run view "$RUN_A" --json headSha --jq .headSha)
+          test "$sha" = "$(gh run view "$RUN_B" --json headSha --jq .headSha)"
           gh run download "$RUN_A" -n onlyyingshi-android -D a
           gh run download "$RUN_A" -n onlyyingshi-windows -D win
           gh run download "$RUN_A" -n onlyyingshi-macos -D mac
@@ -83,13 +36,12 @@ jobs:
           cp ios/OnlyYingShi-unsigned.ipa dist/OnlyYingShi-v1.4.21-ios-unsigned.ipa
           ls -lh dist
           test "$(ls dist | wc -l)" -eq 5
-          ls dist | grep -c '1.4.21' | grep -qx 5
+          test "$(ls dist | grep -c '1.4.21')" -eq 5
           notes='Only影视 v1.4.21 全平台构建：Android arm64-v8a / armeabi-v7a、Windows x64、macOS universal、iOS unsigned IPA（需自签）。'
           if gh release view v1.4.21 >/dev/null 2>&1; then
             gh release upload v1.4.21 dist/* --clobber
           else
-            gh release create v1.4.21 dist/* --target "$SHA" --title 'Only影视 v1.4.21' --notes "$notes"
+            gh release create v1.4.21 dist/* --target "$sha" --title 'Only影视 v1.4.21' --notes "$notes"
           fi
-          gh release view v1.4.21 --json tagName,name,url,assets --jq '{tagName,name,url,assets:[.assets[]|{name,size}]}' | tee -a "$GITHUB_STEP_SUMMARY"
-          count=$(gh release view v1.4.21 --json assets --jq '.assets | length')
-          test "$count" -eq 5
+          gh release view v1.4.21 --json tagName,name,url,targetCommitish,assets --jq '{tagName,name,url,targetCommitish,assets:[.assets[]|{name,size}]}' | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(gh release view v1.4.21 --json assets --jq '.assets | length')" -eq 5
