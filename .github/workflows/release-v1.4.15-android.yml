@@ -60,8 +60,9 @@ jobs:
             echo '::error::Missing signing secrets ONLY_SIGNING_PASSWORD / ONLY_KEY_ALIAS'
             exit 1
           fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ci/only-release.jks.enc -out "$RUNNER_TEMP/only-release.jks" -pass env:ONLY_SIGNING_PASSWORD
-          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only-release.jks" >> "$GITHUB_ENV"
+          base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.p12" >> "$GITHUB_ENV"
       - name: Fetch Android libnode
         run: bash tool/fetch_android_node.sh
       - run: flutter pub get
@@ -80,9 +81,11 @@ jobs:
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/OnlyYingShi-v1.4.15-android-armeabi-v7a.apk
           ls -lh dist
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           for apk in dist/*.apk; do
             "$AAPT" dump badging "$apk" | head -1
             "$AAPT" dump badging "$apk" | head -1 | grep -q "versionName='1.4.15'"
+            "$APKSIGNER" verify --print-certs "$apk" | grep -i 'SHA-256 digest'
           done
           (cd dist && sha256sum *.apk | tee SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
