@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: v1.4.22
           fetch-depth: 0
       - name: Stop old v1.4.22 platform runs
         env:
@@ -42,7 +42,7 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A -- ':!.github'
           git diff --cached --stat
-          if git diff --cached --quiet; then echo "already synced"; else git commit -m 'chore: sync version and build number to 1.4.22+63'; git push origin HEAD:main; fi
+          if git diff --cached --quiet; then echo "already synced"; else git commit -m 'chore: sync version and build number to 1.4.22+63'; git push --force origin HEAD:release-v1422-android; fi
           SHA=$(git rev-parse HEAD)
           git tag -f v1.4.22 "$SHA"
           git push --force origin refs/tags/v1.4.22
