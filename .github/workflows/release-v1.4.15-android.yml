@@ -34,7 +34,7 @@ jobs:
             done
           fi
           grep -E '^version:' pubspec.yaml
-          grep -n "kAppVersion\|kAppBuildNumber" lib/features/settings/update_service.dart
+          grep -rn "kAppVersion\|kAppBuildNumber" lib/core/update/update_service.dart
           git diff --stat
           if ! git diff --quiet; then
             git config user.name 'github-actions[bot]'
