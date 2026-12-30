@@ -1,0 +1,141 @@
+name: Release v1.4.19 Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release-v1.4.19-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-v1.4.19-android
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Guard against existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.4.19 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v1.4.19 already exists" >&2
+            exit 1
+          fi
+
+      - name: Bump version to 1.4.19+60
+        run: |
+          set -euo pipefail
+          grep -q '^version: 1.4.18+59$' pubspec.yaml
+          git grep -I -l '1\.4\.18' -- . ':(exclude).github/workflows/release-v1.4.19-android.yml' | while IFS= read -r f; do
+            sed -i 's/1\.4\.18+59/1.4.19+60/g; s/1\.4\.18/1.4.19/g' "$f"
+            echo "updated $f"
+          done
+          git grep -I -l 'kAppBuildNumber' -- lib test | xargs sed -i 's/kAppBuildNumber = 59/kAppBuildNumber = 60/g; s/kAppBuildNumber, 59/kAppBuildNumber, 60/g'
+          grep -q '^version: 1.4.19+60$' pubspec.yaml
+          if git grep -I -n '1\.4\.18' -- . ':(exclude).github/workflows/release-v1.4.19-android.yml'; then
+            echo "stale 1.4.18 references remain" >&2
+            exit 1
+          fi
+          git grep -I -n '1\.4\.19' -- pubspec.yaml README.md lib test | head -50
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Decode binary assets
+        run: bash tool/decode_binary_assets.sh
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Test
+        run: flutter test
+
+      - name: Fetch Android libnode
+        run: bash tool/fetch_android_node.sh
+
+      - name: Restore signing keystore
+        env:
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ONLY_SIGNING_PASSWORD:-}" ] || [ -z "${ONLY_KEY_ALIAS:-}" ]; then
+            echo "missing signing secrets" >&2
+            exit 1
+          fi
+          base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.p12" >> "$GITHUB_ENV"
+
+      - name: Build Android release APKs (split per ABI)
+        env:
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+          ls -lh build/app/outputs/flutter-apk/
+
+      - name: Stage release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/OnlyYingShi-v1.4.19-android-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/OnlyYingShi-v1.4.19-android-armeabi-v7a.apk
+          sha256sum dist/*.apk
+          ls -lh dist
+
+      - name: Commit version bump, tag and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/workflows/release-v1.4.19-android.yml
+          git add -A -- pubspec.yaml README.md lib test
+          if git diff --cached --quiet; then
+            echo "no version changes to commit" >&2
+            exit 1
+          fi
+          git commit -m "release: v1.4.19 (Android)"
+          git tag -a v1.4.19 -m "Only影视 v1.4.19"
+          git push origin HEAD:main
+          git push origin v1.4.19
+
+      - name: Create GitHub release with APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v1.4.19 dist/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse HEAD)" \
+            --title "Only影视 v1.4.19" \
+            --notes-file - <<'EOF'
+          Only影视 v1.4.19
+
+          Android 安装包：
+          - OnlyYingShi-v1.4.19-android-arm64-v8a.apk（64 位，推荐）
+          - OnlyYingShi-v1.4.19-android-armeabi-v7a.apk（32 位）
+
+          Windows / macOS / iOS 见仓库 Actions 对应工作流产物。
+          EOF
