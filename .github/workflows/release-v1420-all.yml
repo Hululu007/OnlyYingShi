@@ -1,15 +1,12 @@
 name: Release v1.4.20 all platforms
-
 on:
   push:
     paths:
       - ".github/workflows/release-v1420-all.yml"
   workflow_dispatch:
-
 permissions:
   contents: write
   actions: read
-
 jobs:
   assemble:
     runs-on: ubuntu-latest
@@ -36,23 +33,23 @@ jobs:
       - name: Download artifacts and stage release assets
         run: |
           set -euo pipefail
-          gh run download 52752964332 -n onlyyingshi-android-apk -D aw/android
-          gh run download 52752964332 -n onlyyingshi-windows-x64 -D aw/windows
-          gh run download 52752931178 -n onlyyingshi-macos-arm64 -D aw/macos
-          gh run download 52752931178 -n onlyyingshi-ios-ipa-unsigned -D aw/ios
+          gh run download 52752964332 -n OnlyYingShi-Android -D aw/android
+          gh run download 52752964332 -n OnlyYingShi-Windows -D aw/windows
+          gh run download 52752931178 -n OnlyYingShi-Mac-arm64 -D aw/macos
+          gh run download 52752931178 -n OnlyYingShi-iOS-Unsigned -D aw/ios
           find aw -type f | sort
           mkdir -p dist
           cp "aw/android/app-arm64-v8a-release.apk" "dist/OnlyYingShi-v1.4.20-android-arm64-v8a.apk"
           cp "aw/android/app-armeabi-v7a-release.apk" "dist/OnlyYingShi-v1.4.20-android-armeabi-v7a.apk"
-          cp "aw/windows/OnlyYingShi-windows-x64.zip" "dist/OnlyYingShi-v1.4.20-windows-x64.zip"
-          cp "aw/macos/OnlyYingShi-macos-arm64.zip" "dist/OnlyYingShi-v1.4.20-macos-arm64.zip"
-          cp "aw/ios/OnlyYingShi-ios-unsigned.ipa" "dist/OnlyYingShi-v1.4.20-ios-unsigned.ipa"
+          (cd aw/windows && zip -qr "../../dist/OnlyYingShi-v1.4.20-windows-x64.zip" .)
+          cp "aw/macos/OnlyYingShi-Mac-arm64.zip" "dist/OnlyYingShi-v1.4.20-macos-arm64.zip"
+          cp "aw/ios/OnlyYingShi-iOS-unsigned.ipa" "dist/OnlyYingShi-v1.4.20-ios-unsigned.ipa"
           ls -lh dist
       - name: Verify packages and Android architectures
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import zipfile, glob, sys
+          import zipfile
           def names(p):
               with zipfile.ZipFile(p) as z:
                   return z.namelist()
@@ -62,47 +59,35 @@ jobs:
               assert libs==[arch], libs
               with zipfile.ZipFile(apk) as z:
                   manifest=z.read('AndroidManifest.xml')
-              assert "1.4.20".encode('utf-16le') in manifest or b"1.4.20" in manifest, "version not in manifest"
+              assert "1.4.20".encode('utf-16le') in manifest or b"1.4.20" in manifest
           win=names("dist/OnlyYingShi-v1.4.20-windows-x64.zip")
           print("windows exe:", [n for n in win if n.lower().endswith('.exe')])
           assert any(n.lower().endswith('.exe') for n in win)
           mac=names("dist/OnlyYingShi-v1.4.20-macos-arm64.zip")
-          print("mac app entries:", [n for n in mac if '.app/' in n][:5])
-          assert any('.app/Contents/Info.plist' in n for n in mac)
+          assert any('.app/Contents/Info.plist' in n for n in mac), mac[:20]
           ios=names("dist/OnlyYingShi-v1.4.20-ios-unsigned.ipa")
-          print("ios entries:", [n for n in ios if n.endswith('Info.plist')])
           assert any(n.startswith('Payload/') and n.endswith('.app/Info.plist') for n in ios)
           print("package verification OK")
           PY
-      - name: Publish to v1.4.20 release, Android two archs only
+      - name: Publish to v1.4.20 release
         run: |
           set -euo pipefail
           cat > notes.md <<'EOF'
           # Only影视 v1.4.20
-
-          全平台构建：Android / Windows / macOS / iOS。Android 只提供 arm64-v8a 与 armeabi-v7a 两个架构。
-
-          ## 本版更新
-
-          - 修复:「我」页导入配置入口点击无反应（改用系统文件选择器,选中即导入）。
-          - 新增:解析接口支持直链 / 嗅探标记与多线路测速选优,失效解析自动切换备用。
-          - 修复:个别直播源打开后黑屏（HLS 分片域名与 Referer 透传）。
-          - 优化:首页横幅与继续观看卡片的海报加载占位,弱网下不再闪白。
-
+          全平台构建：Android / Windows / macOS / iOS。版本 1.4.20+61。Android 只提供 arm64-v8a 与 armeabi-v7a 两个架构，不含 x86_64 与 universal。
           ## 下载
-
           | 平台 | 文件 |
           | --- | --- |
-          | Android (arm64-v8a, 64 位) | `OnlyYingShi-v1.4.20-android-arm64-v8a.apk` |
-          | Android (armeabi-v7a, 32 位) | `OnlyYingShi-v1.4.20-android-armeabi-v7a.apk` |
+          | Android arm64-v8a（64 位） | `OnlyYingShi-v1.4.20-android-arm64-v8a.apk` |
+          | Android armeabi-v7a（32 位） | `OnlyYingShi-v1.4.20-android-armeabi-v7a.apk` |
           | Windows x64 | `OnlyYingShi-v1.4.20-windows-x64.zip` |
-          | macOS (Apple Silicon) | `OnlyYingShi-v1.4.20-macos-arm64.zip` |
-          | iOS (未签名 IPA, 需自签) | `OnlyYingShi-v1.4.20-ios-unsigned.ipa` |
-
-          - Android:按设备架构二选一,多数手机选 arm64-v8a。
-          - Windows:解压后运行 `only_ying_shi.exe`。
-          - macOS:解压后将 App 拖入「应用程序」;未公证,首次打开如被拦截,到「系统设置 → 隐私与安全性」点「仍要打开」。
-          - iOS:未签名 IPA,需用 AltStore / SideStore / TrollStore 等自签后安装。
+          | macOS Apple Silicon | `OnlyYingShi-v1.4.20-macos-arm64.zip` |
+          | iOS 未签名 IPA | `OnlyYingShi-v1.4.20-ios-unsigned.ipa` |
+          - Android：按设备架构二选一，多数手机选 arm64-v8a，老电视盒子选 armeabi-v7a。
+          - Windows：解压后运行其中的 .exe。
+          - macOS：解压后打开 .app；未签名未公证，首次打开如被拦截，到系统设置隐私与安全性中允许打开。
+          - iOS：未签名 IPA，需用 AltStore / SideStore / TrollStore 等自签后安装。
+          构建来源：Android+Windows run 52752964332，macOS+iOS run 52752931178，commit 445c153。
           EOF
           gh release upload v1.4.20 dist/* --clobber
           for extra in OnlyYingShi-v1.4.20-android-x86_64.apk OnlyYingShi-v1.4.20-android-universal.apk; do
@@ -123,5 +108,4 @@ jobs:
           latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
           echo "latest=$latest"
           [ "$latest" = "v1.4.20" ]
-          echo "readback OK: 5 assets, Android arm64-v8a + armeabi-v7a only"
-
+          echo "readback OK"
