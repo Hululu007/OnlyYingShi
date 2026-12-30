@@ -1,0 +1,91 @@
+# One-off: assemble the v1.4.14 full-platform release from the
+# successful build artifacts and publish it. Delete after use.
+# Sources (all at 1dbfcae, v1.4.14+55):
+#   Android+Windows run 52698369642 (#147)
+#   macOS+iOS       run 52698397049 (#34)
+name: Release v1.4.14 (one-off)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download build artifacts
+        run: |
+          set -euo pipefail
+          gh run download 52698369642 -n OnlyYingShi-Android -D dl/android
+          gh run download 52698369642 -n OnlyYingShi-Windows -D dl/windows
+          gh run download 52698397049 -n OnlyYingShi-Mac-arm64 -D dl/mac
+          gh run download 52698397049 -n OnlyYingShi-iOS-Unsigned -D dl/ios
+          find dl -type f | sort
+      - name: Assemble release assets
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          cp dl/android/app-arm64-v8a-release.apk \
+            assets/OnlyYingShi-v1.4.14-android-arm64-v8a.apk
+          cp dl/android/app-armeabi-v7a-release.apk \
+            assets/OnlyYingShi-v1.4.14-android-armeabi-v7a.apk
+          (cd dl/windows && zip -qr \
+            "$GITHUB_WORKSPACE/assets/OnlyYingShi-v1.4.14-windows-x64.zip" .)
+          cp dl/mac/OnlyYingShi-Mac-arm64.zip \
+            assets/OnlyYingShi-v1.4.14-macOS-arm64.zip
+          cp dl/ios/OnlyYingShi-iOS-unsigned.ipa \
+            assets/OnlyYingShi-iOS-v1.4.14-unsigned.ipa
+          for f in assets/*; do test -s "$f"; done
+          ls -lh assets
+          sha256sum assets/*
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          {
+            echo 'Only影视 v1.4.14（1.4.14+55）全端发行版：Android / Android TV / Windows / macOS / iOS。0 内置源，用户自导入。'
+            echo
+            echo '## 本版重点'
+            echo
+            echo '- iOS 内嵌 NodeMobile（libnode，进程内 supervisor 热换），IPA 自带 Node 运行时，不再是无 Node 版。'
+            echo '- 五端统一版本号 1.4.14+55。'
+            echo
+            echo '## 下载'
+            echo
+            echo '| 平台 | 文件 | 大小 |'
+            echo '| --- | --- | --- |'
+            for f in assets/*; do
+              name=$(basename "$f")
+              size=$(awk -v b="$(stat -c%s "$f")" 'BEGIN { printf "%.1f MB", b/1048576 }')
+              echo "| $name | \`$name\` | $size |"
+            done
+            echo
+            echo '## 安装说明'
+            echo
+            echo '- Android / Android TV：一般选 arm64-v8a，老设备选 armeabi-v7a。'
+            echo '- Windows：解压 zip 后运行 OnlyYingShi.exe（随包 Node）。'
+            echo '- macOS（Apple Silicon）：解压 zip 后打开 .app；未签名未公证，首次打开需在系统设置中允许或右键打开（随包 Node）。'
+            echo '- iOS：未签名 IPA，需用自己的证书自签安装（AltStore / Sideloadly / TrollStore 等）。'
+            echo
+            echo '构建来源：Android+Windows run #147、macOS+iOS run #34（commit 1dbfcae）。'
+          } > notes.md
+          cat notes.md
+      - name: Create or update GitHub Release v1.4.14
+        run: |
+          set -euo pipefail
+          if gh release view v1.4.14 >/dev/null 2>&1; then
+            gh release upload v1.4.14 assets/* --clobber
+            gh release edit v1.4.14 --title 'Only影视 v1.4.14' --notes-file notes.md
+          else
+            gh release create v1.4.14 assets/* \
+              --title 'Only影视 v1.4.14' \
+              --notes-file notes.md \
+              --target main
+          fi
+          gh release view v1.4.14
