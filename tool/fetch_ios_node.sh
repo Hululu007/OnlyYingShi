@@ -40,15 +40,16 @@ cp -R "$CACHE/ios/NodeMobile.xcframework" "$DEST"
 # instead of shipping an IPA whose Node cannot start.
 BIN="$DEST/ios-arm64/NodeMobile.framework/NodeMobile"
 test -f "$BIN" || { echo "missing $BIN" >&2; exit 1; }
-# strings (not nm): nm cannot read Mach-O on Linux dev boxes and
-# would false-fail; the symbol name must appear in the export trie.
-if command -v strings >/dev/null 2>&1; then
-  # pipefail + grep early-exit SIGPIPEs strings; capture first.
-  SYMS="$(strings "$BIN" | grep '_node_start' || true)"
-  [ -n "$SYMS" ] || {
-    echo "ERROR: NodeMobile device slice has no _node_start symbol" >&2
+# Check both nm (accurate on macOS) and strings (works on Linux dev
+# boxes where nm cannot read Mach-O). The export trie stores the
+# symbol as "node_start" without the leading underscore, so do not
+# require "_node_start" in strings output (that false-fails on CI).
+SYMS="$( { nm -gU "$BIN" 2>/dev/null; strings "$BIN" 2>/dev/null; } || true)"
+case "$SYMS" in
+  *node_start*) echo "node_start symbol OK" ;;
+  *)
+    echo "ERROR: NodeMobile device slice has no node_start symbol" >&2
     exit 1
-  }
-  echo "node_start symbol OK"
-fi
+    ;;
+esac
 echo "iOS NodeMobile $VERSION ready in $DEST"
