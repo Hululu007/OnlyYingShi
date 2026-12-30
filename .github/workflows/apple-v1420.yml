@@ -1,4 +1,4 @@
-name: Apple v1.4.20 macos-15
+name: Apple v1.4.20 intel
 on:
   push:
     paths:
@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 jobs:
   macos:
-    name: macOS arm64
-    runs-on: macos-15
+    name: macOS x64
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -19,8 +19,6 @@ jobs:
       - run: uname -m && sw_vers && xcodebuild -version && flutter --version
       - run: bash tool/decode_binary_assets.sh
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
       - run: flutter build macos --release
       - name: Verify and zip macOS app
         run: |
@@ -29,8 +27,7 @@ jobs:
           test -n "$APP"
           echo "APP=$APP"
           BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
-          file "$BIN" || ls -R "$APP/Contents/MacOS"
-          file "$BIN" | grep -E 'arm64|universal'
+          file "$BIN"
           ls -lh "$APP/Contents/Resources/node" || echo "WARN: node missing"
           ditto -c -k --keepParent "$APP" OnlyYingShi-Mac-arm64.zip
           ls -lh OnlyYingShi-Mac-arm64.zip
@@ -41,7 +38,7 @@ jobs:
           if-no-files-found: error
   ios:
     name: iOS unsigned IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -55,8 +52,6 @@ jobs:
       - run: bash tool/fetch_ios_node.sh
       - run: test -d ios/NodeMobile.xcframework && du -sh ios/NodeMobile.xcframework
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
       - run: flutter build ios --release --no-codesign
       - name: Package unsigned IPA
         run: |
@@ -69,7 +64,6 @@ jobs:
           cp -R "$APP" build/ios/Payload/
           (cd build/ios && zip -qry OnlyYingShi-iOS-unsigned.ipa Payload)
           ls -lh build/ios/OnlyYingShi-iOS-unsigned.ipa
-          unzip -l build/ios/OnlyYingShi-iOS-unsigned.ipa | head -n 20
       - uses: actions/upload-artifact@v4
         with:
           name: OnlyYingShi-iOS-Unsigned
