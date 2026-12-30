@@ -22,9 +22,10 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-const bundlePath = process.argv[2] ? path.resolve(process.argv[2]) : '';
+let bundlePath = process.argv[2] ? path.resolve(process.argv[2]) : '';
 const cfgArg = process.argv[3] || '';
-const workDir = process.argv[4] || process.env.ONLY_DATA_DIR || process.cwd();
+let workDir = process.argv[4] || process.env.ONLY_DATA_DIR || process.cwd();
+const isSupervisorMode = process.env.ONLY_SUPERVISOR === '1';
 const isAndroidPortFileMode = !!process.env.ONLY_PORT_FILE;
 
 function reportError(tag, e) {
@@ -67,11 +68,14 @@ http.Server.prototype.listen = function (...args) {
     else if (args[0] && typeof args[0] === 'object' && typeof args[0].port === 'number') {
       requestedPort = args[0].port;
     }
-    if (requestedPort !== null && CATPAW_DEFAULT_PORTS.has(requestedPort)) {
+    if (isSupervisorMode || (requestedPort !== null && CATPAW_DEFAULT_PORTS.has(requestedPort))) {
       const cb = [...args].reverse().find((a) => typeof a === 'function');
       this.__onlyWrapped = true;
       if (!capturedServers.includes(this)) capturedServers.push(this);
-      return origProtoListen.call(this, { port: 0, host: '127.0.0.1' }, cb);
+      if (requestedPort !== null && CATPAW_DEFAULT_PORTS.has(requestedPort)) {
+        return origProtoListen.call(this, { port: 0, host: '127.0.0.1' }, cb);
+      }
+      return origProtoListen.apply(this, args);
     }
   }
   return origProtoListen.apply(this, args);
@@ -331,15 +335,10 @@ process.on('unhandledRejection', (e) => {
   reportError('HOST_UNHANDLED_REJECTION', e);
 });
 
-async function main() {
+async function loadBundle() {
   if (!bundlePath) throw new Error('host_runner: bundle path argv missing');
   fs.mkdirSync(workDir, { recursive: true });
-  // cwd is the persistent data dir: bundle JsonDB / pan cookies land
-  // here and must survive restarts (never a temp dir).
   process.chdir(workDir);
-
-  // Sibling index.config.js: explicit argv on desktop, bundle-adjacent
-  // file on Android (JNI passes only runner + bundle paths).
   let cfgPath = cfgArg;
   if (!cfgPath) {
     const sibling = path.join(path.dirname(bundlePath), 'index.config.js');
@@ -355,26 +354,20 @@ async function main() {
       cfg = {};
     }
   }
-
   const mod = require(bundlePath);
   bundleModule = mod;
   const startFn = (mod && typeof mod.start === 'function')
     ? mod.start
     : (mod && mod.default && typeof mod.default.start === 'function'
       ? mod.default.start : null);
-  if (!startFn) {
-    process.stdout.write('__CUPO_CATPAW_ERROR__bundle does not export start()\n');
-    process.exit(1);
-    return;
-  }
-
+  if (!startFn) throw new Error('bundle does not export start()');
   const bootCfg = Object.assign({}, cfg || {}, {
     root: workDir,
     cacheRoot: workDir,
     port: 0,
   });
-  // Do not await start() before probing: some bundles resolve start()
-  // only after listening, others keep it pending while serving.
+  startSettled = false;
+  startSettledAt = 0;
   Promise.resolve()
     .then(() => startFn(bootCfg))
     .then((ret) => { captureStartReturn(ret); })
@@ -383,19 +376,196 @@ async function main() {
       startSettled = true;
       startSettledAt = Date.now();
     });
-
   const readyTimeoutMs = Number(process.env.ONLY_READY_TIMEOUT_MS) ||
-    (isAndroidPortFileMode ? 75000 : 18000);
+    (isAndroidPortFileMode || isSupervisorMode ? 75000 : 18000);
   const ready = await waitForReady(readyTimeoutMs);
-  if (!ready) {
-    process.stdout.write('__CUPO_CATPAW_ERROR__timed out waiting for /config endpoint\n');
+  if (!ready) throw new Error('timed out waiting for /config endpoint');
+  return ready;
+}
+
+// ---------------------------------------------------------------------------
+// Supervisor mode (iOS): Node runs in-process and can start only ONCE
+// per app process; there is no :node process to kill when switching
+// sources. The runner therefore stays alive as a supervisor: Dart
+// POSTs /__only/start {bundlePath,dataDir} and /__only/stop to a
+// loopback control server whose port is written to ONLY_PORT_FILE.
+// Stop = bundle stop() + close every captured server + clear timers
+// the bundle created + drop require-cache entries it loaded + restore
+// host globals, so the next bundle loads clean in the same process.
+// Gated by ONLY_SUPERVISOR=1; Android/desktop paths are untouched.
+// ---------------------------------------------------------------------------
+const supervisorTimers = new Set();
+let supervisorTrackingTimers = false;
+if (isSupervisorMode) {
+  const origSetTimeout = globalThis.setTimeout;
+  const origSetInterval = globalThis.setInterval;
+  globalThis.setTimeout = function (...args) {
+    const id = origSetTimeout.apply(this, args);
+    if (supervisorTrackingTimers) supervisorTimers.add(id);
+    return id;
+  };
+  globalThis.setInterval = function (...args) {
+    const id = origSetInterval.apply(this, args);
+    if (supervisorTrackingTimers) supervisorTimers.add(id);
+    return id;
+  };
+  const origSetImmediate = globalThis.setImmediate;
+  globalThis.setImmediate = function (...args) {
+    const id = origSetImmediate.apply(this, args);
+    if (supervisorTrackingTimers) supervisorTimers.add(id);
+    return id;
+  };
+  // A bundle calling process.exit must not kill the whole iOS app:
+  // in-process Node cannot restart, so exit is downgraded to a log.
+  process.exit = function (code) {
+    reportError('HOST_SUPERVISOR_EXIT_BLOCKED', new Error('bundle process.exit(' + code + ') blocked'));
+  };
+}
+let supervisorGlobals = null;
+let supervisorRequireKeys = null;
+let supervisorProcessListeners = null;
+let supervisorBundleKey = '';
+
+function supervisorSnapshot() {
+  supervisorGlobals = new Map();
+  for (const k of Object.getOwnPropertyNames(globalThis)) {
+    try { supervisorGlobals.set(k, globalThis[k]); } catch (_) {}
+  }
+  supervisorRequireKeys = new Set(Object.keys(require.cache));
+  supervisorProcessListeners = new Map();
+  for (const ev of process.eventNames()) {
+    supervisorProcessListeners.set(ev, process.listeners(ev).slice());
+  }
+}
+
+async function supervisorStopBundle() {
+  supervisorTrackingTimers = false;
+  if (bundleModule && typeof bundleModule.stop === 'function') {
+    try {
+      await Promise.race([
+        Promise.resolve(bundleModule.stop()),
+        new Promise((r) => setTimeout(r, 1500)),
+      ]);
+    } catch (_) {}
+  }
+  bundleModule = null;
+  for (const srv of capturedServers.splice(0)) {
+    try { if (srv.closeAllConnections) srv.closeAllConnections(); } catch (_) {}
+    try { srv.close(); } catch (_) {}
+  }
+  for (const id of supervisorTimers) {
+    try { clearTimeout(id); } catch (_) {}
+    try { clearInterval(id); } catch (_) {}
+  }
+  supervisorTimers.clear();
+  if (supervisorRequireKeys) {
+    for (const k of Object.keys(require.cache)) {
+      if (!supervisorRequireKeys.has(k)) delete require.cache[k];
+    }
+  }
+  if (supervisorProcessListeners) {
+    for (const ev of process.eventNames()) {
+      const keep = supervisorProcessListeners.get(ev) || [];
+      for (const fn of process.listeners(ev)) {
+        if (!keep.includes(fn)) {
+          try { process.removeListener(ev, fn); } catch (_) {}
+        }
+      }
+    }
+  }
+  if (supervisorGlobals) {
+    for (const k of Object.getOwnPropertyNames(globalThis)) {
+      if (!supervisorGlobals.has(k)) {
+        try { delete globalThis[k]; } catch (_) {}
+      }
+    }
+    for (const [k, v] of supervisorGlobals) {
+      try { if (globalThis[k] !== v) globalThis[k] = v; } catch (_) {}
+    }
+  }
+  supervisorBundleKey = '';
+  startSettled = false;
+  startReturnValue = null;
+}
+
+async function supervisorStartBundle(body) {
+  await supervisorStopBundle();
+  bundlePath = path.resolve(String(body.bundlePath || ''));
+  workDir = String(body.dataDir || workDir);
+  supervisorBundleKey = String(body.bundleKey || '');
+  supervisorTrackingTimers = true;
+  try {
+    const ready = await loadBundle();
+    return { ok: true, port: ready.port, configJson: ready.configJson };
+  } catch (e) {
+    reportError('HOST_SUPERVISOR_START_ERROR', e);
+    await supervisorStopBundle();
+    return { ok: false, error: String((e && e.stack) || e).slice(0, 4000) };
+  }
+}
+
+async function supervisorMain() {
+  fs.mkdirSync(workDir, { recursive: true });
+  process.chdir(workDir);
+  supervisorSnapshot();
+  let queue = Promise.resolve();
+  const control = http.createServer((req, res) => {
+    const send = (obj) => {
+      const data = JSON.stringify(obj);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(data);
+    };
+    if (req.method === 'GET' && req.url === '/__only/health') {
+      send({ ok: true, bundleKey: supervisorBundleKey });
+      return;
+    }
+    if (req.method !== 'POST' ||
+        (req.url !== '/__only/start' && req.url !== '/__only/stop')) {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end('{"ok":false,"error":"not found"}');
+      return;
+    }
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch (_) {}
+      queue = queue.then(async () => {
+        if (req.url === '/__only/stop') {
+          await supervisorStopBundle();
+          send({ ok: true });
+        } else {
+          send(await supervisorStartBundle(body));
+        }
+      }).catch((e) => send({ ok: false, error: String(e) }));
+    });
+  });
+  control.__onlyWrapped = true; // supervisor control: never captured/torn down
+  await new Promise((resolve, reject) => {
+    control.once('error', reject);
+    control.listen(0, '127.0.0.1', resolve);
+  });
+  const port = control.address().port;
+  process.stdout.write('__CUPO_CATPAW_SUPERVISOR__' + port + '\n');
+  if (process.env.ONLY_PORT_FILE) {
+    fs.writeFileSync(process.env.ONLY_PORT_FILE, String(port));
+  }
+}
+
+async function main() {
+  if (isSupervisorMode) {
+    await supervisorMain();
+    return;
+  }
+  let ready;
+  try {
+    ready = await loadBundle();
+  } catch (e) {
+    process.stdout.write('__CUPO_CATPAW_ERROR__' +
+      String((e && e.message) || e).replace(/\r?\n/g, ' | ') + '\n');
     process.exit(1);
     return;
   }
-
-  // Desktop handshake (Dart parses this line). On Android stdout goes
-  // to node.log, harmless; the port file is the real signal and is
-  // written only now that /config is verified ready.
   readyReported = true;
   process.stdout.write('__CUPO_CATPAW_READY__' + JSON.stringify(ready) + '\n');
   if (process.env.ONLY_PORT_FILE) {

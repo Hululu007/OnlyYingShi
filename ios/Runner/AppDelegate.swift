@@ -10,6 +10,7 @@ import UIKit
   private var playerControlsController: CupoPlayerControlsController?
   private var jsRuntimeController: CupoJsRuntimeController?
   private var updaterChannel: FlutterMethodChannel?
+  private var nodeController: OnlyNodeController?
 
   override func application(
     _ application: UIApplication,
@@ -40,6 +41,10 @@ import UIKit
       self.jsRuntimeController = CupoJsRuntimeController(
         messenger: jsRegistrar.messenger()
       )
+    }
+
+    if let nodeRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "OnlyNodePlugin") {
+      self.nodeController = OnlyNodeController(messenger: nodeRegistrar.messenger())
     }
 
     if let updaterRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "CupoUpdaterPlugin") {
@@ -786,6 +791,178 @@ private final class CupoJsRuntimeController: NSObject {
 
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+}
+
+
+// MARK: - Embedded Node (iOS)
+//
+// NodeMobile (digidem nodejs-mobile, same pinned version as Android
+// libnode) runs IN-PROCESS: node_start blocks its thread forever and
+// can be called only once per app process. Dart therefore boots the
+// supervisor host_runner.js once (ONLY_SUPERVISOR=1) and hot-swaps
+// bundles over its loopback control server; switching sources never
+// restarts the app. startNode is idempotent and returns the
+// supervisor control port; stopNode is a no-op success because the
+// process cannot be stopped (bundle stop goes through the
+// supervisor). Channel/method names match Android exactly so Dart
+// shares MethodChannelNodeHost.
+@_silgen_name("node_start")
+private func only_node_start(_ argc: Int32, _ argv: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
+
+private final class OnlyNodeController: NSObject {
+  private let channel: FlutterMethodChannel
+  private let lock = NSLock()
+  private var started = false
+  private var controlPort: Int = 0
+  private var pendingResults: [FlutterResult] = []
+
+  init(messenger: FlutterBinaryMessenger) {
+    self.channel = FlutterMethodChannel(
+      name: "com.onlyyingshi.only_yingshi/node",
+      binaryMessenger: messenger
+    )
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "startNode":
+      let args = call.arguments as? [String: Any]
+      let runnerPath = args?["bundlePath"] as? String ?? ""
+      let dataDir = args?["dataDir"] as? String ?? ""
+      startNode(runnerPath: runnerPath, dataDir: dataDir, result: result)
+    case "stopNode":
+      // In-process Node cannot stop; bundle teardown is the
+      // supervisor's job. Report success so Dart state resets.
+      result(nil)
+    case "nodeAlive":
+      lock.lock()
+      let alive = started && controlPort > 0
+      lock.unlock()
+      result(alive)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func startNode(runnerPath: String, dataDir: String, result: @escaping FlutterResult) {
+    lock.lock()
+    if controlPort > 0 {
+      let port = controlPort
+      lock.unlock()
+      result(port)
+      return
+    }
+    pendingResults.append(result)
+    if started {
+      lock.unlock()
+      return
+    }
+    started = true
+    lock.unlock()
+
+    guard !runnerPath.isEmpty, !dataDir.isEmpty,
+          FileManager.default.fileExists(atPath: runnerPath) else {
+      finishPending(error: FlutterError(
+        code: "NODE_RUNNER_MISSING",
+        message: "host runner not found: \(runnerPath)",
+        details: nil))
+      return
+    }
+
+    let portFile = (dataDir as NSString).appendingPathComponent("control_port.txt")
+    try? FileManager.default.removeItem(atPath: portFile)
+    let tmpDir = NSTemporaryDirectory()
+    // Environment is read once at Node bootstrap; set before start.
+    setenv("ONLY_SUPERVISOR", "1", 1)
+    setenv("ONLY_PORT_FILE", portFile, 1)
+    setenv("ONLY_DATA_DIR", dataDir, 1)
+    setenv("ONLY_ERROR_FILE", (dataDir as NSString).appendingPathComponent("node.log"), 1)
+    setenv("HOME", dataDir, 1)
+    setenv("TMPDIR", tmpDir, 1)
+    setenv("NODE_COMPILE_CACHE", (tmpDir as NSString).appendingPathComponent("node-compile-cache"), 1)
+    setenv("NODE_COMPILE_CACHE_PORTABLE", "1", 1)
+    setenv("NODE_OPTIONS", "--max-old-space-size-percentage=50", 1)
+    // CA bundle: Dart drops it beside each bundle; the supervisor
+    // root copy (if present) covers TLS before any bundle loads.
+    let caPath = (dataDir as NSString).appendingPathComponent("ca-certificates.crt")
+    if FileManager.default.fileExists(atPath: caPath) {
+      setenv("NODE_EXTRA_CA_CERTS", caPath, 1)
+    }
+    _ = FileManager.default.changeCurrentDirectoryPath(dataDir)
+
+    let thread = Thread {
+      var argv: [UnsafeMutablePointer<CChar>?] = [
+        strdup("node"),
+        strdup(runnerPath),
+        nil,
+      ]
+      let code = only_node_start(2, &argv)
+      // Node exiting means the supervisor died; surface it in the log
+      // Dart already reads. It cannot be restarted in this process.
+      let msg = "embedded node exited: \(code)\n"
+      let logPath = (dataDir as NSString).appendingPathComponent("node.log")
+      if let handle = FileHandle(forWritingAtPath: logPath) {
+        handle.seekToEndOfFile()
+        handle.write(Data(msg.utf8))
+        try? handle.close()
+      }
+    }
+    thread.name = "OnlyEmbeddedNode"
+    thread.stackSize = 8 * 1024 * 1024
+    thread.start()
+
+    // Poll for the supervisor control port (written only after the
+    // control server is listening). Jitless V8 cold start can take a
+    // few seconds on older phones; budget generously, fail loudly.
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let deadline = Date().addingTimeInterval(60)
+      while Date() < deadline {
+        if let text = try? String(contentsOfFile: portFile, encoding: .utf8),
+           let port = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+           port > 0 {
+          self?.finishPending(port: port)
+          return
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+      self?.finishPending(error: FlutterError(
+        code: "NODE_START_TIMEOUT",
+        message: "embedded Node supervisor did not report a control port; see node.log",
+        details: nil))
+    }
+  }
+
+  private func finishPending(port: Int) {
+    lock.lock()
+    controlPort = port
+    let pending = pendingResults
+    pendingResults = []
+    lock.unlock()
+    DispatchQueue.main.async {
+      pending.forEach { $0(port) }
+    }
+  }
+
+  private func finishPending(error: FlutterError) {
+    lock.lock()
+    // Allow a retry only if Node never actually started reporting;
+    // a second node_start in one process is fatal, so keep `started`
+    // latched once the thread launched. Runner-missing happens
+    // before launch, so unlatch in that case via controlPort check.
+    if controlPort == 0 && error.code == "NODE_RUNNER_MISSING" {
+      started = false
+    }
+    let pending = pendingResults
+    pendingResults = []
+    lock.unlock()
+    DispatchQueue.main.async {
+      pending.forEach { $0(error) }
     }
   }
 }

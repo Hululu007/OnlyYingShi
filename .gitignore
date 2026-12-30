@@ -79,3 +79,7 @@ local.properties
 # Keep documentation media assets tracked
 !docs/assets/
 !docs/assets/**
+
+# Embedded Node binaries are fetched pinned+hashed, never committed
+.node-cache/
+ios/NodeMobile.xcframework/

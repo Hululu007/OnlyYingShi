@@ -13,9 +13,9 @@ Android 手机 · Android TV · Windows · macOS · iOS（未签名）—— 一
 ![Windows](https://img.shields.io/badge/Windows-x64-blue)
 ![macOS](https://img.shields.io/badge/macOS-arm64-black)
 ![iOS](https://img.shields.io/badge/iOS-未签名%20IPA-lightgrey)
-![Version](https://img.shields.io/badge/version-1.4.13-red)
+![Version](https://img.shields.io/badge/version-1.4.14-red)
 
-**[⬇ 下载最新版 v1.4.13（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
+**[⬇ 下载最新版 v1.4.14（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
 
 </div>
 
@@ -31,7 +31,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
 | **Android TV** | 遥控焦点 | TV 专属功能只在 TV 版显示，老电视盒子选 armeabi-v7a |
 | **Windows** | 宽屏侧边栏 | x64，标题栏与界面同色系微浅区分，鼠标左键按住左右滑动快进快退 |
 | **macOS** | 宽屏侧边栏 | arm64，未签名，首次右键打开；红绿灯右侧标准字体字标，配置中心内建打开猫源原页 |
-| **iOS** | 未签名 IPA | 需自签或侧载工具安装；整包（Node）仍在适配中，单站 JS 源可正常使用 |
+| **iOS** | 未签名 IPA | 需自签或侧载工具安装；已内嵌 Node（与安卓同版本），猫源整包导入、切换、播放全功能可用 |
 
 安卓内嵌 Node（digidem nodejs-mobile，Node 24）独立 `:node` 进程跑整包，桌面随包官方 Node 单二进制。播放内核：安卓 mpv + ExoPlayer（Media3）、苹果 mpv + AE 条件接入（老系统自动回退）、Windows mpv，播放界面可切内核与硬解。
 
@@ -69,7 +69,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
 
 ## 下载安装
 
-前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.13**（五端齐发，与软件实际版本一致）：
+前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.14**（五端齐发，与软件实际版本一致）：
 
 - **Android 手机 / TV**：下载 `.apk` 直接安装。新手机 / 新电视选 **arm64-v8a**，老电视盒子选 **armeabi-v7a**；正式签名，覆盖升级不丢数据
 - **Windows**：下载 Windows 压缩包，解压后运行主程序

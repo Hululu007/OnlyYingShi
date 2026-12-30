@@ -37,6 +37,7 @@ import '../core/utils/http_client.dart' as cupo_http;
 import 'action_server.dart';
 import 'bundle_credential_vault.dart';
 import 'credential_store.dart';
+import 'host_runner_script.dart';
 import 'method_channel_node_host.dart';
 import 'pan_providers.dart';
 
@@ -64,6 +65,11 @@ class BundleHostGraft {
   final StorageService? storage;
 
   bool get isAndroid => androidNode != null;
+
+  /// True on iOS: embedded NodeMobile runs in-process under the
+  /// supervisor runner (Node starts once per app process; switching
+  /// sources hot-swaps the bundle inside it, never kills the app).
+  bool get isIos => !kIsWeb && Platform.isIOS;
 
   ActionHandler? _shellHandler;
   Completer<ActionHandler>? _shellHandlerWaiter;
@@ -100,7 +106,7 @@ class BundleHostGraft {
 
   /// Android runs one bundle at a time; SourceManager uses this to
   /// keep only the first bundle's sites on import (desktop: false).
-  bool get singleBundleOnly => isAndroid;
+  bool get singleBundleOnly => isAndroid || isIos;
 
   static Future<BundleHostGraft> create({
     required cupo_http.HttpClient httpClient,
@@ -122,7 +128,8 @@ class BundleHostGraft {
     final vault = BundleCredentialVault(credentials);
     final server = actionServer;
     final useAndroid = forceAndroidLauncher ?? (!kIsWeb && Platform.isAndroid);
-    final androidNode = useAndroid
+    final useIos = !useAndroid && !kIsWeb && Platform.isIOS;
+    final androidNode = (useAndroid || useIos)
         ? (androidNodeOverride ?? MethodChannelNodeHost())
         : null;
 
@@ -131,7 +138,7 @@ class BundleHostGraft {
     var nodeBinResolved = false;
 
     Future<String?> resolveDesktopNode() async {
-      if (useAndroid || (!kIsWeb && Platform.isIOS)) return null;
+      if (useAndroid || useIos) return null;
       if (nodeBinResolved) return cachedNodeBin;
       nodeBinResolved = true;
       final env = environmentOverride ?? Platform.environment;
@@ -233,6 +240,86 @@ class BundleHostGraft {
       throw StateError('猫源服务启动失败（$lastError）');
     }
 
+
+    // iOS: NodeMobile in-process, supervisor runner. Native startNode
+    // boots Node ONCE and returns the supervisor control port; each
+    // bundle start/stop is an HTTP call to the supervisor, so source
+    // switching never needs an app restart. Sidecars (dart_port.txt /
+    // bundle_key.txt / CA) are dropped per-bundle exactly like Android
+    // because the runner reads them from the bundle cwd.
+    Future<CatPawExternalBundleHandle> iosLauncher(
+      CatPawExternalLaunchRequest request,
+    ) async {
+      final node = androidNode!;
+      final dataDir = request.workDir;
+      await dataDir.create(recursive: true);
+      final sep = Platform.pathSeparator;
+      try {
+        final ca = await rootBundle.loadString(
+          'assets/host/ca-certificates.crt',
+        );
+        await File('${dataDir.path}${sep}ca-certificates.crt')
+            .writeAsString(ca, flush: true);
+        // Native reads NODE_EXTRA_CA_CERTS once at Node bootstrap
+        // from the supervisor root, before any bundle data dir.
+        await File('${root.path}${sep}ca-certificates.crt')
+            .writeAsString(ca, flush: true);
+      } catch (_) {}
+      final dartPort = await server.start();
+      await File('${dataDir.path}${sep}dart_port.txt')
+          .writeAsString('$dartPort', flush: true);
+      await File('${dataDir.path}${sep}bundle_key.txt')
+          .writeAsString(request.cacheKey, flush: true);
+      // Runner script lives in the persistent root so native code can
+      // hand its path to node_start; rewritten every launch so an app
+      // update never runs a stale supervisor.
+      final runnerFile = File('${root.path}${sep}host_runner.js');
+      await runnerFile.writeAsString(kHostRunnerScript, flush: true);
+
+      final controlPort = await node.start(
+        bundlePath: runnerFile.path,
+        dataDir: root.path,
+      );
+      final started = await graft._loopback(
+        controlPort,
+        'POST',
+        '/__only/start',
+        jsonBody: {
+          'bundlePath': request.jsFile.path,
+          'dataDir': dataDir.path,
+          'bundleKey': request.cacheKey,
+        },
+        timeout: const Duration(seconds: 90),
+      );
+      Map<String, dynamic> decoded = {};
+      try {
+        decoded = jsonDecode(started.body) as Map<String, dynamic>;
+      } catch (_) {}
+      if (decoded['ok'] != true) {
+        throw StateError(
+          '猫源服务启动失败（${decoded['error'] ?? started.body}）',
+        );
+      }
+      final port = (decoded['port'] as num).toInt();
+      final configJson = await graft._probeConfigWithRetry(port);
+      return CatPawExternalBundleHandle(
+        port: port,
+        configJson: configJson,
+        onStop: () async {
+          try {
+            await graft._loopback(
+              controlPort,
+              'POST',
+              '/__only/stop',
+              jsonBody: const {},
+              timeout: const Duration(seconds: 10),
+            );
+          } catch (_) {}
+        },
+        isAliveCheck: () => true,
+      );
+    }
+
     final host = CatPawBundleHost(
       httpClient: httpClient,
       cacheRoot: root,
@@ -241,8 +328,10 @@ class BundleHostGraft {
       startupTimeout: const Duration(seconds: 45),
       nodeExecutableResolver: resolveDesktopNode,
       workDirResolver: workDirFor,
-      externalLauncher: useAndroid ? androidLauncher : null,
-      environmentResolver: useAndroid ? null : desktopEnvironment,
+      externalLauncher: useAndroid
+          ? androidLauncher
+          : (useIos ? iosLauncher : null),
+      environmentResolver: (useAndroid || useIos) ? null : desktopEnvironment,
       bundleUrlResolver: vault.resolveByCacheKey,
       bundleUrlRememberer: vault.rememberByCacheKey,
       onBundleStarted: (cacheKey, bundleUrl, port) {
