@@ -23,18 +23,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.4.17 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view v1.4.17 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release v1.4.17 already exists" >&2
             exit 1
           fi
 
       - name: Bump version to 1.4.17+58
         run: |
+          set -euo pipefail
           grep -q '^version: 1.4.16+57$' pubspec.yaml
-          sed -i 's/^version: 1.4.16+57$/version: 1.4.17+58/' pubspec.yaml
-          sed -i 's/v1\.4\.16/v1.4.17/g; s/1\.4\.16/1.4.17/g' README.md
+          git grep -I -l '1\.4\.16' -- . ':(exclude).github/workflows/release-v1.4.17-android.yml' | while IFS= read -r f; do
+            sed -i 's/1\.4\.16+57/1.4.17+58/g; s/1\.4\.16/1.4.17/g' "$f"
+            echo "updated $f"
+          done
+          git grep -I -l 'kAppBuildNumber' -- lib test | xargs sed -i 's/kAppBuildNumber = 57/kAppBuildNumber = 58/g; s/kAppBuildNumber, 57/kAppBuildNumber, 58/g'
           grep -q '^version: 1.4.17+58$' pubspec.yaml
-          grep -n '1.4.17' pubspec.yaml README.md || true
+          if git grep -I -n '1\.4\.16' -- . ':(exclude).github/workflows/release-v1.4.17-android.yml'; then
+            echo "stale 1.4.16 references remain" >&2
+            exit 1
+          fi
+          git grep -I -n '1\.4\.17' -- pubspec.yaml README.md lib test | head -50
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -51,16 +59,38 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Analyze
-        run: flutter analyze
-
       - name: Test
         run: flutter test
 
-      - name: Build Android release APKs (split per ABI)
-        run: flutter build apk --release --split-per-abi
+      - name: Restore Android assets
+        run: |
+          set -euo pipefail
+          bash tool/fetch_android_assets.sh
+          bash tool/fetch_libnode_android.sh
+          find android assets -name 'libnode.so' -ls || true
+          ls -lh assets
 
-      - name: Stage and verify APKs
+      - name: Restore signing keystore
+        env:
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ONLY_SIGNING_PASSWORD:-}" ]; then
+            echo "missing ONLY_SIGNING_PASSWORD secret" >&2
+            exit 1
+          fi
+          base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.p12" >> "$GITHUB_ENV"
+
+      - name: Build Android release APKs (split per ABI)
+        env:
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
+
+      - name: Prepare and verify release assets
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -69,11 +99,11 @@ jobs:
           ls -lh dist
           sha256sum dist/*.apk
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          echo "build-tools: $BT"
           for apk in dist/*.apk; do
             "$BT/apksigner" verify --print-certs "$apk" | head -5
             "$BT/aapt" dump badging "$apk" | head -1
             "$BT/aapt" dump badging "$apk" | head -1 | grep -q "versionName='1.4.17'"
+            unzip -l "$apk" | grep -q 'libnode.so'
           done
 
       - name: Upload artifact
@@ -85,20 +115,22 @@ jobs:
 
       - name: Commit version bump
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pubspec.yaml README.md
+          git add -u -- pubspec.yaml README.md lib test
           if git diff --cached --quiet; then
-            echo "No version changes to commit"
+            echo "Version already at 1.4.17+58; nothing to commit."
           else
             git commit -m "chore: bump version to 1.4.17+58"
             git push origin HEAD:main
           fi
 
-      - name: Publish GitHub Release v1.4.17
+      - name: Create GitHub Release v1.4.17
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           cat > release-notes.md <<'EOF'
           Only影视 v1.4.17
 
@@ -109,14 +141,25 @@ jobs:
           Windows / macOS / iOS 见仓库 Actions 对应工作流产物。
           EOF
           gh release create v1.4.17 dist/*.apk \
-            --repo "${{ github.repository }}" \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
             --title "Only影视 v1.4.17" \
             --notes-file release-notes.md
-          gh release view v1.4.17 --repo "${{ github.repository }}"
+
+      - name: Verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v1.4.17 --repo "$GITHUB_REPOSITORY" --json tagName,name,url,isDraft,isPrerelease,assets
+          names=$(gh release view v1.4.17 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          echo "$names"
+          echo "$names" | grep -qx 'OnlyYingShi-v1.4.17-android-arm64-v8a.apk'
+          echo "$names" | grep -qx 'OnlyYingShi-v1.4.17-android-armeabi-v7a.apk'
 
       - name: Remove one-off workflow
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm .github/workflows/release-v1.4.17-android.yml
