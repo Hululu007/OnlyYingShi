@@ -7,7 +7,7 @@ on:
 jobs:
   macos:
     name: macOS x64
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
           if-no-files-found: error
   ios:
     name: iOS unsigned IPA
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
