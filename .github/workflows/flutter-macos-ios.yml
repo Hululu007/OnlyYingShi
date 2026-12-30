@@ -20,7 +20,7 @@
 # Mac 随包官方 Node 子进程（pin+哈希校验，
 # tool/bundle_desktop_node.sh），未签名未公证。
 # 注：.github 版 Mac 段保留已验证修复（bundle 三参调用、保留
-# entitlements 重签、LICENSE-node 处理），与 ci 版 Mac 段有差异，待回流 ci。
+# entitlements 重签、NODE-LICENSE 处理），与 ci 版 Mac 段有差异，待回流 ci。
 name: Flutter Build (macOS + iOS)
 on:
   workflow_dispatch:
@@ -95,17 +95,16 @@ jobs:
       - name: Re-sign ad-hoc after bundling Node
         run: |
           set -euo pipefail
-          # MIT requires shipping Node's license text with the binary;
-          # also surface it in Resources where users can find it (the
-          # bundle script already put LICENSE-node beside the binary).
-          test -s "$APP/Contents/MacOS/node/LICENSE-node"
-          cp "$APP/Contents/MacOS/node/LICENSE-node" \
-            "$APP/Contents/Resources/LICENSE-node.txt"
-          head -3 "$APP/Contents/Resources/LICENSE-node.txt"
+          # MIT requires shipping Node's license text with the binary.
+          # bundle_desktop_node.sh puts it at Resources/NODE-LICENSE.txt
+          # (NOT under MacOS/: codesign treats any file there as a
+          # subcomponent that must be signed). Verify it landed.
+          test -s "$APP/Contents/Resources/NODE-LICENSE.txt"
+          head -3 "$APP/Contents/Resources/NODE-LICENSE.txt"
           grep -q "Node.js is licensed" \
-            "$APP/Contents/Resources/LICENSE-node.txt" || \
+            "$APP/Contents/Resources/NODE-LICENSE.txt" || \
           grep -q "Permission is hereby granted" \
-            "$APP/Contents/Resources/LICENSE-node.txt"
+            "$APP/Contents/Resources/NODE-LICENSE.txt"
           codesign --force --sign - "$APP/Contents/MacOS/node/node"
           codesign --force --sign - \
             --preserve-metadata=entitlements,requirements,flags,runtime \
