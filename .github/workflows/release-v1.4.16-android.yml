@@ -67,7 +67,7 @@ jobs:
                   changed.append(str(p))
           print('Updated version references in:')
           print('\n'.join(changed))
-          if 'pubspec.yaml' not in changed and 'version: 1.4.16+57' not in Path('pubspec.yaml').read_text(encoding='utf-8'):
+          if 'version: 1.4.16+57' not in Path('pubspec.yaml').read_text(encoding='utf-8'):
               raise SystemExit('pubspec.yaml was not bumped to 1.4.16+57')
           PY
           grep -n '^version:' pubspec.yaml
@@ -85,6 +85,12 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Restore binary assets
+        run: dart run tool/decode_binary_assets.dart
+
+      - name: Restore Android libnode
+        run: dart run tool/fetch_android_node.dart
+
       - name: Flutter version
         run: flutter --version
 
@@ -97,20 +103,28 @@ jobs:
       - name: Test
         run: flutter test
 
-      - name: Build Android release APKs (split per ABI)
+      - name: Restore Android signing key
         env:
-          KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_PATH }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [ -n "${KEYSTORE_PATH:-}" ] && [ -f "$KEYSTORE_PATH" ]; then
-            echo "Using configured Android signing keystore."
-          else
-            echo "No accessible Android keystore secret path; build will use the project's configured fallback signing."
+          if [ -z "$ONLY_SIGNING_PASSWORD" ]; then
+            echo "Missing ONLY_SIGNING_PASSWORD secret" >&2
+            exit 1
           fi
-          flutter build apk --release --split-per-abi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -in ci/only-release.jks.enc -out android/only-release.jks \
+            -pass "pass:$ONLY_SIGNING_PASSWORD"
+          cat > android/key.properties <<EOF
+          storeFile=../only-release.jks
+          storePassword=$ONLY_SIGNING_PASSWORD
+          keyAlias=${ONLY_KEY_ALIAS:-only}
+          keyPassword=$ONLY_SIGNING_PASSWORD
+          EOF
+
+      - name: Build Android release APKs (split per ABI)
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
 
       - name: Prepare release assets
         run: |
@@ -118,9 +132,8 @@ jobs:
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/OnlyYingShi-v1.4.16-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/OnlyYingShi-v1.4.16-android-armeabi-v7a.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/OnlyYingShi-v1.4.16-android-x86_64.apk
           ls -lh dist
-          sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+          sha256sum dist/*.apk
 
       - name: Commit version bump
         run: |
@@ -141,20 +154,18 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'EOF'
-          Only影视 v1.4.16 Android 下载包。
+          Only影视 v1.4.16
 
-          ## 下载
-          - arm64-v8a（绝大多数现代安卓手机/电视）：OnlyYingShi-v1.4.16-android-arm64-v8a.apk
-          - armeabi-v7a（较老的 32 位设备）：OnlyYingShi-v1.4.16-android-armeabi-v7a.apk
-          - x86_64（模拟器/部分电视盒）：OnlyYingShi-v1.4.16-android-x86_64.apk
-          - 校验：SHA256SUMS.txt
+          Android 安装包：
+          - OnlyYingShi-v1.4.16-android-arm64-v8a.apk（64 位，推荐）
+          - OnlyYingShi-v1.4.16-android-armeabi-v7a.apk（32 位）
 
-          版本：1.4.16+57。安装新版前如遇签名不一致，请先备份数据再卸载旧版。
+          Windows / macOS / iOS 见仓库 Actions 对应工作流产物。
           EOF
-          gh release create v1.4.16 dist/*.apk dist/SHA256SUMS.txt \
+          gh release create v1.4.16 dist/*.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
-            --title "Only影视 v1.4.16 (Android)" \
+            --title "Only影视 v1.4.16" \
             --notes-file release-notes.md
 
       - name: Verify release assets
