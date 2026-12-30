@@ -1,0 +1,77 @@
+name: Apple v1.4.20 macos-15
+on:
+  push:
+    paths:
+      - ".github/workflows/apple-v1420.yml"
+  workflow_dispatch:
+jobs:
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 445c1533c29c95182a4312a562932cab7cbdd204
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: uname -m && sw_vers && xcodebuild -version && flutter --version
+      - run: bash tool/decode_binary_assets.sh
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build macos --release
+      - name: Verify and zip macOS app
+        run: |
+          set -euo pipefail
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          echo "APP=$APP"
+          BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          file "$BIN" || ls -R "$APP/Contents/MacOS"
+          file "$BIN" | grep -E 'arm64|universal'
+          ls -lh "$APP/Contents/Resources/node" || echo "WARN: node missing"
+          ditto -c -k --keepParent "$APP" OnlyYingShi-Mac-arm64.zip
+          ls -lh OnlyYingShi-Mac-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-Mac-arm64
+          path: OnlyYingShi-Mac-arm64.zip
+          if-no-files-found: error
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 445c1533c29c95182a4312a562932cab7cbdd204
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: uname -m && sw_vers && xcodebuild -version && flutter --version
+      - run: bash tool/decode_binary_assets.sh
+      - run: bash tool/fetch_ios_node.sh
+      - run: test -d ios/NodeMobile.xcframework && du -sh ios/NodeMobile.xcframework
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP=build/ios/iphoneos/Runner.app
+          test -d "$APP"
+          find "$APP" -maxdepth 3 -iname '*node*' | head -n 20
+          rm -rf build/ios/Payload
+          mkdir -p build/ios/Payload
+          cp -R "$APP" build/ios/Payload/
+          (cd build/ios && zip -qry OnlyYingShi-iOS-unsigned.ipa Payload)
+          ls -lh build/ios/OnlyYingShi-iOS-unsigned.ipa
+          unzip -l build/ios/OnlyYingShi-iOS-unsigned.ipa | head -n 20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnlyYingShi-iOS-Unsigned
+          path: build/ios/OnlyYingShi-iOS-unsigned.ipa
+          if-no-files-found: error
