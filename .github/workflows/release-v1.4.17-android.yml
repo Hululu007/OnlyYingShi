@@ -56,27 +56,26 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Decode binary assets
+        run: bash tool/decode_binary_assets.sh
+
       - name: Flutter pub get
         run: flutter pub get
 
       - name: Test
         run: flutter test
 
-      - name: Restore Android assets
-        run: |
-          set -euo pipefail
-          bash tool/fetch_android_assets.sh
-          bash tool/fetch_libnode_android.sh
-          find android assets -name 'libnode.so' -ls || true
-          ls -lh assets
+      - name: Fetch Android libnode
+        run: bash tool/fetch_android_node.sh
 
       - name: Restore signing keystore
         env:
           ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [ -z "${ONLY_SIGNING_PASSWORD:-}" ]; then
-            echo "missing ONLY_SIGNING_PASSWORD secret" >&2
+          if [ -z "${ONLY_SIGNING_PASSWORD:-}" ] || [ -z "${ONLY_KEY_ALIAS:-}" ]; then
+            echo "missing signing secrets" >&2
             exit 1
           fi
           base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
