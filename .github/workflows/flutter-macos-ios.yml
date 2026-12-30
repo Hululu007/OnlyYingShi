@@ -108,12 +108,12 @@ jobs:
             "$APP/Contents/Resources/LICENSE-node.txt" || \
             grep -q "Permission is hereby granted" \
               "$APP/Contents/Resources/LICENSE-node.txt"
-        codesign --force --sign - "$APP/Contents/MacOS/node/node"
-          codesign --force --sign - \
-            --preserve-metadata=entitlements,requirements,flags,runtime \
-            "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          echo "--- embedded entitlements (check network.server) ---"
+            codesign --force --sign - "$APP/Contents/MacOS/node/node"
+              codesign --force --sign - \
+                --preserve-metadata=entitlements,requirements,flags,runtime \
+              "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            echo "--- embedded entitlements (check network.server) ---"
           codesign -d --entitlements - "$APP" 2>/dev/null || true
       # ditto (not zip) so the bundle's symlinks/xattrs survive; the
       # zip holds the .app at its root, ready to drag into Applications.
