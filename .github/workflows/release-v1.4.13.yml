@@ -1,0 +1,75 @@
+name: Release v1.4.13
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android and Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 52662862824
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dl1
+      - name: Download macOS and iOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 52664121486
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dl2
+      - name: Package and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          for d in dl1/* dl2/*; do
+            name=$(basename "$d")
+            (cd "$d" && zip -qr "../../assets/${name}.zip" .)
+          done
+          ls -lh assets
+          test "$(ls assets | wc -l)" -eq 4
+          cat > notes.md <<'NOTES'
+          ## Only影视 v1.4.13
+
+          Only影视是只做猫源的五端极简影院播放器（Android / Android TV / Windows / macOS / iOS），0 内置源，用户自导入。本发行版基于提交 `1abbc72`，全端构建均已成功。
+
+          ## 本版更新
+
+          - **猫源自带弹幕识别修复**：候选猫源优先、全源并发搜索、容错解析不同弹幕接口返回格式；补齐整包推导入口，并深挖订阅中的弹幕配置，解决明明整包自带弹幕却提示“未搜到”的问题。
+          - **设置页修复**：修复播放器设置白框常驻问题。
+          - **设置页闪烁修复**：修复切换设置标签时右上角上闪的问题。
+          - **署名与许可证整理**：删除关于页 CupO 署名，README 仅保留 LICENSE 说明，许可证原文见仓库 `LICENSE`。
+          - **版本号更新**：当前版本更新为 v1.4.13。
+
+          ## 下载（全端资产）
+
+          | 平台 | 资产 | 说明 |
+          | --- | --- | --- |
+          | Android / Android TV | `OnlyYingShi-Android.zip` | Android 构建产物（原产物 118 MB） |
+          | Windows | `OnlyYingShi-Windows.zip` | Windows 构建产物（原产物 69.5 MB） |
+          | macOS (Apple Silicon) | `OnlyYingShi-Mac-arm64.zip` | macOS arm64 构建产物（原产物 78.3 MB） |
+          | iOS | `OnlyYingShi-iOS-Unsigned-NoNode.zip` | 未签名 IPA，需自行签名后安装（原产物 17.5 MB） |
+
+          ## 安装说明
+
+          - **Android / Android TV**：下载 Android 资产后解压并安装其中的 APK。
+          - **Windows**：下载 Windows 资产后解压，运行其中的程序。
+          - **macOS**：下载 Mac-arm64 资产后解压运行；如系统拦截未签名应用，请在系统设置中允许打开。
+          - **iOS**：本资产为未签名 IPA，需使用自己的证书/签名工具签名后安装。
+
+          ## 已知限制
+
+          - **iOS 暂未集成内嵌 Node**（`startNode` 返回 `NODE_NOT_INTEGRATED`）：该未签名 IPA 目前主要用于界面验证，源导入/播放可能无法正常工作，详见仓库 `docs/IOS_NODE.md`。
+          - 应用 0 内置源，需用户自行导入猫源配置后使用。
+
+          ## 构建信息
+
+          - 提交：`1abbc7267ef57e958b9c58ae0d2589f44a85c043`（main）
+          - Android + Windows：GitHub Actions #121，构建成功
+          - macOS + iOS：GitHub Actions #27，构建成功
+          NOTES
+          gh release create v1.4.13 --repo pidanmax/OnlyYingShi --target 1abbc7267ef57e958b9c58ae0d2589f44a85c043 --title "Only影视 v1.4.13" --notes-file notes.md --latest assets/*.zip
