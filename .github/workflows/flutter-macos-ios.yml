@@ -16,7 +16,7 @@
 # 架构无关，Intel 回退不影响 IPA 内容。
 #
 # iOS 为未签名 IPA（自签安装）；内嵌 NodeMobile（libnode + supervisor
-# 热换，见 ios/Runner/NodeHost.swift 与 docs/IOS_NODE.md），随 IPA 分发。
+# 热换，见 ios/Runner/AppDelegate.swift 与 docs/IOS_NODE.md），随 IPA 分发。
 # Mac 随包官方 Node 子进程（pin+哈希校验，
 # tool/bundle_desktop_node.sh），未签名未公证。
 # 注：.github 版 Mac 段保留已验证修复（bundle 三参调用、保留
@@ -145,12 +145,12 @@ jobs:
           flutter --version
       - name: Decode binary assets
         run: bash tool/decode_binary_assets.sh
-      # NodeMobile xcframework (libnode) is a ~50MB binary committed as
-      # base64 text (ios/NodeMobile.xcframework.b64, see ios/Podfile);
-      # materialize it before pod install (pod install runs inside
-      # flutter build ios). decode_binary_assets.sh already does this;
-      # verify the framework exists so a missing decode fails loudly here
-      # instead of as an opaque pod error.
+      # NodeMobile.xcframework is NOT committed (and not in
+      # decode_binary_assets.sh): fetch the pinned digidem/nodejs-mobile
+      # zip (SHA-256 verified) into ios/NodeMobile.xcframework, which
+      # the Xcode project links. See tool/fetch_ios_node.sh.
+      - name: Fetch NodeMobile xcframework (pinned, SHA-256 verified)
+        run: bash tool/fetch_ios_node.sh
       - name: Verify NodeMobile xcframework materialized
         run: |
           set -euo pipefail
@@ -163,7 +163,7 @@ jobs:
       # Unsigned device build: no Apple Developer account in CI.
       # Users re-sign the IPA with their own certificate (AltStore /
       # Sideloadly / TrollStore etc.). NodeMobile runs in-process via
-      # the supervisor hot-swap (NodeHost.swift); no child process.
+      # the supervisor hot-swap (AppDelegate.swift); no child process.
       - run: flutter build ios --release --no-codesign
       - name: Verify NodeMobile linked into Runner.app
         run: |
