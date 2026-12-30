@@ -39,20 +39,39 @@ jobs:
             exit 1
           fi
 
-      - name: Bump version to 1.4.16+57
+      - name: Bump version to 1.4.16+57 everywhere
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          p = Path('pubspec.yaml')
-          text = p.read_text(encoding='utf-8')
-          new, count = re.subn(r'(?m)^version:\s*\S+\s*$', 'version: 1.4.16+57', text, count=1)
-          if count != 1:
-              raise SystemExit('Could not find exactly one top-level version line in pubspec.yaml')
-          p.write_text(new, encoding='utf-8')
+          replacements = [
+              ('1.4.15+56', '1.4.16+57'),
+              ('1.4.15', '1.4.16'),
+              ('kAppBuildNumber = 56', 'kAppBuildNumber = 57'),
+              ('kAppBuildNumber, 56', 'kAppBuildNumber, 57'),
+          ]
+          skip_dirs = {'.git', '.github', 'build', 'dist'}
+          changed = []
+          for p in Path('.').rglob('*'):
+              if not p.is_file() or any(part in skip_dirs for part in p.parts):
+                  continue
+              try:
+                  text = p.read_text(encoding='utf-8')
+              except (UnicodeDecodeError, OSError):
+                  continue
+              new = text
+              for old, repl in replacements:
+                  new = new.replace(old, repl)
+              if new != text:
+                  p.write_text(new, encoding='utf-8')
+                  changed.append(str(p))
+          print('Updated version references in:')
+          print('\n'.join(changed))
+          if 'pubspec.yaml' not in changed and 'version: 1.4.16+57' not in Path('pubspec.yaml').read_text(encoding='utf-8'):
+              raise SystemExit('pubspec.yaml was not bumped to 1.4.16+57')
           PY
           grep -n '^version:' pubspec.yaml
+          git --no-pager diff --stat
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -106,12 +125,12 @@ jobs:
       - name: Commit version bump
         run: |
           set -euo pipefail
-          if git diff --quiet -- pubspec.yaml; then
-            echo "pubspec.yaml already at 1.4.16+57; nothing to commit."
+          if git diff --quiet; then
+            echo "Version already at 1.4.16+57; nothing to commit."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add pubspec.yaml
+            git add -u
             git commit -m "chore: bump version to 1.4.16+57"
             git push origin HEAD:main
           fi
