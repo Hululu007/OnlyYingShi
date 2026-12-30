@@ -41,16 +41,17 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      # Split per ABI: arm64 phones/new TVs, armeabi-v7a old TV boxes,
-      # x86_64 emulators. Packaging is compressed + extractNativeLibs
-      # (useLegacyPackaging) for smaller downloads; see
-      # docs/ANDROID_NODE.md for measured libnode sizes.
+      # Split per ABI, ARM only: arm64 phones/new TVs, armeabi-v7a old TV
+      # boxes. No x86_64 (emulator-only, bloats the release). Packaging
+      # is compressed + extractNativeLibs (useLegacyPackaging) for
+      # smaller downloads; see docs/ANDROID_NODE.md for measured
+    # libnode sizes.
       - name: Build APKs (split per ABI)
         env:
           ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
           ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
           ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
       - name: APK sizes per ABI
         run: ls -lh build/app/outputs/flutter-apk/*.apk
       - uses: actions/upload-artifact@v4
