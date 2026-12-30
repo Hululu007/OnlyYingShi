@@ -86,10 +86,10 @@ jobs:
           cache: true
 
       - name: Restore binary assets
-        run: dart run tool/decode_binary_assets.dart
+        run: bash tool/decode_binary_assets.sh
 
       - name: Restore Android libnode
-        run: dart run tool/fetch_android_node.dart
+        run: bash tool/fetch_android_node.sh
 
       - name: Flutter version
         run: flutter --version
@@ -106,24 +106,21 @@ jobs:
       - name: Restore Android signing key
         env:
           ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
-          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
         run: |
           set -euo pipefail
           if [ -z "$ONLY_SIGNING_PASSWORD" ]; then
             echo "Missing ONLY_SIGNING_PASSWORD secret" >&2
             exit 1
           fi
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-            -in ci/only-release.jks.enc -out android/only-release.jks \
-            -pass "pass:$ONLY_SIGNING_PASSWORD"
-          cat > android/key.properties <<EOF
-          storeFile=../only-release.jks
-          storePassword=$ONLY_SIGNING_PASSWORD
-          keyAlias=${ONLY_KEY_ALIAS:-only}
-          keyPassword=$ONLY_SIGNING_PASSWORD
-          EOF
+          base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only.p12" >> "$GITHUB_ENV"
 
       - name: Build Android release APKs (split per ABI)
+        env:
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
         run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
 
       - name: Prepare release assets
