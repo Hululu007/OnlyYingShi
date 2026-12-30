@@ -62,10 +62,13 @@ jobs:
       # passed off as the other arch's build.
       # NOTE: unsigned/unnotarized build; if notarizing later, the node
       # binary needs same-team signing + hardened-runtime JIT entitlement.
-      # NOTE: macos/Runner/Release.entitlements currently has app-sandbox
-      # + network.client only (no network.server); whether the sandboxed
-      # node child may listen on localhost is UNVERIFIED on a real Mac.
-      # See docs/MACOS_IOS_CI.md before claiming Mac source playback works.
+      # NOTE: sandbox decision (2026-12-29): Release.entitlements now
+      # carries app-sandbox + network.client + network.server (the node
+      # child must listen on localhost), but NOT allow-jit /
+      # allow-unsigned-executable-memory: V8 runs in jitless mode under
+    # the sandbox (NODE_OPTIONS=--jitless is set by the app when it
+    # spawns node on macOS). Still UNVERIFIED on a real Mac; see
+    # docs/MACOS_IOS_CI.md before claiming Mac playback works.
       - name: Bundle desktop Node (arch follows runner)
         run: |
           set -euo pipefail
@@ -78,7 +81,7 @@ jobs:
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
           test -n "$APP" || { echo "no .app under build/macos/Build/Products/Release" >&2; exit 1; }
           echo "app: $APP (node arch: $NODE_ARCH)"
-          mkdir -p "$APP/Contents/MacOS/node" && bash tool/bundle_desktop_node.sh macos "$NODE_ARCH" "$APP/Contents/MacOS"
+          bash tool/bundle_desktop_node.sh macos "$NODE_ARCH" "$APP/Contents/MacOS"
           # Prove the bundled node matches this runner and actually runs.
           file "$APP/Contents/MacOS/node/node"
           "$APP/Contents/MacOS/node/node" --version
@@ -93,7 +96,19 @@ jobs:
       - name: Re-sign ad-hoc after bundling Node
         run: |
           set -euo pipefail
-          codesign --force --sign - "$APP/Contents/MacOS/node/node"
+          # MIT requires the Node license text to travel with the binary.
+        # The bundle script already copied LICENSE-node into node/; put
+        # a copy where a user browsing the .app will find it, and verify
+        # it is the real text (not an empty placeholder).
+        test -s "$APP/Contents/MacOS/node/LICENSE-node"
+        cp "$APP/Contents/MacOS/node/LICENSE-node" \
+          "$APP/Contents/Resources/LICENSE-node.txt"
+        head -3 "$APP/Contents/Resources/LICENSE-node.txt"
+        grep -q "Node.js is licensed" \
+          "$APP/Contents/Resources/LICENSE-node.txt" || \
+          grep -q "Permission is hereby granted" \
+            "$APP/Contents/Resources/LICENSE-node.txt"
+        codesign --force --sign - "$APP/Contents/MacOS/node/node"
           codesign --force --sign - \
             --preserve-metadata=entitlements,requirements,flags,runtime \
             "$APP"
