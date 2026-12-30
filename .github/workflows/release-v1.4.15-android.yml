@@ -44,19 +44,34 @@ jobs:
             git push origin HEAD:main
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.44.6'
           channel: stable
           cache: true
+      - name: Decode binary assets
+        run: bash tool/decode_binary_assets.sh
+      - name: Decrypt release keystore
+        env:
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ONLY_SIGNING_PASSWORD" ] || [ -z "$ONLY_KEY_ALIAS" ]; then
+            echo '::error::Missing signing secrets ONLY_SIGNING_PASSWORD / ONLY_KEY_ALIAS'
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ci/only-release.jks.enc -out "$RUNNER_TEMP/only-release.jks" -pass env:ONLY_SIGNING_PASSWORD
+          echo "ONLY_KEYSTORE_PATH=$RUNNER_TEMP/only-release.jks" >> "$GITHUB_ENV"
+      - name: Fetch Android libnode
+        run: bash tool/fetch_android_node.sh
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
       - name: Build Android split APKs
+        env:
+          ONLY_KEYSTORE_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEY_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
           flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
