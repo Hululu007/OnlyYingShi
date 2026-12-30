@@ -227,8 +227,7 @@ class SourceManager extends ChangeNotifier {
   /// port, booting the bundle first. Plain m3u/txt URLs pass through.
   Future<String> resolveLiveUrl(String url) async {
     final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
+    if (uri == null || (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
       return url;
     }
     final bundleUrl = activeBundleUrl;
@@ -243,6 +242,21 @@ class SourceManager extends ChangeNotifier {
   /// URLs pass through untouched.
   Future<String> resolveBundleLoopbackUrl(String url) => resolveLiveUrl(url);
 
+  /// v1.4.13: bundle built-in danmaku search page derived from the
+  /// RUNNING bundle, for bundles whose /config does not advertise
+  /// danmuSearchUrl (or whose stored sites predate it). Without
+  /// this the player's danmaku loader never even created the
+  /// bundle candidate — 猫源自带弹幕源没被识别, auto + manual
+  /// search both reported 未搜到. Returns '' when no bundle site
+  /// is imported; a bundle without danmu fails its setting probe
+  /// in the loader and no dead search page is advertised.
+  Future<String> bundleDanmuSearchUrl() async {
+    final bundleUrl = activeBundleUrl;
+    if (bundleUrl == null || bundleUrl.isEmpty) return '';
+    final port = await _catvodJsEngine.catPawHost.ensureBundlePort(bundleUrl);
+    return 'http://127.0.0.1:$port/website/danmu/fe';
+  }
+
   /// v1.4.1 poster regression: bundle-served poster URLs are loopback
   /// proxy URLs carrying the port from fetch/snapshot time. A bundle
   /// restart (auto-update, local-package import, switch) changes the
@@ -251,8 +265,7 @@ class SourceManager extends ChangeNotifier {
   /// home/category items are published.
   String rewriteLoopbackPoster(String url) {
     final uri = Uri.tryParse(url.trim());
-    if (uri == null ||
-        (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
+    if (uri == null || (uri.host != '127.0.0.1' && uri.host != 'localhost')) {
       return url;
     }
     final bundleUrl = activeBundleUrl;
@@ -301,10 +314,7 @@ class SourceManager extends ChangeNotifier {
     if (channels.isEmpty) {
       for (final cat in home.categories.take(8)) {
         try {
-          final items = await _catvodJsEngine.fetchCategory(
-            site,
-            cat.typeId,
-          );
+          final items = await _catvodJsEngine.fetchCategory(site, cat.typeId);
           addItems(items, cat.typeName);
         } catch (_) {
           // One dead category must not sink the whole live source.
@@ -353,12 +363,14 @@ class SourceManager extends ChangeNotifier {
     // Channel URLs may also carry the stale loopback port.
     final out = <LiveChannel>[];
     for (final ch in channels) {
-      out.add(LiveChannel(
-        name: ch.name,
-        url: await resolveLiveUrl(ch.url),
-        group: ch.group,
-        logoUrl: ch.logoUrl,
-      ));
+      out.add(
+        LiveChannel(
+          name: ch.name,
+          url: await resolveLiveUrl(ch.url),
+          group: ch.group,
+          logoUrl: ch.logoUrl,
+        ),
+      );
     }
     return out;
   }
@@ -484,7 +496,12 @@ class SourceManager extends ChangeNotifier {
       final rawParses = storage.stringSetting(_kParses);
       if (rawParses.isNotEmpty) {
         final d = jsonDecode(rawParses);
-        if (d is List) _parses = [for (final e in d) if (ParseConfig.fromJson(e) != null) ParseConfig.fromJson(e)!];
+        if (d is List) {
+          _parses = [
+            for (final e in d)
+              if (ParseConfig.fromJson(e) != null) ParseConfig.fromJson(e)!,
+          ];
+        }
       }
     } catch (_) {}
     _storedLiveSources = storage.getLiveSources();
@@ -662,8 +679,9 @@ class SourceManager extends ChangeNotifier {
     final manifest = catSourceMd5ManifestUrl;
     if (manifest.isEmpty || md5.isEmpty) return;
     final map = _knownBundleMd5()
-      ..[HttpClient.stripUserInfoForDisplay(manifest)] =
-          md5.trim().toLowerCase();
+      ..[HttpClient.stripUserInfoForDisplay(manifest)] = md5
+          .trim()
+          .toLowerCase();
     await storage.setStringSetting(_kBundleMd5ByUrl, jsonEncode(map));
   }
 
@@ -693,8 +711,7 @@ class SourceManager extends ChangeNotifier {
       final remoteMd5 = SubscriptionLoader.parseMd5Manifest(text);
       if (remoteMd5.isEmpty) return false;
       final known =
-          _knownBundleMd5()[HttpClient.stripUserInfoForDisplay(manifest)] ??
-          '';
+          _knownBundleMd5()[HttpClient.stripUserInfoForDisplay(manifest)] ?? '';
       if (known == remoteMd5) return false;
       final result = await refreshSubscription();
       if (result == null || !result.usable) return false;
@@ -1329,8 +1346,7 @@ class SourceManager extends ChangeNotifier {
           fresh.isEmpty &&
           isPanPrioritySite(site) &&
           !hasCloudDriveBound) {
-        _homeError =
-            '「${site.name}」是网盘站，未登录网盘时内容为空。请到设置 → 源配置中心扫码登录网盘后再试。';
+        _homeError = '「${site.name}」是网盘站，未登录网盘时内容为空。请到设置 → 源配置中心扫码登录网盘后再试。';
       }
       if (current() && !fresh.isEmpty) {
         fresh = _rewriteHomePosters(fresh);
@@ -1566,13 +1582,17 @@ class SourceManager extends ChangeNotifier {
           danmakuHeaders: playRes.danmakuHeaders,
         );
       }
-      final needsParse = playRes.parse == 1 || playRes.jx == 1 ||
+      final needsParse =
+          playRes.parse == 1 ||
+          playRes.jx == 1 ||
           (playRes.url.isNotEmpty &&
               (!PanResolver.isDirectlyPlayableUrl(playRes.url) ||
                   PanResolver.looksLikeParsePageUrl(playRes.url))) ||
           (playRes.url.isEmpty &&
               playRes.variants.any(
-                (v) => v.url.isNotEmpty && !PanResolver.isDirectlyPlayableUrl(v.url),
+                (v) =>
+                    v.url.isNotEmpty &&
+                    !PanResolver.isDirectlyPlayableUrl(v.url),
               ));
       if (needsParse) {
         // v1.3.8 parse=1/jx 网盘免登录线路: token/webpage -> direct via
@@ -1581,7 +1601,9 @@ class SourceManager extends ChangeNotifier {
         final bundleSite = CatPawBundleHost.parseBundleSiteUrl(site.apiUrl);
         if (bundleSite != null) {
           try {
-            final port = await _catvodJsEngine.catPawHost.ensureBundlePort(bundleSite.bundleUrl);
+            final port = await _catvodJsEngine.catPawHost.ensureBundlePort(
+              bundleSite.bundleUrl,
+            );
             bundleBase = 'http://127.0.0.1:$port';
           } catch (_) {}
         }
@@ -1598,18 +1620,25 @@ class SourceManager extends ChangeNotifier {
         };
         for (final candidate in parseCandidates) {
           parsed = await ParseResolver(_http).resolve(
-            rawUrl: candidate, flag: effectiveFlag, siteKey: site.key,
-            siteName: site.name, headers: playRes.headers,
-            parses: _parses, bundleBase: bundleBase,
+            rawUrl: candidate,
+            flag: effectiveFlag,
+            siteKey: site.key,
+            siteName: site.name,
+            headers: playRes.headers,
+            parses: _parses,
+            bundleBase: bundleBase,
           );
           if (parsed != null) break;
         }
         if (parsed != null) {
           return PlayableStream(
-            url: parsed.url, headers: parsed.headers, title: episode.name,
+            url: parsed.url,
+            headers: parsed.headers,
+            title: episode.name,
             subtitles: playRes.subtitles,
             useLocalProxy: isCloudDriveDirectStreamUrl(parsed.url),
-            danmakuUrl: playRes.danmakuUrl, danmakuHeaders: playRes.danmakuHeaders,
+            danmakuUrl: playRes.danmakuUrl,
+            danmakuHeaders: playRes.danmakuHeaders,
           );
         }
         // Parse failed but a directly playable variant exists: use it
@@ -1633,7 +1662,8 @@ class SourceManager extends ChangeNotifier {
             )
             .toList();
         return PlayableStream(
-          url: PanResolver.isDirectlyPlayableUrl(playRes.url) &&
+          url:
+              PanResolver.isDirectlyPlayableUrl(playRes.url) &&
                   !PanResolver.looksLikeParsePageUrl(playRes.url)
               ? PanResolver.normalizePlayableUrl(playRes.url)
               : PanResolver.normalizePlayableUrl(
@@ -2044,7 +2074,9 @@ class SourceManager extends ChangeNotifier {
     var displayName = host.isNotEmpty ? host : '订阅';
     if (url.startsWith('file://')) {
       // .../local_packages/dist__2_9df15bce/index.js -> dist__2
-      final segs = Uri.parse(url).pathSegments.where((e) => e.isNotEmpty).toList();
+      final segs = Uri.parse(url).pathSegments
+          .where((e) => e.isNotEmpty)
+          .toList();
       if (segs.length >= 2) {
         displayName = segs[segs.length - 2].replaceFirst(
           RegExp(r'_[0-9a-f]{8}$'),
@@ -2108,8 +2140,7 @@ class SourceManager extends ChangeNotifier {
     //   the job instead of trapping the user in the dialog.
     unawaited(checkCatSourceUpdate());
     try {
-      await loadHome(forceRefresh: true)
-          .timeout(const Duration(seconds: 25));
+      await loadHome(forceRefresh: true).timeout(const Duration(seconds: 25));
     } catch (_) {
       // Timed out / home failed: subscription switch itself worked.
     }
@@ -2235,7 +2266,12 @@ class SourceManager extends ChangeNotifier {
     final selection = result.multiRepo;
     if (result.parses.isNotEmpty) {
       _parses = List.unmodifiable(result.parses);
-      unawaited(storage.setStringSetting(_kParses, jsonEncode([for (final e in _parses) e.toJson()])));
+      unawaited(
+        storage.setStringSetting(
+          _kParses,
+          jsonEncode([for (final e in _parses) e.toJson()]),
+        ),
+      );
     }
     // Cat-config `lives` replace previous subscription live sources;
     // manual imports survive.

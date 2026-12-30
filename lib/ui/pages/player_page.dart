@@ -3565,6 +3565,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         }
       }
     }
+    // v1.4.13: config did not advertise danmuSearchUrl on any
+    // site — derive the bundle's built-in danmu page from the
+    // running bundle instead of giving up on cat-source danmaku.
+    if (danmuSearchUrl.isEmpty) {
+      try {
+        danmuSearchUrl = await widget.sourceManager.bundleDanmuSearchUrl();
+      } catch (_) {
+        danmuSearchUrl = '';
+      }
+      if (!mounted || _isDisposing || seq != _danmakuLoadSeq) return -1;
+    }
     // Bundle config advertises danmuSearchUrl on its nominal loopback
     // port; the running bundle listens on a fresh random port.
     // activeBundleUrl is the index.js URL (no port), so the old

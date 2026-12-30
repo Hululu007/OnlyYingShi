@@ -1385,14 +1385,14 @@ class SettingsPageState extends State<SettingsPage> {
                   url.startsWith(
                     '${BundleHostGraft.configCenterFallbackScheme}://',
                   )
-                  // v1.4.11: an http(s) URL is the bundle's ORIGINAL
-                  // config center and is always opened as-is —
-                  // embedded on Android/iOS/Mac, and on
-                  // Windows/Linux BundleWebPage hands the same
-                  // original URL to the system browser. The
-                  // self-written native page is ONLY for the
-                  // only-config sentinel (trimmed bundle with no
-                  // config website at all).
+              // v1.4.11: an http(s) URL is the bundle's ORIGINAL
+              // config center and is always opened as-is —
+              // embedded on Android/iOS/Mac, and on
+              // Windows/Linux BundleWebPage hands the same
+              // original URL to the system browser. The
+              // self-written native page is ONLY for the
+              // only-config sentinel (trimmed bundle with no
+              // config website at all).
               ? BundleConfigCenterPage(
                   graft: graft,
                   port: port,
@@ -2523,8 +2523,7 @@ class SettingsPageState extends State<SettingsPage> {
                 actions: [
                   FilledButton.icon(
                     key: const ValueKey('settings_uc_qr_btn'),
-                    onPressed: () =>
-                        _openBundleConfigCenter(providerId: 'uc'),
+                    onPressed: () => _openBundleConfigCenter(providerId: 'uc'),
                     icon: const Icon(Icons.qr_code_rounded, size: 18),
                     label: const Text('扫码登录'),
                   ),
@@ -2937,6 +2936,7 @@ class SettingsPageState extends State<SettingsPage> {
                             controller: _settingsDetailScroll,
                             padding: const EdgeInsets.only(bottom: 24),
                             child: CupoFadeSlideSwitcher(
+                              rise: 0,
                               child: KeyedSubtree(
                                 key: ValueKey('settings_group_$selectedGroup'),
                                 child: settingsGroups[selectedGroup].child,
@@ -3083,6 +3083,7 @@ class SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 12),
                   CupoFadeSlideSwitcher(
+                    rise: 0,
                     child: KeyedSubtree(
                       key: ValueKey('settings_phone_group_$_phoneGroupIndex'),
                       child: settingsGroups[_phoneGroupIndex!].child,
@@ -4180,7 +4181,7 @@ class SettingsPageState extends State<SettingsPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                '基于 CupO-X (MIT) 二次开发 · 0 内置源，站源由用户自行导入',
+                '0 内置源，站源由用户自行导入',
                 style: TextStyle(
                   color: CupoColors.textMuted,
                   fontSize: 12,
@@ -4556,9 +4557,7 @@ class _CloudBindCard extends StatelessWidget {
                       ),
                     ),
                     child: Icon(
-                      bound
-                          ? Icons.check_circle_rounded
-                          : Icons.cloud_outlined,
+                      bound ? Icons.check_circle_rounded : Icons.cloud_outlined,
                       color: bound ? CupoColors.success : CupoColors.red,
                       size: 20,
                     ),
@@ -4857,7 +4856,11 @@ class _QuarkQrLoginDialogState extends State<_QuarkQrLoginDialog> {
               width: 224,
               height: 224,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: CupoColors.red, width: 2)),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: CupoColors.red, width: 2),
+              ),
               alignment: Alignment.center,
               child: _loading
                   ? const CircularProgressIndicator(color: CupoColors.red)
@@ -5024,7 +5027,11 @@ class _BaiduQrLoginDialogState extends State<_BaiduQrLoginDialog> {
                 width: 224,
                 height: 224,
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: CupoColors.red, width: 2)),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: CupoColors.red, width: 2),
+                ),
                 alignment: Alignment.center,
                 child: _loading
                     ? const CircularProgressIndicator(color: CupoColors.red)

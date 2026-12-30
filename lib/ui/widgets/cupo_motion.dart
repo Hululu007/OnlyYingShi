@@ -20,9 +20,18 @@ abstract final class CupoMotion {
 
 /// Fade + slight rise when [child] identity (its key) changes.
 class CupoFadeSlideSwitcher extends StatelessWidget {
-  const CupoFadeSlideSwitcher({super.key, required this.child});
+  const CupoFadeSlideSwitcher({
+    super.key,
+    required this.child,
+    this.rise = 0.02,
+  });
 
   final Widget child;
+
+  /// Slide-in rise as a fraction of child height. Long scroll
+  /// content (settings detail) passes 0: 0.02 of a tall page is a
+  /// large jump and reads as an upward flash.
+  final double rise;
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +39,18 @@ class CupoFadeSlideSwitcher extends StatelessWidget {
       duration: CupoMotion.content,
       switchInCurve: CupoMotion.curve,
       switchOutCurve: Curves.easeInCubic,
+      // v1.4.13: top-anchor the switch stack. AnimatedSwitcher's
+      // default layout centers children, so switching settings
+      // groups of different heights started the new right-side
+      // content vertically centered, then it snapped to the top
+      // when the old child left — 初始位置不对、突然上闪.
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.topLeft,
+        children: [...previousChildren, ?currentChild],
+      ),
       transitionBuilder: (child, animation) {
         final slide = Tween<Offset>(
-          begin: const Offset(0, 0.02),
+          begin: Offset(0, rise),
           end: Offset.zero,
         ).animate(animation);
         return FadeTransition(
@@ -80,11 +98,7 @@ class CupoTabEntrance extends StatelessWidget {
 /// Animated loading card: spinner, stage title, detail line and an
 /// elapsed-seconds counter so a slow import visibly stays alive.
 class CupoLoadingCard extends StatefulWidget {
-  const CupoLoadingCard({
-    super.key,
-    required this.title,
-    this.detail,
-  });
+  const CupoLoadingCard({super.key, required this.title, this.detail});
 
   final String title;
   final String? detail;

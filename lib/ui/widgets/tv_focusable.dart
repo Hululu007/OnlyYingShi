@@ -93,7 +93,8 @@ abstract final class CupoFocusNavigationTracker {
         final state = element.state as ScrollableState;
         if (axisDirectionToAxis(state.axisDirection) == axis) {
           final pos = state.position;
-          final isUnscrollable = _isNeverScrollable(state.widget.physics) ||
+          final isUnscrollable =
+              _isNeverScrollable(state.widget.physics) ||
               (pos.hasContentDimensions && pos.maxScrollExtent <= 0.0);
           if (!isUnscrollable) {
             match = state;
@@ -267,16 +268,16 @@ class _CupoFocusPillState extends State<CupoFocusPill> {
     final bgColor = widget.selected
         ? widget.selectedColor
         : (_focused || _hovered
-            ? widget.focusedBackgroundColor
-            : widget.backgroundColor);
+              ? widget.focusedBackgroundColor
+              : widget.backgroundColor);
 
     final showFocusRing =
         _focused && CupoFocusNavigationTracker.directionalMode;
     final borderColor = showFocusRing
         ? Colors.white.withValues(alpha: 0.98)
         : (widget.selected
-            ? widget.selectedColor
-            : (_hovered ? CupoColors.hairlineStrong : CupoColors.hairline));
+              ? widget.selectedColor
+              : (_hovered ? CupoColors.hairlineStrong : CupoColors.hairline));
 
     return Focus(
       focusNode: widget.focusNode,
@@ -396,7 +397,8 @@ class CupoFocusableBox extends StatefulWidget {
 
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final Widget Function(BuildContext context, bool focused, bool hovered) builder;
+  final Widget Function(BuildContext context, bool focused, bool hovered)
+  builder;
   final FocusNode? focusNode;
   final bool autofocus;
   final bool canRequestFocus;
@@ -414,6 +416,15 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
   bool _focused = false;
   bool _hovered = false;
   bool _pressed = false;
+  FocusNode? _ownFocusNode;
+
+  FocusNode get _node => widget.focusNode ?? (_ownFocusNode ??= FocusNode());
+
+  @override
+  void dispose() {
+    _ownFocusNode?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -424,7 +435,7 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
   @override
   Widget build(BuildContext context) {
     return Focus(
-      focusNode: widget.focusNode,
+      focusNode: _node,
       autofocus: widget.autofocus,
       canRequestFocus: widget.canRequestFocus,
       skipTraversal: widget.skipTraversal,
@@ -478,7 +489,17 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
           // got no visual response until the action completed.
           onTapDown: widget.onTap == null
               ? null
-              : (_) => setState(() => _pressed = true),
+              : (_) {
+                  // v1.4.13: pointer use ends directional mode and
+                  // focus follows the tap. Before, GestureDetector
+                  // never moved focus, so it stayed stuck on the
+                  // first item (设置左栏「播放器设置」) and its white
+                  // focus frame showed forever, even unselected,
+                  // while clicking other groups.
+                  CupoFocusNavigationTracker.notePointerUse();
+                  if (widget.canRequestFocus) _node.requestFocus();
+                  setState(() => _pressed = true);
+                },
           onTapUp: widget.onTap == null
               ? null
               : (_) => setState(() => _pressed = false),
@@ -492,7 +513,14 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
             child: AnimatedOpacity(
               opacity: _pressed ? 0.82 : 1.0,
               duration: const Duration(milliseconds: 110),
-              child: widget.builder(context, _focused, _hovered),
+              // Focus ring only in directional (D-Pad/keyboard)
+              // mode, same gate as CupoTvChip: a mouse/touch tap
+              // must not leave a white frame on an unselected item.
+              child: widget.builder(
+                context,
+                _focused && CupoFocusNavigationTracker.directionalMode,
+                _hovered,
+              ),
             ),
           ),
         ),
@@ -502,11 +530,7 @@ class _CupoFocusableBoxState extends State<CupoFocusableBox> {
 }
 
 /// Visual variants for [CupoTvActionButton].
-enum CupoTvActionButtonVariant {
-  primary,
-  secondary,
-  ghost,
-}
+enum CupoTvActionButtonVariant { primary, secondary, ghost }
 
 /// High-contrast TV D-Pad / Desktop / Mobile action button backed by a single
 /// [CupoFocusableBox] focus stop. Renders a crisp white focus rim, outer glow,
@@ -560,20 +584,20 @@ class CupoTvActionButton extends StatelessWidget {
             bgColor = focused
                 ? Colors.white.withValues(alpha: 0.18)
                 : (hovered
-                    ? Colors.white.withValues(alpha: 0.10)
-                    : CupoColors.surfaceElevated);
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : CupoColors.surfaceElevated);
             borderColor = focused
                 ? Colors.white
                 : (hovered
-                    ? Colors.white.withValues(alpha: 0.45)
-                    : CupoColors.hairlineStrong);
+                      ? Colors.white.withValues(alpha: 0.45)
+                      : CupoColors.hairlineStrong);
             fgColor = focused ? Colors.white : CupoColors.textPrimary;
           case CupoTvActionButtonVariant.ghost:
             bgColor = focused
                 ? Colors.white.withValues(alpha: 0.16)
                 : (hovered
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.transparent);
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.transparent);
             borderColor = focused
                 ? Colors.white
                 : (hovered ? CupoColors.hairlineStrong : CupoColors.hairline);
@@ -619,8 +643,8 @@ class CupoTvActionButton extends StatelessWidget {
                   style: TextStyle(
                     color: fgColor,
                     fontSize: 13.5,
-                    fontWeight: focused ||
-                            variant == CupoTvActionButtonVariant.primary
+                    fontWeight:
+                        focused || variant == CupoTvActionButtonVariant.primary
                         ? FontWeight.w700
                         : FontWeight.w600,
                   ),
@@ -717,7 +741,8 @@ class _CupoTvTextFieldState extends State<CupoTvTextField> {
       skipTraversal: _editing,
       onFocusChange: (focused) {
         if (_outerFocused != focused) setState(() => _outerFocused = focused);
-        if (focused && CupoFocusNavigationTracker.isRecentDirectionalNavigation) {
+        if (focused &&
+            CupoFocusNavigationTracker.isRecentDirectionalNavigation) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || !_outerFocused) return;
             CupoFocusNavigationTracker.ensureTargetVisible(
@@ -781,7 +806,8 @@ class _CupoTvTextFieldState extends State<CupoTvTextField> {
                 readOnly: !_editing,
                 canRequestFocus: _editing,
                 textInputAction: widget.textInputAction,
-                style: widget.style ??
+                style:
+                    widget.style ??
                     const TextStyle(color: CupoColors.textPrimary),
                 decoration: widget.decoration,
                 onChanged: widget.onChanged,

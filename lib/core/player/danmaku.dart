@@ -2243,31 +2243,11 @@ abstract final class DanmakuSources {
       );
     }
 
-    if (useCustom) {
-      final apis = customApiUrl != null && customApiUrl.trim().isNotEmpty
-          ? [DanmakuApiSource(url: customApiUrl.trim())]
-          : s.enabledCustomApis;
-      for (final api in apis) {
-        candidates.add(
-          DanmakuCandidate(
-            url: buildCustomApiUrl(api.url, context),
-            kind: DanmakuSourceKind.customApi,
-            headers: headers,
-          ),
-        );
-        final fongmi = _fongmiFallbackUrl(api.url, context);
-        if (fongmi != null) {
-          candidates.add(
-            DanmakuCandidate(
-              url: fongmi,
-              kind: DanmakuSourceKind.customApi,
-              headers: headers,
-            ),
-          );
-        }
-      }
-    }
-
+    // v1.4.13: cat-source bundled danmaku BEFORE custom APIs
+    // (sourceMode auto = 猫源优先). Custom APIs used to race first
+    // and could eat the whole request budget/time, so the bundle's
+    // own danmaku source was never reached and manual search
+    // reported 未搜到 even though the bundle had it.
     final searchUrl = danmuSearchUrl.trim().isNotEmpty
         ? danmuSearchUrl.trim()
         : danmuSearchUrlFromConfig(config);
@@ -2299,6 +2279,31 @@ abstract final class DanmakuSources {
             headers: headers,
           ),
         );
+      }
+    }
+
+    if (useCustom) {
+      final apis = customApiUrl != null && customApiUrl.trim().isNotEmpty
+          ? [DanmakuApiSource(url: customApiUrl.trim())]
+          : s.enabledCustomApis;
+      for (final api in apis) {
+        candidates.add(
+          DanmakuCandidate(
+            url: buildCustomApiUrl(api.url, context),
+            kind: DanmakuSourceKind.customApi,
+            headers: headers,
+          ),
+        );
+        final fongmi = _fongmiFallbackUrl(api.url, context);
+        if (fongmi != null) {
+          candidates.add(
+            DanmakuCandidate(
+              url: fongmi,
+              kind: DanmakuSourceKind.customApi,
+              headers: headers,
+            ),
+          );
+        }
       }
     }
 
@@ -2665,8 +2670,11 @@ class DanmakuLoader {
   final int maxSearchDepth;
   final int maxItems;
 
-  Future<String> _fetch(Uri url, Map<String, String> headers,
-      {Duration? timeout}) async {
+  Future<String> _fetch(
+    Uri url,
+    Map<String, String> headers, {
+    Duration? timeout,
+  }) async {
     Future<String> once() {
       final fetcher = _fetcher;
       if (fetcher != null) {
@@ -2699,7 +2707,6 @@ class DanmakuLoader {
       rethrow;
     }
   }
-
 
   /// Bundle built-in danmaku API (9280-family): setting -> search
   /// each enabled source -> best title/episode match -> comment XML.
@@ -2737,18 +2744,37 @@ class DanmakuLoader {
     if (settingBody == null) return null;
     var format = 'xml';
     final sources = <String>[];
+    bool isEnabled(Object? v) =>
+        v == null ||
+        v == true ||
+        v == 1 ||
+        v.toString() == 'true' ||
+        v.toString() == '1';
     try {
       final decoded = jsonDecode(settingBody);
+      // Tolerant shapes: {data:{format,urls[]}} (9280 measured),
+      // {urls[]}, {data:[...]}, {data:{danmuUrls[]}} across forks.
       final data = decoded is Map ? decoded['data'] : null;
-      if (data is Map) {
-        format = (data['format'] ?? 'xml').toString();
-        final urls = data['urls'];
-        if (urls is List) {
-          for (final u in urls) {
-            if (u is Map && u['enabled'] != false) {
-              final address = (u['address'] ?? '').toString().trim();
-              if (address.isNotEmpty) sources.add(address);
+      final holder = data is Map ? data : (decoded is Map ? decoded : null);
+      if (holder != null) {
+        format = (holder['format'] ?? 'xml').toString();
+      }
+      final urls =
+          holder?['urls'] ??
+          holder?['danmuUrls'] ??
+          holder?['sources'] ??
+          (data is List ? data : null);
+      if (urls is List) {
+        for (final u in urls) {
+          if (u is Map && isEnabled(u['enabled'])) {
+            final address = (u['address'] ?? u['url'] ?? u['api'] ?? '')
+                .toString()
+                .trim();
+            if (address.isNotEmpty && !sources.contains(address)) {
+              sources.add(address);
             }
+          } else if (u is String && u.trim().isNotEmpty) {
+            if (!sources.contains(u.trim())) sources.add(u.trim());
           }
         }
       }
@@ -2761,45 +2787,84 @@ class DanmakuLoader {
       return null;
     }
 
-    // (score, commentUrl)
+    // (score, commentUrl). v1.4.13: search EVERY enabled source
+    // (was take(4): a working source listed 5th+ was never tried
+    // and search reported 未搜到), concurrently so dead sources
+    // cannot serially eat the timeout budget.
     final matches = <(double, String)>[];
-    for (final source in sources.take(4)) {
-      final searchUrl = Uri.parse('$base/search').replace(
-        queryParameters: {'source': source, 'anime': context.title},
-      ).toString();
+    var sawAnyAnime = false;
+    Future<void> searchSource(String source, String title, String param) async {
+      final searchUrl = Uri.parse('$base/search')
+          .replace(queryParameters: {'source': source, param: title})
+          .toString();
       final body = await fetch(searchUrl);
-      if (body == null) continue;
+      if (body == null) return;
       try {
         final decoded = jsonDecode(body);
-        final animes = decoded is Map ? decoded['animes'] : null;
-        if (animes is! List) continue;
+        // Tolerant: {animes[]} measured; forks wrap {data:{animes[]}},
+        // {data:[]}, {results:[]}.
+        final data = decoded is Map ? decoded['data'] : null;
+        final animes = decoded is Map
+            ? (decoded['animes'] ??
+                  decoded['results'] ??
+                  (data is Map ? (data['animes'] ?? data['results']) : data))
+            : decoded;
+        if (animes is! List) return;
+        if (animes.isNotEmpty) sawAnyAnime = true;
         for (final anime in animes) {
           if (anime is! Map) continue;
-          final animeTitle = (anime['animeTitle'] ?? '').toString();
-          final episodes = anime['episodes'];
+          final animeTitle =
+              (anime['animeTitle'] ?? anime['title'] ?? anime['name'] ?? '')
+                  .toString();
+          final episodes =
+              anime['episodes'] ?? anime['episode'] ?? anime['list'];
           if (episodes is! List) continue;
           for (final ep in episodes) {
             if (ep is! Map) continue;
-            final episodeId = (ep['episodeId'] ?? '').toString();
+            final episodeId = (ep['episodeId'] ?? ep['id'] ?? '').toString();
             if (episodeId.isEmpty) continue;
             final score = DanmakuMatcher.score(
               candidateTitle: animeTitle,
-              candidateEpisodeName: (ep['episodeTitle'] ?? '').toString(),
+              candidateEpisodeName:
+                  (ep['episodeTitle'] ?? ep['title'] ?? ep['name'] ?? '')
+                      .toString(),
               context: context,
             );
             if (score < 0) continue;
-            final commentUrl = Uri.parse('$base/comment').replace(
-              queryParameters: {
-                'source': source,
-                'episodeId': episodeId,
-                'format': format,
-              },
-            ).toString();
+            final commentUrl = Uri.parse('$base/comment')
+                .replace(
+                  queryParameters: {
+                    'source': source,
+                    'episodeId': episodeId,
+                    'format': format,
+                  },
+                )
+                .toString();
             matches.add((score, commentUrl));
           }
         }
       } catch (e) {
         errors.add('bundleDanmuApi search parse: $e');
+      }
+    }
+
+    final capped = sources.take(12).toList();
+    await Future.wait([
+      for (final source in capped) searchSource(source, context.title, 'anime'),
+    ]);
+    if (matches.isEmpty) {
+      // Title-form / param-name variants: some forks index the
+      // cleaned title only, some read keyword= instead of anime=.
+      final cleaned = TitleCleaner.cleanTitle(context.title);
+      final variants = <(String, String)>[
+        if (cleaned.isNotEmpty && cleaned != context.title) (cleaned, 'anime'),
+        if (!sawAnyAnime) (context.title, 'keyword'),
+      ];
+      for (final (title, param) in variants) {
+        await Future.wait([
+          for (final source in capped) searchSource(source, title, param),
+        ]);
+        if (matches.isNotEmpty) break;
       }
     }
     if (matches.isEmpty) {
@@ -2993,11 +3058,17 @@ class DanmakuLoader {
       if (loaded != null && loaded.items.isNotEmpty) return loaded;
     }
 
+    // v1.4.13: a derived/guessed bundle danmu page whose setting
+    // endpoint failed does not exist on this bundle — do not
+    // advertise a dead 打开弹幕搜索页 button for it.
+    final bundleSettingFailed = errors.any(
+      (e) => e.startsWith('bundleDanmuApi ') && e.contains('/setting'),
+    );
     return DanmakuLoadResult(
       items: const [],
       attemptedUrls: attempted,
       errors: errors,
-      searchPageUrl: searchPageUrl,
+      searchPageUrl: bundleSettingFailed ? '' : searchPageUrl,
     );
   }
 }

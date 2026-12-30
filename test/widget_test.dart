@@ -188,7 +188,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Only影视 v$kAppVersion · 猫源播放器'), findsOneWidget);
-    expect(find.textContaining('基于 CupO-X (MIT) 二次开发'), findsOneWidget);
+    expect(find.textContaining('0 内置源，站源由用户自行导入'), findsOneWidget);
+    expect(find.textContaining('二次开发'), findsNothing);
     final diagnostics = find.text('崩溃诊断日志');
     await tester.ensureVisible(diagnostics);
     await tester.tap(diagnostics);
@@ -278,7 +279,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     // v1.3.3 三级菜单: subgroup list first, tap into 播放与内核.
-    expect(find.byKey(const ValueKey('player_subgroup_kernel')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('player_subgroup_kernel')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('player_subgroup_kernel')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
@@ -359,10 +363,7 @@ void main() {
       expect(snapshotFinder, findsWidgets);
       final snapshotRect = tester.getRect(snapshotFinder.first);
       expect(snapshotRect.left, closeTo(currentRect.right, 1.0));
-      expect(
-        currentRect.intersect(snapshotRect).width,
-        lessThanOrEqualTo(1.0),
-      );
+      expect(currentRect.intersect(snapshotRect).width, lessThanOrEqualTo(1.0));
       // v1.3.0: no strip transform; capsule itself follows pills.
       expect(
         find.byKey(const ValueKey('browse_category_strip_transform')),

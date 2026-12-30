@@ -408,15 +408,15 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(candidates.map((c) => c.kind), [
         DanmakuSourceKind.playExtra,
         DanmakuSourceKind.danmuPush,
-        DanmakuSourceKind.customApi,
-        DanmakuSourceKind.customApi,
-        // v1.4.3: bundle built-in danmaku API auto-searches before
-        // the manual search page (9280 family).
+        // v1.4.13: cat-source bundled danmaku before custom APIs
+        // (猫源优先); custom APIs racing first could starve it.
         DanmakuSourceKind.bundleDanmuApi,
         DanmakuSourceKind.configSearchPage,
+        DanmakuSourceKind.customApi,
+        DanmakuSourceKind.customApi,
       ]);
-      expect(candidates[3].url, contains('/danmaku?'));
-      expect(candidates.last.isFetchable, isFalse);
+      expect(candidates[5].url, contains('/danmaku?'));
+      expect(candidates[3].isFetchable, isFalse); // search page
 
       expect(
         DanmakuSources.resolveCandidates(
@@ -581,10 +581,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(result.items, isEmpty);
       expect(result.hasSearchPage, isTrue);
       expect(Uri.parse(result.searchPageUrl).queryParameters['name'], '仙逆');
-      expect(
-        Uri.parse(result.searchPageUrl).queryParameters['keyword'],
-        '仙逆',
-      );
+      expect(Uri.parse(result.searchPageUrl).queryParameters['keyword'], '仙逆');
     });
 
     test('disabled settings load nothing', () async {
@@ -959,64 +956,67 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(all.resetFancy().fancyRoleName, '');
     });
 
-    test('enabled auto-loads regardless of legacy autoLoad; sourceMode gates', () {
-      const context = DanmakuRequestContext(title: '仙逆', episodeName: '第3集');
-      List<DanmakuSourceKind> kinds(
-        DanmakuSettings settings, {
-        bool manual = false,
-      }) => DanmakuSources.resolveCandidates(
-        context: context,
-        settings: settings,
-        playPayload: {
-          'extra': {'danmaku': 'https://example.com/exact.xml'},
-        },
-        pendingDanmuUrl: 'https://example.com/pushed.xml',
-        danmuSearchUrl: 'http://127.0.0.1:2333/website/danmu/fe',
-        manual: manual,
-      ).map((c) => c.kind).toList();
+    test(
+      'enabled auto-loads regardless of legacy autoLoad; sourceMode gates',
+      () {
+        const context = DanmakuRequestContext(title: '仙逆', episodeName: '第3集');
+        List<DanmakuSourceKind> kinds(
+          DanmakuSettings settings, {
+          bool manual = false,
+        }) => DanmakuSources.resolveCandidates(
+          context: context,
+          settings: settings,
+          playPayload: {
+            'extra': {'danmaku': 'https://example.com/exact.xml'},
+          },
+          pendingDanmuUrl: 'https://example.com/pushed.xml',
+          danmuSearchUrl: 'http://127.0.0.1:2333/website/danmu/fe',
+          manual: manual,
+        ).map((c) => c.kind).toList();
 
-      const custom = 'https://api.example.com/dm?name={title}';
-      expect(
-        kinds(const DanmakuSettings(customApiUrl: custom)),
-        containsAll([
-          DanmakuSourceKind.playExtra,
-          DanmakuSourceKind.customApi,
-          DanmakuSourceKind.configSearchPage,
-        ]),
-      );
-      // v1.3.5: danmaku enabled means auto-load on entry; legacy autoLoad
-      // flag no longer gates candidates (no manual search required).
-      expect(
-        kinds(const DanmakuSettings(autoLoad: false, customApiUrl: custom)),
-        isNotEmpty,
-      );
-      expect(
-        kinds(
-          const DanmakuSettings(autoLoad: false, customApiUrl: custom),
-          manual: true,
-        ),
-        isNotEmpty,
-      );
-      // cat only: no custom API. custom only: no cat sources.
-      expect(
-        kinds(
-          const DanmakuSettings(
-            sourceMode: DanmakuSourceMode.cat,
-            customApiUrl: custom,
+        const custom = 'https://api.example.com/dm?name={title}';
+        expect(
+          kinds(const DanmakuSettings(customApiUrl: custom)),
+          containsAll([
+            DanmakuSourceKind.playExtra,
+            DanmakuSourceKind.customApi,
+            DanmakuSourceKind.configSearchPage,
+          ]),
+        );
+        // v1.3.5: danmaku enabled means auto-load on entry; legacy autoLoad
+        // flag no longer gates candidates (no manual search required).
+        expect(
+          kinds(const DanmakuSettings(autoLoad: false, customApiUrl: custom)),
+          isNotEmpty,
+        );
+        expect(
+          kinds(
+            const DanmakuSettings(autoLoad: false, customApiUrl: custom),
+            manual: true,
           ),
-        ),
-        isNot(contains(DanmakuSourceKind.customApi)),
-      );
-      expect(
-        kinds(
-          const DanmakuSettings(
-            sourceMode: DanmakuSourceMode.custom,
-            customApiUrl: custom,
+          isNotEmpty,
+        );
+        // cat only: no custom API. custom only: no cat sources.
+        expect(
+          kinds(
+            const DanmakuSettings(
+              sourceMode: DanmakuSourceMode.cat,
+              customApiUrl: custom,
+            ),
           ),
-        ),
-        everyElement(DanmakuSourceKind.customApi),
-      );
-    });
+          isNot(contains(DanmakuSourceKind.customApi)),
+        );
+        expect(
+          kinds(
+            const DanmakuSettings(
+              sourceMode: DanmakuSourceMode.custom,
+              customApiUrl: custom,
+            ),
+          ),
+          everyElement(DanmakuSourceKind.customApi),
+        );
+      },
+    );
 
     test('allocator honors mode switches, lines, margin, spacing, delay', () {
       List<DanmakuItem> many(DanmakuMode mode) => [

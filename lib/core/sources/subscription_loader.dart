@@ -942,10 +942,35 @@ class SubscriptionLoader {
     }
 
     final videoNode = root['video'] is Map ? root['video'] as Map : null;
-    final danmuSearchUrl =
-        (videoNode?['danmuSearchUrl'] ?? root['danmuSearchUrl'] ?? '')
-            .toString()
-            .trim();
+    // v1.4.13: deep-search danmuSearchUrl (some bundles nest it
+    // under video.danmu / config nodes); shallow video/root-only
+    // extraction left sites with no danmu entry at all.
+    String deepDanmuSearchUrl(Object? node, int depth) {
+      if (node == null || depth > 5) return '';
+      if (node is Map) {
+        for (final key in const [
+          'danmuSearchUrl',
+          'danmakuSearchUrl',
+          'danmu_search_url',
+          'danmaku_search_url',
+        ]) {
+          final value = (node[key] ?? '').toString().trim();
+          if (value.isNotEmpty) return value;
+        }
+        for (final child in node.values) {
+          final found = deepDanmuSearchUrl(child, depth + 1);
+          if (found.isNotEmpty) return found;
+        }
+      } else if (node is List) {
+        for (final child in node) {
+          final found = deepDanmuSearchUrl(child, depth + 1);
+          if (found.isNotEmpty) return found;
+        }
+      }
+      return '';
+    }
+
+    final danmuSearchUrl = deepDanmuSearchUrl(root, 0);
     final sites = <SiteConfig>[];
     final liveSources = <LiveSourceConfig>[];
     final liveUrls = <String>{};
@@ -1084,12 +1109,13 @@ class SubscriptionLoader {
                 .toString()
                 .trim(),
             indexs: _toBool(item['indexs'], defaultValue: false),
-            siteType: (item['siteType'] ??
-                    (rawType is String &&
-                            int.tryParse(rawType.toString()) == null
-                        ? rawType
-                        : ''))
-                .toString(),
+            siteType:
+                (item['siteType'] ??
+                        (rawType is String &&
+                                int.tryParse(rawType.toString()) == null
+                            ? rawType
+                            : ''))
+                    .toString(),
           ),
         );
       }
