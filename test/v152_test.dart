@@ -5,10 +5,10 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v1.4.13 version sync', () {
-    expect(kAppVersion, '1.4.15');
-    expect(kAppBuildNumber, 56);
+    expect(kAppVersion, '1.4.16');
+    expect(kAppBuildNumber, 57);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.15+56'));
+        contains('version: 1.4.16+57'));
   });
 
   test('v1.4.13 Mac embeds config center, no system-browser fallback', () {

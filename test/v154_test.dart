@@ -3,14 +3,14 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('v1.4.15+56 version sync', () {
+  test('v1.4.16+57 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.15+56'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.16+57'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.15'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 56'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.16'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 57'), isTrue);
   });
 
   test('iOS embedded Node is integrated, not a placeholder', () {
