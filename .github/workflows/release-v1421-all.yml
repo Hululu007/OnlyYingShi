@@ -9,7 +9,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_A: '52754222894'
@@ -19,20 +19,19 @@ jobs:
       - name: Assemble and publish release v1.4.21
         run: |
           set -eux
-          gh run watch "$RUN_B" --exit-status --interval 30
-          gh run view "$RUN_A" --json conclusion,headSha --jq .
-          gh run view "$RUN_B" --json conclusion,headSha --jq .
+          test "$(gh run view "$RUN_A" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$RUN_B" --json conclusion --jq .conclusion)" = success
           sha=$(gh run view "$RUN_A" --json headSha --jq .headSha)
           test "$sha" = "$(gh run view "$RUN_B" --json headSha --jq .headSha)"
           gh run download "$RUN_A" -n OnlyYingShi-Android -D a
           gh run download "$RUN_A" -n OnlyYingShi-Windows -D win
           gh run download "$RUN_B" -n OnlyYingShi-Mac-arm64 -D mac
           gh run download "$RUN_B" -n OnlyYingShi-iOS-Unsigned -D ios
-          find a win mac ios -type f | sort
           mkdir -p dist
           cp a/*arm64-v8a*.apk dist/OnlyYingShi-v1.4.21-android-arm64-v8a.apk
           cp a/*armeabi-v7a*.apk dist/OnlyYingShi-v1.4.21-android-armeabi-v7a.apk
-          cp win/*.zip dist/OnlyYingShi-v1.4.21-windows-x64.zip
+          test -f win/only_ying_shi.exe
+          (cd win && zip -qr ../dist/OnlyYingShi-v1.4.21-windows-x64.zip .)
           cp mac/*.zip dist/OnlyYingShi-v1.4.21-macos-arm64.zip
           cp ios/*.ipa dist/OnlyYingShi-v1.4.21-ios-unsigned.ipa
           ls -lh dist
