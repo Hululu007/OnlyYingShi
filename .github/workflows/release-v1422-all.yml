@@ -1,6 +1,6 @@
 name: release-v1422-all
 
-# v2: sync all version refs to 1.4.22+63, tag-pin, build all, assemble Release v1.4.22
+# v3 Android-first: sync 1.4.22+63 (incl build number), stop old v1.4.22 runs, build Android 2 arch, publish
 on:
   push:
     branches: [release-v1422-all]
@@ -21,96 +21,100 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Sync version refs to 1.4.22+63 and tag
+      - name: Stop old v1.4.22 platform runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for st in queued in_progress; do
+            gh run list --repo "$GITHUB_REPOSITORY" --branch v1.4.22 --status "$st" --limit 50 --json databaseId --jq '.[].databaseId' | while read -r id; do echo "cancel old run $id"; gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
+          done
+      - name: Sync version refs and build number, move tag
         id: sync
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if gh release view v1.4.22 >/dev/null 2>&1; then echo "release v1.4.22 exists"; exit 1; fi
-          git ls-files -z -- ':!.github' ':!assets' ':!*.png' ':!*.jpg' ':!*.ico' ':!*.icns' ':!*.jar' ':!*.so' ':!*.a' ':!*.dylib' ':!*.dll' ':!*.exe' ':!*.zip' | xargs -0 grep -l -e '1.4.21' 2>/dev/null | while IFS= read -r f; do sed -i 's/1\.4\.21+62/1.4.22+63/g; s/1\.4\.21/1.4.22/g' "$f"; done
-          sed -i 's/^version: 1.4.21+62/version: 1.4.22+63/' pubspec.yaml
-          grep '^version:' pubspec.yaml
-          grep -q '^version: 1.4.22+63' pubspec.yaml
+          git ls-files -z -- ':!.github' ':!*.png' ':!*.jpg' ':!*.ico' ':!*.icns' ':!*.jar' ':!*.so' ':!*.a' ':!*.dylib' ':!*.dll' ':!*.exe' ':!*.zip' | xargs -0 grep -l -e '1.4.21' -e 'kAppBuildNumber = 62' -e 'kAppBuildNumber, 62' 2>/dev/null | while IFS= read -r f; do sed -i 's/1\.4\.21+62/1.4.22+63/g; s/1\.4\.21/1.4.22/g; s/kAppBuildNumber = 62/kAppBuildNumber = 63/g; s/kAppBuildNumber, 62/kAppBuildNumber, 63/g' "$f"; done
+          grep '^version:' pubspec.yaml; grep -q '^version: 1.4.22+63' pubspec.yaml
+          grep -rn 'kAppBuildNumber = ' lib/core/app_version.dart
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A -- ':!.github'
           git diff --cached --stat
-          if git diff --cached --quiet; then echo "already synced"; else git commit -m 'chore: sync version references to 1.4.22+63'; git push origin HEAD:main; fi
+          if git diff --cached --quiet; then echo "already synced"; else git commit -m 'chore: sync version and build number to 1.4.22+63'; git push origin HEAD:main; fi
           SHA=$(git rev-parse HEAD)
-          if git ls-remote --tags origin refs/tags/v1.4.22 | grep -q .; then echo "tag v1.4.22 exists"; else git tag v1.4.22 "$SHA"; git push origin refs/tags/v1.4.22; fi
+          git tag -f v1.4.22 "$SHA"
+          git push --force origin refs/tags/v1.4.22
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
   dispatch:
     needs: sync
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch platform builds at v1.4.22 tag
+      - name: Dispatch Android build at v1.4.22 tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for wf in flutter.yml flutter-macos-ios.yml; do
-            gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref v1.4.22
-            sleep 3
-          done
+        run: gh workflow run flutter.yml --repo "$GITHUB_REPOSITORY" --ref v1.4.22
   assemble:
     needs: sync
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - name: Wait, download, rename, verify, publish
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          fetch-depth: 0
+      - name: Wait Android, publish release with full notes
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.sync.outputs.sha }}
         run: |
           set -euo pipefail
           mkdir -p dist out
-          wait_run() {
-            local wf="$1" id="" st="" concl="" i
-            for i in $(seq 1 240); do
-              id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$wf" --commit "$SHA" --limit 10 --json databaseId,event,createdAt --jq '[.[]|select(.event=="workflow_dispatch")]|sort_by(.createdAt)|last|.databaseId // empty')
-              if [ -n "$id" ]; then
-                st=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status --jq .status)
-                echo "$wf run $id status=$st"
-                if [ "$st" = completed ]; then
-                  concl=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
-                  echo "$wf conclusion=$concl"
-                  [ "$concl" = success ] || return 1
-                  echo "$id" > "dist/.run-$wf"
-                  return 0
-                fi
-              else echo "$wf no dispatch run yet for $SHA"; fi
-              sleep 30
-            done
-            echo "$wf timeout"; return 1
-          }
-          wait_run flutter.yml
-          wait_run flutter-macos-ios.yml
-          dl() { gh run download "$(cat dist/.run-$1)" --repo "$GITHUB_REPOSITORY" -n "$2" -D "dist/$2"; }
-          dl flutter.yml OnlyYingShi-Android
-          dl flutter.yml OnlyYingShi-Windows
-          dl flutter-macos-ios.yml OnlyYingShi-Mac-arm64
-          dl flutter-macos-ios.yml OnlyYingShi-iOS-Unsigned
+          id=""
+          for i in $(seq 1 240); do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow flutter.yml --commit "$SHA" --limit 10 --json databaseId,event,createdAt --jq '[.[]|select(.event=="workflow_dispatch")]|sort_by(.createdAt)|last|.databaseId // empty')
+            if [ -n "$id" ]; then
+              st=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status --jq .status)
+              echo "flutter run $id status=$st"
+              if [ "$st" = completed ]; then
+                concl=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
+                echo "conclusion=$concl"; [ "$concl" = success ] || exit 1; break
+              fi
+            else echo "no dispatch run yet for $SHA"; fi
+            sleep 30
+          done
+          [ -n "$id" ]
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" -n OnlyYingShi-Android -D dist/android
           find dist -type f | sort
-          cp dist/OnlyYingShi-Android/app-arm64-v8a-release.apk out/OnlyYingShi-android-arm64-v8a-v1.4.22.apk
-          cp dist/OnlyYingShi-Android/app-armeabi-v7a-release.apk out/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk
-          (cd dist/OnlyYingShi-Windows && zip -qr ../../out/OnlyYingShi-windows-v1.4.22.zip .)
-          cp dist/OnlyYingShi-Mac-arm64/OnlyYingShi-Mac-arm64.zip out/OnlyYingShi-macos-v1.4.22.zip
-          cp dist/OnlyYingShi-iOS-Unsigned/OnlyYingShi-iOS-unsigned.ipa out/OnlyYingShi-unsigned-v1.4.22.ipa
-          ls -lh out
-          test "$(find out -type f | wc -l)" -eq 5
+          cp dist/android/app-arm64-v8a-release.apk out/OnlyYingShi-android-arm64-v8a-v1.4.22.apk
+          cp dist/android/app-armeabi-v7a-release.apk out/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk
+          ls -lh out; test "$(find out -type f | wc -l)" -eq 2
           for f in out/*; do test -s "$f"; done
-          cat > notes.md <<'EOF'
-          ## Only影视 v1.4.22
-
-          仅构建发布：版本号 1.4.21+62 → 1.4.22+63，无功能改动。
-
-          ### 下载
-          - Android arm64-v8a：`OnlyYingShi-android-arm64-v8a-v1.4.22.apk`
-          - Android armeabi-v7a：`OnlyYingShi-android-armeabi-v7a-v1.4.22.apk`
-          - Windows：`OnlyYingShi-windows-v1.4.22.zip`
-          - macOS (Apple Silicon)：`OnlyYingShi-macos-v1.4.22.zip`
-          - iOS 未签名 IPA：`OnlyYingShi-unsigned-v1.4.22.ipa`（需自签）
-          EOF
-          gh release create v1.4.22 --repo "$GITHUB_REPOSITORY" --title 'Only影视 v1.4.22' --notes-file notes.md out/OnlyYingShi-android-arm64-v8a-v1.4.22.apk out/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk out/OnlyYingShi-windows-v1.4.22.zip out/OnlyYingShi-macos-v1.4.22.zip out/OnlyYingShi-unsigned-v1.4.22.ipa
-          gh release view v1.4.22 --repo "$GITHUB_REPOSITORY" --json tagName,name,url,assets --jq '{tagName,name,url,assets:[.assets[]|{name,size}]}'
+          PREV=$(git tag --sort=-v:refname | grep -E '^v1\.' | grep -v '^v1.4.22$' | head -1 || true)
+          echo "prev tag: $PREV"
+          {
+            echo '## Only影视 v1.4.22（安卓版先行）'
+            echo
+            echo '版本号：1.4.22+63。安卓两架构先行发包，Mac / Windows / iOS 后续补齐。'
+            echo
+            echo '### 下载'
+            echo '- Android arm64-v8a（64 位，推荐）：`OnlyYingShi-android-arm64-v8a-v1.4.22.apk`'
+            echo '- Android armeabi-v7a（32 位）：`OnlyYingShi-android-armeabi-v7a-v1.4.22.apk`'
+            echo
+            echo '### 本版更新内容'
+            echo '- 版本号与构建号全仓同步至 1.4.22+63（含应用内版本元数据 kAppVersion / kAppBuildNumber、更新检查、README 与版本测试），修复构建号未同步导致的版本一致性测试失败。'
+            echo '- 只构建最新版 v1.4.22，已停止旧版构建运行；安卓 arm64-v8a 与 armeabi-v7a 两架构同包发布。'
+            echo
+            if [ -n "$PREV" ]; then
+              echo "### 自 $PREV 以来的完整变更"
+              git log "$PREV..$SHA" --no-merges --pretty='- %s (%h)' | grep -v -E 'chore: (bump|sync) version|Update release-v|Create release-v|apple-v|release-v14' || true
+              echo
+            fi
+            echo '### 说明'
+            echo '- 0 内置源，用户自导入猫源；支持 Android / Android TV。'
+            echo '- 覆盖安装即可升级，数据保留；如签名不一致请先卸载旧版再安装。'
+          } > notes.md
+          cat notes.md
+          gh release create v1.4.22 --repo "$GITHUB_REPOSITORY" --title 'Only影视 v1.4.22' --notes-file notes.md out/OnlyYingShi-android-arm64-v8a-v1.4.22.apk out/OnlyYingShi-android-armeabi-v7a-v1.4.22.apk
+          gh release view v1.4.22 --repo "$GITHUB_REPOSITORY" --json tagName,name,url,assets --jq '{tagName,name,url,assets:[.assets[]|{name,size,url}]}'
