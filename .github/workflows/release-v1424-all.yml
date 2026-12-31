@@ -126,14 +126,14 @@ jobs:
             gh release create v1.4.24 --target "$SHA" --title "Only影视 v1.4.24" --notes-file notes.md --latest
           fi
           gh release upload v1.4.24 dist/* --clobber
-          gh release view v1.4.24 --json tagName,name,isLatest,url,assets
+          gh release view v1.4.24 --json tagName,name,url,assets
       - name: Read back release assets and hashes
         run: |
           set -eux
           mkdir -p verify && gh release download v1.4.24 -D verify --clobber
           ls -lh verify
           for f in dist/*; do cmp "$f" "verify/$(basename "$f")"; echo "readback OK $(basename "$f")"; done
-          gh release view v1.4.24 --json isLatest,assets --jq '{isLatest,assets:[.assets[].name]}'
+          gh release view v1.4.24 --json assets --jq '{assets:[.assets[].name]}'
       - name: Clean up one-off release workflow
         if: inputs.mode == 'all'
         run: |
