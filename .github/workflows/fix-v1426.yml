@@ -46,8 +46,8 @@ jobs:
               s2,n=pat3.subn(chips,s,count=1); assert n==1,'more chips not found'; s=s2
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
-              s2,n=re.subn(r"\.\.\.\[const SizedBox\(height: 12\), _skipControls\(ctx\)\],",'',s,count=1)
-              assert n==1,'skip tail not found'; s=s2
+              s2,n=re.subn(r"\.\.\.\[const SizedBox\(height: \d+\), _skipControls\(ctx\)\],?",'',s,count=1)
+              assert n==1,'skip tail not found'; s=s2; s=re.sub(r'(const SizedBox\(width: 8\),\s*){3,}','const SizedBox(width: 8), ',s)               for f in glob.glob('lib/**/*.dart',recursive=True):                   t=rd(f)                   for k in ['onPressed: null','onTap: () {}','UnimplementedError']:                       if k in t: print('AUDIT',f,k,t.count(k))
               wr(pp,s)
               for f in glob.glob('lib/**/*.dart',recursive=True):
                   t=rd(f)
