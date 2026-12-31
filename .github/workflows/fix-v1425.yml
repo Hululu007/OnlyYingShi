@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: main}
       - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
+        with: {distribution: temurin, java-version: '21'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
       - run: bash tool/decode_binary_assets.sh && base64 -d assets/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc" && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/only.p12" -pass pass:'${{ secrets.ONLY_SIGNING_PASSWORD }}' && export ONLY_KEYSTORE_PATH="$RUNNER_TEMP/only.p12" ONLY_KEYSTORE_PASSWORD='${{ secrets.ONLY_SIGNING_PASSWORD }}' ONLY_KEY_ALIAS='${{ secrets.ONLY_KEY_ALIAS }}' ONLY_KEY_PASSWORD='${{ secrets.ONLY_SIGNING_PASSWORD }}' && bash tool/fetch_android_node.sh && flutter pub get && flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
