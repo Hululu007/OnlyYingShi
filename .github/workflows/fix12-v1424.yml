@@ -20,22 +20,16 @@ jobs:
           python3 - <<'PY'
           import pathlib, re
           p = pathlib.Path('test/tv_player_remote_control_test.dart')
-          s = p.read_text()
-          orig = s
+          s = p.read_text(); orig = s
           reps = [
             ("// drawer -> aspect -> tracks", "// more -> drawer -> aspect -> tracks"),
             ("// leftward count from drawer is unchanged).", "// leftward count from more is three)."),
+            ("    await _press(t, left);\n    await _press(t, left);\n    _focused('tracks');", "    await _press(t, left);\n    await _press(t, left);\n    await _press(t, left);\n    _focused('tracks');"),
+            ("    _focused('play_pause');\n    for (var i = 0; i < 10; i++) {", "    _focused('play_pause');\n    // Nine steps reach drawer; more is now after drawer.\n    for (var i = 0; i < 9; i++) {"),
           ]
           for a,b in reps:
               assert a in s, a
               s = s.replace(a,b,1)
-          s2,n = re.subn(r"(// more -> drawer -> aspect -> tracks.*?for \(var i = 0; i < )2", r"\g<1>3", s, count=1, flags=re.S)
-          assert n==1, 'left loop not patched'
-          s=s2
-          old = "_focused('play_pause');\n      for (var i = 0; i < 10; i++) {\n        await _press(t, right);"
-          new = "_focused('play_pause');\n      // Nine steps reach drawer; more is now after drawer.\n      for (var i = 0; i < 9; i++) {\n        await _press(t, right);"
-          assert old in s, 'right loop anchor missing'
-          s=s.replace(old,new,1)
           assert s!=orig
           p.write_text(s)
           for fp in ['lib/ui/pages/player/player_page.dart','test/tv_player_remote_control_test.dart']:
