@@ -25,7 +25,6 @@ jobs:
           if '1.4.26+67' in pub and 'enabled: _episodeIndex > 0' in s:
               print('already patched')
           else:
-              # 1) _OsdPillButton enabled/grey support
               i=s.index('class _OsdPillButton')
               head,tail=s[:i],s[i:]
               assert 'this.highlighted = false' in tail
@@ -35,36 +34,25 @@ jobs:
               tail=tail.replace('onTap: onTap','onTap: enabled ? onTap : null')
               tail=tail.replace('Colors.white','(enabled ? Colors.white : Colors.white38)')
               s=head+tail
-              # 2) bottom-left: prev / pause / next symmetric, grey at ends
-              pat=re.compile(r"children: \[\s*_OsdPillButton\(\s*label: playing \? '暂停' : '播放',.*?Expanded\(",re.S)
-              new='''children: [
-                      _OsdPillButton(label: '上一集', icon: Icons.skip_previous, enabled: _episodeIndex > 0, onTap: () => _playEpisode(_episodeIndex - 1)),
+              pat=re.compile(r"ValueListenableBuilder\(\s*valueListenable: _playing,.*?if \(_isDesktop",re.S)
+              new='''ValueListenableBuilder(valueListenable: _playing, builder: (_, playing, _) => Row(mainAxisSize: MainAxisSize.min, children: [_OsdPillButton(key: const ValueKey('player_osd_prev_ep_btn'), label: '上一集', icon: Icons.skip_previous, enabled: _episodeIndex > 0, onTap: () => _playEpisode(_episodeIndex - 1)), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_play_btn'), focusNode: _osdPrimaryFocusNode, label: playing ? '暂停' : '播放', icon: playing ? Icons.pause : Icons.play_arrow, onTap: () => unawaited(_togglePlayOrPause())), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_next_ep_btn'), label: '下一集', icon: Icons.skip_next, enabled: _hasNextEpisode, onTap: () => _playEpisode(_episodeIndex + 1))])),
                       const SizedBox(width: 8),
-                      _OsdPillButton(label: playing ? '暂停' : '播放', icon: playing ? Icons.pause : Icons.play_arrow, onTap: () => unawaited(_togglePlayOrPause())),
-                      const SizedBox(width: 8),
-                      _OsdPillButton(label: '下一集', icon: Icons.skip_next, enabled: _episodeIndex < _episodes.length - 1, onTap: () => _playEpisode(_episodeIndex + 1)),
-                      const SizedBox(width: 8),
-                      Expanded('''
+                      if (_isDesktop'''
               s2,n=pat.subn(new,s,count=1); assert n==1,'bottom-left not found'; s=s2
-              # 3) danmaku out to main bar (replace dovi pill slot)
               pat2=re.compile(r"_OsdPillButton\(\s*label: _doviPillLabel,.*?onTap: _cycleDoviMode,\s*\),",re.S)
               s2,n=pat2.subn("_OsdPillButton(label: '弹幕', icon: Icons.chat_bubble_outline, onTap: _showDanmakuSettingsSheet),",s,count=1)
               assert n==1,'dovi pill not found'; s=s2
-              # 4) more sheet: danmaku chip -> dovi chip (kernel already there, no cast chip)
               pat3=re.compile(r"ActionChip\(label: Text\('弹幕'\), onPressed: \(\) \{ Navigator\.of\(context\)\.pop\(\); _showDanmakuSettingsSheet\(\); \}\)")
               s2,n=pat3.subn("ActionChip(label: Text(_doviPillLabel), onPressed: () { Navigator.of(context).pop(); _cycleDoviMode(); })",s,count=1)
               assert n==1,'danmaku chip not found'; s=s2
-              # 5) skip intro/outro to top of more sheet
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
-              s2,n=re.subn(r"const SizedBox\(height: 16\),\s*_skipControls\(ctx\),",'',s,count=1)
+              s2,n=re.subn(r"\.\.\.\[const SizedBox\(height: 12\), _skipControls\(ctx\)\],",'',s,count=1)
               assert n==1,'skip tail not found'; s=s2
               wr(pp,s)
-              # 6) library titles: left footprints, right only time (no heat)
               for f in glob.glob('lib/**/*.dart',recursive=True):
                   t=rd(f)
                   if '追剧时光热力' in t: wr(f,t.replace('追剧时光热力','追剧时光'))
-              # 7) version bump + test sync
               wr('pubspec.yaml',pub.replace('1.4.25+66','1.4.26+67'))
               for f in ['lib/core/app_version.dart','README.md']:
                   t=rd(f); wr(f,t.replace('1.4.25','1.4.26').replace('kAppBuildNumber = 66','kAppBuildNumber = 67'))
@@ -74,7 +62,6 @@ jobs:
                   t=t.replace('kAppBuildNumber, 66','kAppBuildNumber, 67').replace('kAppBuildNumber = 66','kAppBuildNumber = 67')
                   t=t.replace("contains('追剧时光热力')","contains('追剧时光')")
                   if t!=o: wr(f,t)
-              # 8) new layout test
               wr('test/v1426_layout_test.dart', '''import 'dart:io';
           import 'package:flutter_test/flutter_test.dart';
           void main() {
@@ -83,21 +70,23 @@ jobs:
               final lib = File('lib/ui/pages/library_page.dart').readAsStringSync();
               final dev = File('lib/core/utils/device_profile.dart').readAsStringSync();
               final start = player.lastIndexOf('上一集');
-              final seg = player.substring(start - 200, start + 3500);
+              final seg = player.substring(start - 200, start + 9000);
               expect(seg.indexOf('上一集') < seg.indexOf('暂停'), isTrue);
               expect(seg.indexOf('暂停') < seg.indexOf('下一集'), isTrue);
               expect(seg, contains('enabled: _episodeIndex > 0'));
-              expect(seg, contains('enabled: _episodeIndex < _episodes.length - 1'));
+              expect(seg, contains('enabled: _hasNextEpisode'));
               expect(seg, contains("label: '弹幕'"));
               expect(seg, isNot(contains('_doviPillLabel')));
-              final more = player.substring(player.indexOf('更多功能'));
-              final moreSeg = more.substring(0, 4000);
-              expect(moreSeg.indexOf('_skipControls') < moreSeg.indexOf('播放倍速'), isTrue);
+              final moreStart = player.indexOf('children: [_skipControls(ctx)');
+              expect(moreStart, greaterThanOrEqualTo(0));
+              final moreSeg = player.substring(moreStart, moreStart + 2500);
+              expect(moreSeg.indexOf('_skipControls') < moreSeg.indexOf('更多功能'), isTrue);
+              expect(moreSeg.indexOf('更多功能') < moreSeg.indexOf('播放倍速'), isTrue);
               expect(moreSeg, contains("Text('内核')"));
               expect(moreSeg, contains('_doviPillLabel'));
               expect(moreSeg, isNot(contains("Text('弹幕')")));
               expect(moreSeg, isNot(contains('投屏')));
-              expect("label: '投屏'".allMatches(player).length, 1);
+              expect('player_cast_btn'.allMatches(player).length, 1);
               expect(lib, contains('追剧足迹'));
               expect(lib, contains('追剧时光'));
               expect(lib, isNot(contains('追剧时光热力')));
@@ -108,7 +97,6 @@ jobs:
           }
           ''')
               print('patched')
-          # buffered-cap evidence
           for f in ['lib/core/utils/device_profile.dart','lib/core/player/player_settings.dart','lib/ui/pages/player_page.dart']:
               for ln in rd(f).splitlines():
                   if any(k in ln for k in ['maxMemoryBytes','cache-secs','demuxer-max','bufferLimit','1024 * 1024']):
@@ -119,7 +107,7 @@ jobs:
       - name: commit
         run: |
           git config user.name github-actions; git config user.email actions@github.com
-          git add -A -- ':!.github/workflows/fix-v1426.yml'
+          git add -A -- . ':(exclude).github/workflows/fix-v1426.yml'
           git diff --cached --quiet || git commit -m "v1.4.26: 上一集暂停下一集对称首末置灰 弹幕进主栏 杜比内核进更多 片头片尾置顶 投屏只右上角 追剧时光/足迹"
           git pull --rebase origin main; git push origin main
   android:
