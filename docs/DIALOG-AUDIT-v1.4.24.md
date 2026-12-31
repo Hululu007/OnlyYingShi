@@ -1,4 +1,4 @@
-# Dialog Audit v1.4.24
+# Dialog Audit v1.4.25
 
 Scanned 85 Dart files under `lib/` on 2026-12-31.
 

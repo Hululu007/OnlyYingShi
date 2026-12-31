@@ -15,7 +15,7 @@ Android 手机 · Android TV · Windows · macOS · iOS（未签名）—— 一
 ![iOS](https://img.shields.io/badge/iOS-未签名%20IPA-lightgrey)
 ![Version](https://img.shields.io/badge/version-1.4.24-red)
 
-**[⬇ 下载最新版 v1.4.24（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
+**[⬇ 下载最新版 v1.4.25（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
 
 </div>
 
@@ -69,7 +69,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
 
 ## 下载安装
 
-前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.24**（五端齐发，与软件实际版本一致）：
+前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.25**（五端齐发，与软件实际版本一致）：
 
 - **Android 手机 / TV**：下载 `.apk` 直接安装。新手机 / 新电视选 **arm64-v8a**，老电视盒子选 **armeabi-v7a**；正式签名，覆盖升级不丢数据
 - **Windows**：下载 Windows 压缩包，解压后运行主程序

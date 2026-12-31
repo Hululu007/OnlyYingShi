@@ -106,6 +106,25 @@ class BrowsePageState extends State<BrowsePage>
   BrowseFilterSelection _filters = const BrowseFilterSelection();
   List<BrowseFilterGroup> _filterGroups = BrowseFilterSelection.defaultGroups;
   final List<VodItem> _items = [];
+  final Map<String,String> _doubanRatings = {};
+  final Set<String> _doubanPending = {};
+  Future<void> _backfillDoubanRatings(List<VodItem> items) async {
+    final targets = items.where((e) => e.score.trim().isEmpty && e.title.trim().isNotEmpty).take(30).toList();
+    for (var i = 0; i < targets.length; i += 4) {
+      await Future.wait(targets.skip(i).take(4).map((e) async {
+        final key = '${e.title}|${e.year}';
+        if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;
+        try {
+          final meta = await widget.sourceManager.mediaMetaService.fetchMeta(e.title, rawYear: e.year);
+          final r = meta?.rating?.toStringAsFixed(1) ?? '';
+          if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {
+            setState(() => _doubanRatings[key] = r);
+          }
+        } catch (_) {}
+      }));
+      if (!mounted) return;
+    }
+  }
 
   VodItem? _previewItem;
   String _previewCategoryId = '';
@@ -303,7 +322,7 @@ class BrowsePageState extends State<BrowsePage>
               .then((items) {
                 if (items.isNotEmpty &&
                     widget.sourceManager.activeSourceId == sourceId) {
-                  _categoryCache[typeId] = items;
+                  _categoryCache[typeId] = items; _backfillDoubanRatings(List<VodItem>.from(items));
                   if (mounted) setState(() {});
                 }
               })
@@ -755,10 +774,10 @@ class BrowsePageState extends State<BrowsePage>
       final home = widget.sourceManager.homeData;
       final cached = _categoryCache[typeId];
       if (cached != null && cached.isNotEmpty) {
-        _items.addAll(cached);
+        _items.addAll(cached); _backfillDoubanRatings(List<VodItem>.from(cached));
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
       } else if (_categories.isNotEmpty && _categories.first.typeId == typeId) {
-        _items.addAll(home.items);
+        _items.addAll(home.items); _backfillDoubanRatings(List<VodItem>.from(home.items));
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
       }
     });
@@ -905,7 +924,7 @@ class BrowsePageState extends State<BrowsePage>
           }
           _page++;
           if (_filters.isEmpty) {
-            _categoryCache[_selectedTypeId] = List.of(_items);
+            _categoryCache[_selectedTypeId] = List.of(_items); _backfillDoubanRatings(List<VodItem>.from(List.of(_items)));
             _prefetchNeighbours();
           }
           if (_items.isNotEmpty &&
@@ -1067,7 +1086,7 @@ class BrowsePageState extends State<BrowsePage>
                               title: items[idx].title,
                               posterUrl: items[idx].posterUrl,
                               remarks: items[idx].remarks,
-                              score: items[idx].score,
+                              score: items[idx].score.trim().isNotEmpty ? items[idx].score : (_doubanRatings['${items[idx].title}|${items[idx].year}'] ?? ''),
                               playSources: items[idx].playSources,
                             ),
                     ),
@@ -1787,7 +1806,7 @@ class BrowsePageState extends State<BrowsePage>
                                       title: item.title,
                                       posterUrl: item.posterUrl,
                                       remarks: item.remarks,
-                                      score: item.score,
+                                      score: item.score.trim().isNotEmpty ? item.score : (_doubanRatings['${item.title}|${item.year}'] ?? ''),
                                       playSources: item.playSources,
                                       onHighlight: () => _updatePreview(item),
                                       // 按站源类型：资讯站聚搜，片源站直进详情。

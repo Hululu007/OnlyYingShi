@@ -278,7 +278,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    // v1.4.24 三级菜单: subgroup list first, tap into 播放与内核.
+    // v1.4.25 三级菜单: subgroup list first, tap into 播放与内核.
     expect(
       find.byKey(const ValueKey('player_subgroup_kernel')),
       findsOneWidget,
@@ -364,7 +364,7 @@ void main() {
       final snapshotRect = tester.getRect(snapshotFinder.first);
       expect(snapshotRect.left, closeTo(currentRect.right, 1.0));
       expect(currentRect.intersect(snapshotRect).width, lessThanOrEqualTo(1.0));
-      // v1.4.24: no strip transform; capsule itself follows pills.
+      // v1.4.25: no strip transform; capsule itself follows pills.
       expect(
         find.byKey(const ValueKey('browse_category_strip_transform')),
         findsNothing,
@@ -944,7 +944,7 @@ void main() {
       expect(find.byKey(const ValueKey('search_site_rail')), findsOneWidget);
       expect(find.textContaining('2/2站'), findsWidgets);
       // Real score from remarks, never a truncated 评分… remark.
-      expect(find.text('8.5'), findsWidgets);
+      expect(find.text('豆瓣 8.5'), findsWidgets);
       expect(find.textContaining('评分'), findsNothing);
       expect(find.text('更新12集'), findsWidgets);
 
@@ -1216,7 +1216,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
 
-      // v1.4.24: filter only via top-right toggle (no 筛选 tab).
+      // v1.4.25: filter only via top-right toggle (no 筛选 tab).
       await tester.tap(find.byKey(const ValueKey('browse_filter_toggle')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
@@ -1815,7 +1815,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
 
       // PosterCard corner badges distinguish 直连 vs 网盘 · 夸克 / 百度.
-      expect(find.text('直连'), findsOneWidget);
+      expect(find.text('直连'), findsNothing);
       expect(find.text('网盘 · 夸克 / 百度'), findsOneWidget);
 
       // DetailPage sorts bound Baidu route FIRST (detail_route_0), Direct SECOND, Unbound Quark THIRD.

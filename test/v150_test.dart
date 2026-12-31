@@ -7,16 +7,16 @@ import 'package:only_yingshi/core/update/update_service.dart';
 import 'package:only_yingshi/ui/widgets/player_touch_gesture_layer.dart';
 
 void main() {
-  test('v1.4.24 version sync', () {
-    expect(kAppVersion, '1.4.24');
-    expect(kAppBuildNumber, 65);
+  test('v1.4.25 version sync', () {
+    expect(kAppVersion, '1.4.25');
+    expect(kAppBuildNumber, 66);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.24+65'),
+      contains('version: 1.4.25+66'),
     );
   });
 
-  test('v1.4.24 volume bar UI + percent wiring', () {
+  test('v1.4.25 volume bar UI + percent wiring', () {
     final s = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(s.contains("ValueKey('player_osd_volume_slider')"), isTrue);
     expect(s.contains("ValueKey('player_osd_volume_percent')"), isTrue);
@@ -25,7 +25,7 @@ void main() {
     expect(s.contains('activeTrackColor: CupoColors.red'), isTrue);
   });
 
-  testWidgets('v1.4.24 mouse left-button horizontal drag seeks', (
+  testWidgets('v1.4.25 mouse left-button horizontal drag seeks', (
     tester,
   ) async {
     Duration? committed;
@@ -61,7 +61,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('v1.4.24 mouse vertical drag does not seek', (tester) async {
+  testWidgets('v1.4.25 mouse vertical drag does not seek', (tester) async {
     Duration? committed;
     await tester.pumpWidget(
       MaterialApp(
@@ -101,7 +101,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  test('v1.4.24 title bar slightly lighter, no separator, dark gray label', () {
+  test('v1.4.25 title bar slightly lighter, no separator, dark gray label', () {
     final swift = File('macos/Runner/MainFlutterWindow.swift')
         .readAsStringSync();
     expect(swift.contains('titlebarSeparatorStyle = .none'), isTrue);
@@ -115,7 +115,7 @@ void main() {
     expect(shell.contains('Color(0xFF0D0E12)'), isTrue);
   });
 
-  test('v1.4.24 danmaku search single box auto current title', () {
+  test('v1.4.25 danmaku search single box auto current title', () {
     final s = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(s.contains('_danmakuSearchEpisodeController'), isFalse);
     expect(s.contains("hintText: '集数'"), isFalse);

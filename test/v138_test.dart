@@ -5,7 +5,7 @@ import 'package:only_yingshi/core/sources/parse_resolver.dart';
 import 'package:only_yingshi/core/sources/subscription_loader.dart';
 
 void main() {
-  test('v1.4.24 sniff media from webpage and json parse', () {
+  test('v1.4.25 sniff media from webpage and json parse', () {
     expect(
       ParseResolver.sniffMediaUrl(r'var p={"url":"https:\/\/cdn.example.com\/a.m3u8?tok=1"}'),
       'https://cdn.example.com/a.m3u8?tok=1',
@@ -17,7 +17,7 @@ void main() {
     expect(ParseResolver.sniffMediaUrl('<html>no video</html>'), isNull);
   });
 
-  test('v1.4.24 parses config kept, flag match, build url', () {
+  test('v1.4.25 parses config kept, flag match, build url', () {
     final r = SubscriptionLoader().parseSubscriptionText(
       '{"sites":[],"parses":[{"name":"jx","type":1,"url":"https://jx.example/?url=","ext":{"flag":["网盘免登录"]}}]}',
     );
@@ -28,7 +28,7 @@ void main() {
         'https://jx.example/?url=a*b');
   });
 
-  test('v1.4.24 bundle proxy candidates for bare token', () {
+  test('v1.4.25 bundle proxy candidates for bare token', () {
     final c = ParseResolver.bundleProxyCandidates('http://127.0.0.1:9999', 'pan', 'tok*1');
     expect(c.first, 'http://127.0.0.1:9999/proxy/tok*1');
     expect(c.any((e) => e.contains('/spider/pan/proxy')), isTrue);
@@ -37,17 +37,17 @@ void main() {
     expect(sm.contains('parse_configs_v1'), isTrue);
   });
 
-  test('v1.4.24 calendar compact poster red dot today no truncation', () {
+  test('v1.4.25 calendar compact poster red dot today no truncation', () {
     final l = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(l.contains('_TrackingCalendarCard'), isFalse); // v1.4.24 calendar removed
+    expect(l.contains('_TrackingCalendarCard'), isFalse); // v1.4.25 calendar removed
     expect(l.contains('maxLines: 1'), isTrue);
     expect(l.contains('maxWidth:640'), isFalse);
   });
 
-  test('v1.4.24 version sync', () {
-    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.24+65'), isTrue);
+  test('v1.4.25 version sync', () {
+    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.25+66'), isTrue);
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.24'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 65'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.25'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 66'), isTrue);
   });
 }

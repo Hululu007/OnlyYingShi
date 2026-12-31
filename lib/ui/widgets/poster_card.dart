@@ -84,7 +84,7 @@ class PosterCard extends StatefulWidget {
     return out;
   }
 
-  /// Builds a concise corner badge distinguishing `直连` vs `网盘` (including
+  /// Builds a concise corner badge distinguishing `` vs `网盘` (including
   /// concrete drive names like `网盘 · 夸克 / 百度` when [playSources] are known).
   static ({String text, bool isPan})? resolveSourceBadge({
     List<PlaySource> playSources = const [],
@@ -127,13 +127,13 @@ class PosterCard extends StatefulWidget {
       return (text: '网盘 · ${providers.join(' / ')}', isPan: true);
     }
     if (playSources.isNotEmpty) {
-      return (text: '直连', isPan: false);
+      return null;
     }
     if (isPanSource == true) {
       return (text: '网盘', isPan: true);
     }
     if (isPanSource == false) {
-      return (text: '直连', isPan: false);
+      return null;
     }
     return null;
   }
@@ -336,7 +336,7 @@ class _PosterCardState extends State<PosterCard> {
                                           ),
                                         ),
                                         child: Text(
-                                          parsedScore.toStringAsFixed(1),
+                                          '豆瓣 ${parsedScore.toStringAsFixed(1)}',
                                           maxLines: 1,
                                           softWrap: false,
                                           style: const TextStyle(

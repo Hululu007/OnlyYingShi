@@ -14,7 +14,7 @@ SiteConfig site({
 }) => SiteConfig(key: key, name: name, apiUrl: apiUrl, siteType: siteType);
 
 void main() {
-  test('v1.4.24 live spider site recognized by type/name, not playlist', () {
+  test('v1.4.25 live spider site recognized by type/name, not playlist', () {
     final live = site(
       key: 'zhibo',
       name: '综合直播',
@@ -42,7 +42,7 @@ void main() {
     expect(mgr.contains('resolveLiveChannelUrl'), isTrue);
   });
 
-  test('v1.4.24 push/webpage sites excluded from content by type', () {
+  test('v1.4.25 push/webpage sites excluded from content by type', () {
     expect(site(siteType: 'push').isPushSite, isTrue);
     expect(site(siteType: 'push').isContentSite, isFalse);
     expect(site(siteType: 'webpage').isWebPageSite, isTrue);
@@ -69,7 +69,7 @@ void main() {
     );
   });
 
-  test('v1.4.24 pan providers all have qr + guangya, login prompt', () {
+  test('v1.4.25 pan providers all have qr + guangya, login prompt', () {
     expect(kPanProviders.map((p) => p.id), contains('guangya'));
     for (final p in kPanProviders) {
       expect(p.qrEndpoint, isNotNull, reason: p.id);
@@ -82,7 +82,7 @@ void main() {
     expect(browse.contains('widget.sourceManager.homeError'), isTrue);
   });
 
-  test('v1.4.24 douban info home 500 fallback + init retry', () {
+  test('v1.4.25 douban info home 500 fallback + init retry', () {
     final mgr = File('lib/core/sources/source_manager.dart').readAsStringSync();
     expect(mgr.contains('site.isInfoSite'), isTrue);
     expect(mgr.contains('_doubanDiscovery.fetchHome()'), isTrue);
@@ -93,7 +93,7 @@ void main() {
     expect(engine.contains("action: 'init'"), isTrue);
   });
 
-  test('v1.4.24 remote shell parse + cache real bundle', () {
+  test('v1.4.25 remote shell parse + cache real bundle', () {
     const shell = '''
 const CONFIG_URL = 'https://cfg.example/nodejs.txt';
 const FALLBACK = { url: 'https://cdn.example/real.jpg', md5: 'cc4b77c11395a37ce222e363ecb7cfd1', size: 6847011 };
@@ -111,13 +111,13 @@ const FALLBACK = { url: 'https://cdn.example/real.jpg', md5: 'cc4b77c11395a37ce2
     expect(host.contains('_resolveRemoteShell'), isTrue);
   });
 
-  test('v1.4.24 danmaku auto loopback resolve + retry', () {
+  test('v1.4.25 danmaku auto loopback resolve + retry', () {
     final player = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(player.contains('resolveBundleLoopbackUrl'), isTrue);
     expect(player.contains('result.items.isEmpty && !manual'), isTrue);
   });
 
-  test('v1.4.24 switch cat source glass list select, not tap-switch', () {
+  test('v1.4.25 switch cat source glass list select, not tap-switch', () {
     final settings = File(
       'lib/ui/pages/settings_page.dart',
     ).readAsStringSync();
@@ -133,15 +133,15 @@ const FALLBACK = { url: 'https://cdn.example/real.jpg', md5: 'cc4b77c11395a37ce2
     );
   });
 
-  test('v1.4.24 version sync', () {
+  test('v1.4.25 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.24+65'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.25+66'),
       isTrue,
     );
     final upd = File(
       'lib/core/update/update_service.dart',
     ).readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.24'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 65'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.25'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 66'), isTrue);
   });
 }

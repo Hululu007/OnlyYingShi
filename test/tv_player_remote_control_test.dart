@@ -210,8 +210,8 @@ void main() {
         'quality',
         'speed',
 
-        'danmaku',
-        'kernel',
+        
+        
         'dovi',
         'tracks',
         'aspect',
@@ -237,7 +237,7 @@ void main() {
       await _press(t, LogicalKeyboardKey.contextMenu);
       _focused('play_pause');
       // Nine steps reach drawer; more is now after drawer.
-      for (var i = 0; i < 9; i++) {
+      for (var i = 0; i < 7; i++) {
         await _press(t, right);
       }
       await _press(t, ok);

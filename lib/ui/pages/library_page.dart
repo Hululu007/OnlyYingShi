@@ -266,7 +266,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         children: [
                           Expanded(
                             flex: 5,
-                            child: _WatchTimeCard(
+                            child: _WatchFootprintCard(
                                 history: history, favorites: favorites),
                           ),
                           const SizedBox(width: 14),
@@ -286,7 +286,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     key: const ValueKey('library_watch_heatmap_column'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _WatchTimeCard(history: history, favorites: favorites),
+                      _WatchFootprintCard(history: history, favorites: favorites),
                       const SizedBox(height: 14),
                       _WatchHeatmapCard(
                           history: history,
@@ -608,8 +608,8 @@ class _LibraryPageState extends State<LibraryPage> {
 
 /// Frosted obsidian card shared by the heatmap / continue-watching blocks.
 
-class _WatchTimeCard extends StatelessWidget {
-  const _WatchTimeCard({required this.history, required this.favorites});
+class _WatchFootprintCard extends StatelessWidget {
+  const _WatchFootprintCard({required this.history, required this.favorites});
   final List<WatchHistoryItem> history; final List<FavoriteItem> favorites;
   @override Widget build(BuildContext context) {
     final ms = LibraryPage.totalWatchMs(history);
@@ -618,7 +618,7 @@ class _WatchTimeCard extends StatelessWidget {
     final month = history.where((e){ if(e.updatedAt<=0) return false; final d=DateTime.fromMillisecondsSinceEpoch(e.updatedAt); return d.year==now.year&&d.month==now.month;}).toList();
     final done = history.where((e)=>e.progress>=0.98).length;
     return _GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      const Row(children:[Icon(Icons.schedule_rounded,size:18,color:CupoColors.red),SizedBox(width:7),Text('追剧时光',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800))]),
+      const Row(children:[Icon(Icons.schedule_rounded,size:18,color:CupoColors.red),SizedBox(width:7),Text('追剧足迹',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800))]),
       const SizedBox(height:10),
       Text('${hours.toStringAsFixed(1)} 小时', style:const TextStyle(color:CupoColors.red,fontSize:28,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
@@ -742,7 +742,7 @@ class _WatchHeatmapCard extends StatelessWidget {
               ),
               const SizedBox(width: 7),
               const Text(
-                '追剧热力图',
+                '追剧时光热力',
                 style: TextStyle(
                   color: CupoColors.textPrimary,
                   fontSize: 14.5,

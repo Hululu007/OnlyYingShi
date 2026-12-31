@@ -5,7 +5,7 @@ import 'package:only_yingshi/ui/pages/library_page.dart';
 import 'package:only_yingshi/core/models/vod_item.dart';
 
 void main() {
-  test('v1.4.24 live import feedback, no top-right duplicate', () {
+  test('v1.4.25 live import feedback, no top-right duplicate', () {
     final s = File('lib/ui/pages/live_page.dart').readAsStringSync();
     expect(s.contains("ValueKey('live_import_btn')"), isFalse);
     expect(s.contains('猫源自带直播源会自动出现在这里'), isFalse);
@@ -15,7 +15,7 @@ void main() {
     expect(s.indexOf('_error.isNotEmpty && sources.isEmpty'),
         lessThan(s.indexOf('else if (sources.isEmpty)')));
   });
-  test('v1.4.24 tracking real stats calendar segments', () {
+  test('v1.4.25 tracking real stats calendar segments', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
     for (final k in ['追剧时光', '在看 (', '待看 (', '收藏 (', '历史 (']) {
       expect(s.contains(k), isTrue, reason: k);
@@ -30,7 +30,7 @@ void main() {
     expect(LibraryPage.calendarByDay(h, now)[29]!.length, 1);
     expect(LibraryPage.calendarByDay(h, now)[1]!.length, 1);
   });
-  test('v1.4.24 arbitrary filter keys selectable', () {
+  test('v1.4.25 arbitrary filter keys selectable', () {
     var f = const BrowseFilterSelection();
     f = f.withKeyValue('lang', '国语');
     expect(f.valueForKey('lang'), '国语');

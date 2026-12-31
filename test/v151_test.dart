@@ -5,14 +5,14 @@ import 'package:only_yingshi/core/update/update_service.dart';
 import 'package:only_yingshi/host/bundle_host_graft.dart';
 
 void main() {
-  test('v1.4.24 version sync', () {
-    expect(kAppVersion, '1.4.24');
-    expect(kAppBuildNumber, 65);
+  test('v1.4.25 version sync', () {
+    expect(kAppVersion, '1.4.25');
+    expect(kAppBuildNumber, 66);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.24+65'));
+        contains('version: 1.4.25+66'));
   });
 
-  test('v1.4.24 config center original page detection', () {
+  test('v1.4.25 config center original page detection', () {
     // dist bundle verified on desktop: /website/ 200 text/html.
     expect(
         BundleHostGraft.isConfigCenterHtml(
@@ -30,7 +30,7 @@ void main() {
     expect(BundleHostGraft.configCenterProbePaths, contains('/'));
   });
 
-  test('v1.4.24 inconclusive probe never falls back to self-written page',
+  test('v1.4.25 inconclusive probe never falls back to self-written page',
       () {
     // Every route definitively 404/405: trimmed bundle, native QR.
     expect(BundleHostGraft.isDefinitiveNoConfigWebsite([404, 404, 405]),
@@ -52,7 +52,7 @@ void main() {
     expect(graft, contains("return 'http://127.0.0.1:\$port/website/';"));
   });
 
-  test('v1.4.24 entries never replace original page with native page', () {
+  test('v1.4.25 entries never replace original page with native page', () {
     for (final fp in [
       'lib/ui/shell/cupo_shell.dart',
       'lib/ui/pages/settings_page.dart',

@@ -5713,7 +5713,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+              children: [Text('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: [ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),] ), 
                 const Text(
                   '播放倍速',
                   style: TextStyle(
@@ -7035,7 +7035,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     if (_episodeIndex > 0) ...[
                       _OsdPillButton(
                         key: const ValueKey('player_osd_prev_ep_btn'),
-                        label: '上一集',
+                        icon: Icons.skip_previous, label: '上一集',
                         onTap: () => _playEpisode(_episodeIndex - 1),
                       ),
                       const SizedBox(width: 8),
@@ -7137,18 +7137,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 const SizedBox(width: 8),
 
                                 const SizedBox(width: 8),
-                                _OsdPillButton(
-                                  key: const ValueKey('player_osd_danmaku_btn'),
-                                  label: '弹幕设置',
-                                  onTap: () =>
-                                      unawaited(_showDanmakuSettingsSheet()),
-                                ),
+                                
                                 const SizedBox(width: 8),
-                                _OsdPillButton(
-                                  key: const ValueKey('player_osd_kernel_btn'),
-                                  label: '内核',
-                                  onTap: () => unawaited(_showKernelSheet()),
-                                ),
+                                
                                 const SizedBox(width: 8),
                                 _OsdPillButton(
                                   key: const ValueKey('player_osd_dovi_btn'),

@@ -4,14 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
-  test('v1.4.24 version sync', () {
-    expect(kAppVersion, '1.4.24');
-    expect(kAppBuildNumber, 65);
+  test('v1.4.25 version sync', () {
+    expect(kAppVersion, '1.4.25');
+    expect(kAppBuildNumber, 66);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.24+65'));
+        contains('version: 1.4.25+66'));
   });
 
-  test('v1.4.24 Mac embeds config center, no system-browser fallback', () {
+  test('v1.4.25 Mac embeds config center, no system-browser fallback', () {
     final s = File('lib/host/bundle_web_page.dart').readAsStringSync();
     // Mac is an embedded-WebView platform.
     expect(s, contains('Platform.isAndroid || Platform.isIOS || Platform.isMacOS'));

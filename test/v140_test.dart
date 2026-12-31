@@ -28,7 +28,7 @@ void main() {
     if (await tmp.exists()) await tmp.delete(recursive: true);
   });
 
-  test('v1.4.24 dist zip shape: __MACOSX skipped, md5sum manifests, '
+  test('v1.4.25 dist zip shape: __MACOSX skipped, md5sum manifests, '
       'same-dir config verified', () async {
     const js = 'module.exports = { start: () => {} }; // dist bundle';
     const cfg = 'module.exports = { sites: [] };';
@@ -62,7 +62,7 @@ void main() {
     await LocalPackageService.commitInstall(install.id);
   });
 
-  test('v1.4.24 failed update rolls back, failed import leaves no orphan',
+  test('v1.4.25 failed update rolls back, failed import leaves no orphan',
       () async {
     const js1 = 'module.exports = { start: () => {} }; // v1';
     final zip1 = File('${tmp.path}/pkg.zip')
@@ -99,7 +99,7 @@ void main() {
     );
   });
 
-  test('v1.4.24 runner survives stray rejection after READY, '
+  test('v1.4.25 runner survives stray rejection after READY, '
       'probe fails fast and restarts once', () {
     final runner = File('assets/host/host_runner.js').readAsStringSync();
     expect(runner.contains('readyReported = true'), isTrue);
@@ -121,7 +121,7 @@ void main() {
     expect(controller.contains('"nodeAlive"'), isTrue);
   });
 
-  test('v1.4.24 local package full wiring: commit/rollback, delete stops '
+  test('v1.4.25 local package full wiring: commit/rollback, delete stops '
       'bundle, auto-update skips file, switch errors toasted', () {
     final settings = File('lib/ui/pages/settings_page.dart').readAsStringSync();
     expect(settings.contains('commitInstall'), isTrue);
@@ -139,13 +139,13 @@ void main() {
     expect(host.contains('src.copy(jsFile.path)'), isTrue);
   });
 
-  test('v1.4.24 version sync', () {
+  test('v1.4.25 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.24+65'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.25+66'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.24'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 65'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.25'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 66'), isTrue);
   });
 }
