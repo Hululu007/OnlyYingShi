@@ -7032,7 +7032,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         label: playing ? '暂停' : '播放',
                       ),
                     ),
-                    if (_hasNextEpisode)
+                    if (_episodeIndex > 0) ...[ _OsdPillButton(key: const ValueKey('player_osd_prev_ep_btn'), label: '上一集', onTap: () => _playEpisode(_episodeIndex - 1)), const SizedBox(width: 8), ],
+          if (_hasNextEpisode)
                       _OsdPillButton(
                         key: const ValueKey('player_osd_next_ep_btn'),
                         onTap: () => _playEpisode(_episodeIndex + 1),
@@ -7127,6 +7128,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   onTap: _showSpeedSheet,
                                 ),
                                 const SizedBox(width: 8),
+          _OsdPillButton(key: const ValueKey('player_osd_more_btn'), label: '更多', onTap: _showSpeedSheet),
+          const SizedBox(width: 8),
                                 _OsdPillButton(
                                   key: const ValueKey('player_osd_danmaku_btn'),
                                   label: '弹幕设置',

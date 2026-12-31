@@ -108,6 +108,8 @@ class SearchPageState extends State<SearchPage> {
       Queue<({String key, String title, String year})>();
   int _doubanInFlight = 0;
   int _searchSeq = 0;
+  int _sortMode = 0;
+  final Map<String, double> _doubanRatings = {};
   late int _catalogRevision;
   List<String> _suggestions = const [];
   bool _isSearching = false;
@@ -535,6 +537,18 @@ class SearchPageState extends State<SearchPage> {
     _publish();
     _scheduleDoubanPosterBackfills(_searchSeq);
   }
+
+  void _applySort() {
+  double ratingOf(_SearchCard c) => _doubanRatings[TitleCleaner.normalizeTitle(c.representative.title)] ?? double.tryParse(c.representative.score) ?? 0;
+  int yearOf(_SearchCard c) => int.tryParse(c.representative.year) ?? 0;
+  _cards.sort((a,b) {
+    if (_sortMode==1) { final c=ratingOf(b).compareTo(ratingOf(a)); if(c!=0) return c; }
+    else if (_sortMode==2) { final c=yearOf(b).compareTo(yearOf(a)); if(c!=0) return c; }
+    final r=b.score.compareTo(a.score); if(r!=0) return r;
+    final sc=ratingOf(b).compareTo(ratingOf(a)); if(sc!=0) return sc;
+    return yearOf(b).compareTo(yearOf(a)); });
+  _visibleCardsCache=null; _visibleCardsCacheKey=null;
+}
 
   void _scheduleDoubanPosterBackfills(int seq) {
     if (!mounted || seq != _searchSeq) return;
@@ -1513,7 +1527,8 @@ class SearchPageState extends State<SearchPage> {
                       if (_activeKeyword.isNotEmpty) ...[
                         Row(
                           children: [
-                            if (_isSearching) ...[
+                            PopupMenuButton<int>(key: const ValueKey('search_sort_menu'), tooltip: '排序', initialValue: _sortMode, icon: const Icon(Icons.sort, size: 20, color: CupoColors.textMuted), onSelected: (v) => setState(() { _sortMode = v; _applySort(); }), itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('综合排序')), PopupMenuItem(value: 1, child: Text('评分最高')), PopupMenuItem(value: 2, child: Text('最新年份'))]),
+          if (_isSearching) ...[
                               const SizedBox(
                                 width: 14,
                                 height: 14,
@@ -1663,7 +1678,7 @@ class SearchPageState extends State<SearchPage> {
                           title: item.title,
                           posterUrl: item.posterUrl,
                           remarks: item.remarks,
-                          score: item.score,
+                          score: (_doubanRatings[TitleCleaner.normalizeTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,
                           siteBadge: item.siteName,
                           orangeRemarksBadge: true,
                           playSources: item.playSources,
@@ -2081,7 +2096,7 @@ class SearchPageState extends State<SearchPage> {
                           title: item.title,
                           posterUrl: item.posterUrl,
                           remarks: item.remarks,
-                          score: item.score,
+                          score: (_doubanRatings[TitleCleaner.normalizeTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,
                           siteBadge: item.siteName,
                           orangeRemarksBadge: true,
                           playSources: item.playSources,

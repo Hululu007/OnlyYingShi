@@ -1659,7 +1659,7 @@ class BrowsePageState extends State<BrowsePage>
                             SliverToBoxAdapter(
                               key: const ValueKey('browse_hero_backdrop'),
                               child: preview == null
-                                  ? const SizedBox.shrink()
+                                  ? SizedBox(height: heroHeight, child: DecoratedBox(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1E26), Color(0xFF0E1014)])), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Only影视', style: TextStyle(color: CupoColors.textPrimary, fontSize: 28, fontWeight: FontWeight.w800)), SizedBox(height: 8), Text('正在为你准备今日推荐…', style: TextStyle(color: CupoColors.textMuted, fontSize: 13))]))))
                                   : CinemaBackdrop(
                                       title: preview.title,
                                       posterUrl: preview.posterUrl,
@@ -1789,7 +1789,6 @@ class BrowsePageState extends State<BrowsePage>
                                       remarks: item.remarks,
                                       score: item.score,
                                       playSources: item.playSources,
-                                      isPanSource: widget.sourceManager
                                           .isPanSiteKey(item.siteKey),
                                       onHighlight: () => _updatePreview(item),
                                       // 按站源类型：资讯站聚搜，片源站直进详情。

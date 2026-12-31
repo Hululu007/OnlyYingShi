@@ -13,9 +13,9 @@ Android 手机 · Android TV · Windows · macOS · iOS（未签名）—— 一
 ![Windows](https://img.shields.io/badge/Windows-x64-blue)
 ![macOS](https://img.shields.io/badge/macOS-arm64-black)
 ![iOS](https://img.shields.io/badge/iOS-未签名%20IPA-lightgrey)
-![Version](https://img.shields.io/badge/version-1.4.23-red)
+![Version](https://img.shields.io/badge/version-1.4.24-red)
 
-**[⬇ 下载最新版 v1.4.23（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
+**[⬇ 下载最新版 v1.4.24（Android / TV / Windows / Mac / iOS）](https://github.com/pidanmax/OnlyYingShi/releases/latest)**
 
 </div>
 
@@ -43,7 +43,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
 - **播放**：media_kit / libmpv 硬解，请求头透传，画质切换，断点续播；音量条带百分比显示，按住鼠标左键左右滑动快进快退；媒体徽章显示编码 / 容器 / 帧率 / 音频等真实数据，只随控制栏显隐
 - **弹幕**：猫源自带弹幕源自动识别，自动匹配优先、手动搜索兜底，搜索只留一个框并自动填当前片名；设置里可添加多个弹幕 API，弹幕贴屏幕最顶部滚动
 - **直播**：猫源自带直播自动识别进直播页，也可自导入 m3u/txt，导入失败明确报错
-- **追剧**：观影时光、观影热力图、待看 / 收藏 / 在看、继续观看，数据真接通；横屏观影时光与热力图同行，竖屏上下排列
+- **追剧**：追剧时光、追剧热力图、待看 / 收藏 / 在看、继续观看，数据真接通；横屏追剧时光与热力图同行，竖屏上下排列
 - **设置**：宽屏双栏、手机一级分组点进二级菜单，播放器设置三级菜单；订阅管理、网盘每家独立扫码登录（夸克 / UC / 115 / 阿里等）、直播源导入、弹幕服务、备份与恢复，箭头入口全部真能点进
 - **备份**：免费备份导入导出，可选 WebDAV；Cookie 与源列表上云须端到端加密
 
@@ -60,7 +60,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/player.jpg" width="560" alt="播放"><br><b>播放</b><br>弹幕自动出、音量百分比、媒体徽章</td>
-    <td align="center"><img src="docs/screenshots/track.jpg" width="560" alt="追剧"><br><b>追剧</b><br>观影时光与热力图同行</td>
+    <td align="center"><img src="docs/screenshots/track.jpg" width="560" alt="追剧"><br><b>追剧</b><br>追剧时光与热力图同行</td>
   </tr>
   <tr>
     <td align="center" colspan="2"><img src="docs/screenshots/settings.jpg" width="560" alt="设置"><br><b>设置</b><br>宽屏双栏，播放器 / 订阅 / 网盘 / 直播 / 弹幕 / 备份</td>
@@ -69,7 +69,7 @@ Only影视只做一件事：把猫源播放做到全平台。单站 JS spider �
 
 ## 下载安装
 
-前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.23**（五端齐发，与软件实际版本一致）：
+前往 [Releases](https://github.com/pidanmax/OnlyYingShi/releases/latest) 下载最新发行版 **v1.4.24**（五端齐发，与软件实际版本一致）：
 
 - **Android 手机 / TV**：下载 `.apk` 直接安装。新手机 / 新电视选 **arm64-v8a**，老电视盒子选 **armeabi-v7a**；正式签名，覆盖升级不丢数据
 - **Windows**：下载 Windows 压缩包，解压后运行主程序

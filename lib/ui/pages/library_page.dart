@@ -60,7 +60,7 @@ class LibraryPage extends StatefulWidget {
     return counts;
   }
 
-  /// 观影时光: sum of resume positions (real recorded progress).
+  /// 追剧时光: sum of resume positions (real recorded progress).
   @visibleForTesting
   static int totalWatchMs(List<WatchHistoryItem> h) =>
       h.fold(0, (a, e) => a + (e.positionMs > 0 ? e.positionMs : 0));
@@ -245,7 +245,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '观影足迹、待看与收藏',
+                  '追剧足迹、待看与收藏',
                   style: TextStyle(
                     color: CupoColors.textSecondary,
                     fontSize: 13,
@@ -255,7 +255,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 // v1.4.8: 追剧日历 temporarily removed (user decision).
                 // Favorite episode-count checks still run in the
                 // background so a restored calendar has real data.
-                // v1.4.9: landscape/wide puts 观影时光 + 观影热力图 on
+                // v1.4.9: landscape/wide puts 追剧时光 + 追剧热力图 on
                 // one row (equal height); portrait stacks them.
                 LayoutBuilder(builder: (context, constraints) {
                   if (constraints.maxWidth >= 900) {
@@ -618,7 +618,7 @@ class _WatchTimeCard extends StatelessWidget {
     final month = history.where((e){ if(e.updatedAt<=0) return false; final d=DateTime.fromMillisecondsSinceEpoch(e.updatedAt); return d.year==now.year&&d.month==now.month;}).toList();
     final done = history.where((e)=>e.progress>=0.98).length;
     return _GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-      const Row(children:[Icon(Icons.schedule_rounded,size:18,color:CupoColors.red),SizedBox(width:7),Text('观影时光',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800))]),
+      const Row(children:[Icon(Icons.schedule_rounded,size:18,color:CupoColors.red),SizedBox(width:7),Text('追剧时光',style:TextStyle(color:CupoColors.textPrimary,fontSize:14.5,fontWeight:FontWeight.w800))]),
       const SizedBox(height:10),
       Text('${hours.toStringAsFixed(1)} 小时', style:const TextStyle(color:CupoColors.red,fontSize:28,fontWeight:FontWeight.w900)),
       const SizedBox(height:6),
@@ -740,7 +740,7 @@ class _WatchHeatmapCard extends StatelessWidget {
               ),
               const SizedBox(width: 7),
               const Text(
-                '观影热力图',
+                '追剧热力图',
                 style: TextStyle(
                   color: CupoColors.textPrimary,
                   fontSize: 14.5,
@@ -749,7 +749,7 @@ class _WatchHeatmapCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               const Text(
-                '近 70 天',
+                '近 70 天 · 热力五档（0 / 1 / 2 / 3 / 4+ 部）',
                 style: TextStyle(color: CupoColors.textMuted, fontSize: 12),
               ),
               const SizedBox(width: 8),
@@ -792,6 +792,8 @@ class _WatchHeatmapCard extends StatelessWidget {
                         children: [
                           for (var col = 0; col < 10; col++) ...[
                             if (col > 0) const SizedBox(width: gap),
+double _heatLevelAlpha(int count) => switch (count) { 0 => 0.08, 1 => 0.32, 2 => 0.55, 3 => 0.78, _ => 1.0 };
+
                             _heatmapCell(
                               day: start.add(Duration(days: col * 7 + row)),
                               count: counts[col * 7 + row],
@@ -822,7 +824,7 @@ class _WatchHeatmapCard extends StatelessWidget {
                           ]),
                           const SizedBox(height: 14),
                           const Text(
-                            '每格为当天最后观看的作品数，按观影历史更新时间统计',
+                            '每格为当天最后观看的作品数，按追剧历史更新时间统计',
                             style: TextStyle(
                               color: CupoColors.textMuted,
                               fontSize: 11.5,
@@ -923,7 +925,7 @@ class _WatchHeatmapCard extends StatelessWidget {
             border: Border.all(
               color: count == 0
                   ? CupoColors.hairline
-                  : CupoColors.red.withValues(alpha: 0.35),
+                  : CupoColors.red.withValues(alpha: _heatLevelAlpha(count)),
             ),
           ),
         ),

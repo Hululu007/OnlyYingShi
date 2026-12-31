@@ -76,8 +76,8 @@ void main() {
     await pumpAt(tester, const Size(1400, 900));
     expect(find.byKey(const ValueKey('library_watch_heatmap_row')),
         findsOneWidget);
-    final watch = tester.getTopLeft(find.text('观影时光'));
-    final heat = tester.getTopLeft(find.text('观影热力图'));
+    final watch = tester.getTopLeft(find.text('追剧时光'));
+    final heat = tester.getTopLeft(find.text('追剧热力图'));
     expect((watch.dy - heat.dy).abs(), lessThan(2));
     expect(heat.dx, greaterThan(watch.dx + 200));
     expect(tester.takeException(), isNull);
@@ -87,8 +87,8 @@ void main() {
     await pumpAt(tester, const Size(420, 900));
     expect(find.byKey(const ValueKey('library_watch_heatmap_column')),
         findsOneWidget);
-    final watch = tester.getTopLeft(find.text('观影时光'));
-    final heat = tester.getTopLeft(find.text('观影热力图'));
+    final watch = tester.getTopLeft(find.text('追剧时光'));
+    final heat = tester.getTopLeft(find.text('追剧热力图'));
     expect(heat.dy, greaterThan(watch.dy + 100));
     expect((watch.dx - heat.dx).abs(), lessThan(2));
     expect(tester.takeException(), isNull);
