@@ -94,8 +94,8 @@ jobs:
             j=i; assert j>0,'header'
             menu="PopupMenuButton<int>(key: const ValueKey('search_sort_menu'), tooltip: '排序', initialValue: _sortMode, icon: const Icon(Icons.sort, size: 20, color: CupoColors.textMuted), onSelected: (v) => setState(() { _sortMode = v; _applySort(); }), itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('综合排序')), PopupMenuItem(value: 1, child: Text('评分最高')), PopupMenuItem(value: 2, child: Text('最新年份'))]),\n          "
             s=s[:j]+menu+s[j:]; write(se,s); print('sort menu')
-          s=read(se); s=s.replace('score: item.score,',"score: (_doubanRatings[TitleCleaner.normalizeTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,"); write(se,s); print('score display')          pub=read('pubspec.yaml'); m=re.search(r'version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)',pub); assert m,'pubspec'
-          old='.'.join(m.groups()[:3]); build=int(m.group(4))
+          s=read(se); s=s.replace('score: item.score,',"score: (_doubanRatings[TitleCleaner.normalizeTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,"); write(se,s); print('score display'); pub=read('pubspec.yaml'); m=re.search(r'version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)',pub); assert m,'pubspec'
+          m=re.search(r'version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)',pub); assert m,'pubspec'; old='.'.join(m.groups()[:3]); build=int(m.group(4))
           if old!='1.4.24':
             write('pubspec.yaml',pub[:m.start()]+'version: 1.4.24+'+str(build+1)+pub[m.end():]); print('bump',old,build+1)
             for p in list(pathlib.Path('lib').rglob('*.dart'))+[pathlib.Path('README.md')]:
