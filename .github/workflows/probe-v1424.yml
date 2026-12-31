@@ -1,0 +1,26 @@
+name: probe-v1424
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe-v1424.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: snippets
+        run: |
+          set +e
+          echo ====LIBRARY====; grep -n -C 18 -E 'heatAlpha|观影热力图|观影时光' lib/ui/pages/library_page.dart | head -n 220
+          echo ====BROWSE-PAN====; grep -n -C 8 'isPanSource' lib/ui/pages/browse_page.dart | head -n 160
+          echo ====BROWSE-LOAD====; grep -n -C 10 -E 'bool _loading|_sections|Widget build|骨架|_hero' lib/ui/pages/browse_page.dart | head -n 260
+          echo ====POSTER====; grep -n -C 10 'isPanSource' lib/ui/widgets/poster_card.dart | head -n 160
+          echo ====PLAYER-NEXT====; grep -n -C 24 'next_ep' lib/ui/pages/player_page.dart | head -n 160
+          echo ====PLAYER-SKIP====; grep -n -C 16 -E '_skipControls|播放速度|_showSpeed|speed' lib/ui/pages/player_page.dart | head -n 260
+          echo ====PLAYER-PILL====; grep -n -A 30 'class _OsdPillButton' lib/ui/pages/player_page.dart | head -n 60
+          echo ====SEARCH-BACKFILL====; grep -n -C 18 -E '_backfill|take.8.|meta\.' lib/ui/pages/search_page.dart | head -n 240
+          echo ====SEARCH-RESULTS====; grep -n -C 12 -E '个结果|_results' lib/ui/pages/search_page.dart | head -n 300
+          echo ====PUBSPEC====; head -n 30 pubspec.yaml
+          echo ====WORKFLOWS====; ls .github/workflows; grep -n -E 'name:|workflow_dispatch|upload-artifact|name:.*artifact|path:' .github/workflows/flutter.yml .github/workflows/flutter-macos-ios.yml | head -n 120
