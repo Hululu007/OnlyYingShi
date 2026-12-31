@@ -77,7 +77,11 @@ btn=r'''                  const SizedBox(height: 16),
                     },
                   ),
 '''
-_m=re.search(r"const SizedBox\(height: 16\),\s*const Text\(\s*'手动搜弹幕',",s) _e=re.search(r"\n[ ]*\],\n[ ]*\),\n[ ]*\},\n[ ]*\),\n[ ]*\],\n[ ]*\),\n[ ]*\},",s[_m.end():]) if _m else None print('danmuSheetManual',bool(_m),bool(_e)) if not _m or not _e: raise SystemExit('ANCHOR MISS danmuSheetManual') s=s[:_m.start()]+btn+'] ,\n),\n},\n),\n],\n),\n},'+s[_m.end()+_e.end():]
+_m=re.search(r"const SizedBox\(height: 16\),\s*const Text\(\s*'手动搜弹幕',",s)
+_e=re.search(r"\n[ ]*\],\n[ ]*\),\n[ ]*\},\n[ ]*\),\n[ ]*\],\n[ ]*\),\n[ ]*\},",s[_m.end():]) if _m else None
+print('danmuSheetManual',bool(_m),bool(_e))
+if not _m or not _e: raise SystemExit('ANCHOR MISS danmuSheetManual')
+s=s[:_m.start()]+btn+'] ,\n),\n},\n),\n],\n),\n},'+s[_m.end()+_e.end():]
 # open-page method before settings sheet
 openpage=r'''  Future<void> _openDanmuSearchPage() async {
     final kw = _danmakuSearchTitleController.text.trim();
