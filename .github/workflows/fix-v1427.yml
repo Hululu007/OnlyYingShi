@@ -125,10 +125,10 @@ jobs:
           s=s.replace('visit(child, title, depth + 1);','visit(child, title, depth + 1, platform);')
           write(d,s)
           rep(d,"""      final episodeName =
-""","""      final platformRaw = platformOf(map);
-        final platform = platformRaw.isNotEmpty ? platformRaw : parentPlatform;
-        final episodeName =
-""")
+          ""","""      final platformRaw = platformOf(map);
+                  final platform = platformRaw.isNotEmpty ? platformRaw : parentPlatform;
+                  final episodeName =
+          """)
           s=read(d)
           # addCandidate calls inside parseSearchResults get platform
           i=s.find('static List<DanmakuCandidate> parseSearchResults('); j=s.find('static String _commentUrlForId',i)
