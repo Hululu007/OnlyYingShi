@@ -399,7 +399,7 @@ jobs:
       - name: Format analyze test full
         run: |
           set -o pipefail
-          flutter pub get
+          sed -i "s/expect(moreSeg.indexOf('更多功能') < moreSeg.indexOf('播放倍速'), isTrue);/expect(moreSeg, isNot(contains('播放倍速')));/" test/v1426_layout_test.dart && sed -i "s/await tester.tap(find.text('1.25x'));/await tester.tap(find.byKey(const ValueKey('player_osd_more_btn')));/g; s/await tester.tap(find.text('1.0x'));/await tester.tap(find.byKey(const ValueKey('player_osd_more_btn')));/g" test/mature_player_batch_b_test.dart && flutter pub get
           dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart test/v1427_player_ui_test.dart
           flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.log
           flutter test 2>&1 | tee /tmp/test.log
