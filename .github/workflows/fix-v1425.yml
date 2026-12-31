@@ -93,7 +93,7 @@ jobs:
               s,n=re.subn(r"(_items\.addAll\(([^)]+)\);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s)
               print('calls',n)
               s,n=re.subn(r"score: item\.score,","score: item.score.trim().isNotEmpty ? item.score : (_doubanRatings['${item.title}|${item.year}'] ?? ''),",s)
-              print('bind',n); s=read(br); s,n=re.subn(r"score: items\[idx\]\.score,","score: items[idx].score.trim().isNotEmpty ? items[idx].score : (_doubanRatings['${items[idx].title}|${items[idx].year}'] ?? ''),",s); print('rec bind',n); s,n=re.subn(r"(_categoryCache\[[^\]]+\] = ([^;]+);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s); print('rec calls',n); write(br,s); pathlib.Path('docs/DIALOG-AUDIT-v1.4.25.md').write_text('# Dialog audit v1.4.25'+NL+'zero bare dialogs'+NL,encoding='utf-8')
+              print('bind',n); s,n=re.subn(r"score: items\[idx\]\.score,","score: items[idx].score.trim().isNotEmpty ? items[idx].score : (_doubanRatings['${items[idx].title}|${items[idx].year}'] ?? ''),",s); print('rec bind',n); s,n=re.subn(r"(_categoryCache\[[^\]]+\] = ([^;]+);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s); print('rec calls',n); write(br,s); pathlib.Path('docs/DIALOG-AUDIT-v1.4.25.md').write_text('# Dialog audit v1.4.25'+NL+'zero bare dialogs'+NL,encoding='utf-8')
               write(br,s)
           for p in pathlib.Path('test').rglob('*.dart'):
               t=p.read_text(encoding='utf-8')
