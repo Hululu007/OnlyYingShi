@@ -15,7 +15,7 @@ jobs:
         with: {channel: stable, cache: true}
       - name: Patch v1.4.27
         run: |
-          python3 - <<'PY'
+          grep -q 'version: 1.4.27+68' pubspec.yaml && echo already-patched || python3 - <<'PY'
           import pathlib,re,sys
           def read(p): return pathlib.Path(p).read_text()
           def write(p,s): pathlib.Path(p).write_text(s)
@@ -90,7 +90,7 @@ jobs:
           PY
       - name: Patch player + loader candidates
         run: |
-          python3 - <<'PY'
+          grep -q 'version: 1.4.27+68' pubspec.yaml && echo already-patched || python3 - <<'PY'
           import pathlib,re,sys
           def read(p): return pathlib.Path(p).read_text()
           def write(p,s): pathlib.Path(p).write_text(s)
@@ -103,7 +103,7 @@ jobs:
 
       - name: Patch candidates + player UI
         run: |
-          python3 - <<'PY'
+          grep -q 'version: 1.4.27+68' pubspec.yaml && echo already-patched || python3 - <<'PY'
           import pathlib,re,sys
           def read(p): return pathlib.Path(p).read_text()
           def write(p,s): pathlib.Path(p).write_text(s)
@@ -424,7 +424,7 @@ jobs:
         with: {distribution: temurin, java-version: '21'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
-      - run: flutter pub get
+      - run: bash tool/decode_binary_assets.sh && flutter pub get
       - name: Build split APKs + readback
         run: |
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
@@ -443,7 +443,7 @@ jobs:
         with: {ref: "main"}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
-      - run: flutter pub get
+      - run: bash tool/decode_binary_assets.sh && flutter pub get
       - name: Build Windows + readback
         shell: pwsh
         run: |
@@ -461,7 +461,7 @@ jobs:
         with: {ref: "main"}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
-      - run: flutter pub get
+      - run: bash tool/decode_binary_assets.sh && flutter pub get
       - name: Build macOS iOS + readback
         run: |
           set -e
