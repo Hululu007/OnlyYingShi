@@ -1,0 +1,303 @@
+name: fix-v1427
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/fix-v1427.yml']
+permissions:
+  contents: write
+concurrency:
+  group: fix-v1427
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Patch v1.4.27 UI
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          def read(p): return pathlib.Path(p).read_text()
+          def write(p,s): pathlib.Path(p).write_text(s)
+          def rep(p,old,new,cnt=1):
+              s=read(p)
+              if old not in s:
+                  i=s.find(old[:40])
+                  print('NOT FOUND',p,repr(old[:120])); print(s[max(0,i-500):i+800] if i>=0 else s[:2000]); sys.exit(1)
+              write(p,s.replace(old,new,cnt)); print('patched',p,repr(old[:60]))
+          def rep_re(p,pat,new,cnt=1,flags=0):
+              s=read(p); s2,n=re.subn(pat,new,s,count=cnt,flags=flags)
+              if n==0:
+                  print('REGEX NOT FOUND',p,pat[:160])
+                  m=re.search(pat[:30],s)
+                  print(s[:3000])
+                  sys.exit(1)
+              write(p,s2); print('regex patched',p,n)
+          # version 1.4.26+67 -> 1.4.27+68
+          rep('pubspec.yaml','version: 1.4.26+67','version: 1.4.27+68')
+          rep('lib/core/app_version.dart',"const kAppVersion = '1.4.26';","const kAppVersion = '1.4.27';")
+          rep('lib/core/app_version.dart','const kAppBuildNumber = 67;','const kAppBuildNumber = 68;')
+          rep('test/update_service_test.dart',"'1.4.26'","'1.4.27'")
+          # --- danmaku area percent 10-100 ---
+          d='lib/core/player/danmaku.dart'
+          rep(d,'    this.area = DanmakuArea.half,\n','    this.area = DanmakuArea.half,\n    this.areaPercent,\n')
+          rep(d,'  final DanmakuArea area;\n',"  final DanmakuArea area;\n  final int? areaPercent;\n  int get effectiveAreaPercent =>\n      (areaPercent ?? (area.fraction * 100).round()).clamp(10, 100);\n  double get effectiveAreaFraction => effectiveAreaPercent / 100;\n")
+          rep(d,'DanmakuArea? area,','DanmakuArea? area,\n    int? areaPercent,')
+          rep(d,'area: area ?? this.area,',"area: area ?? this.area,\n        areaPercent:\n            areaPercent ??\n            (area == null ? this.areaPercent : (area.fraction * 100).round()),")
+          s=read(d)
+          if 'areaPercent: effectiveAreaPercent,' not in s:
+              # normalized(): insert after its area line
+              m=re.search(r'(normalized\(\)[^}]*?area: area,\n)',s,re.S)
+              if not m: print('normalized not found'); print(s[s.find('normalized')-200:s.find('normalized')+1200]); sys.exit(1)
+              s=s[:m.end(1)]+'        areaPercent: effectiveAreaPercent,\n'+s[m.end(1):]; write(d,s); print('normalized patched')
+          rep(d,"'area': area.name,","'area': area.name,\n        'areaPercent': effectiveAreaPercent,")
+          rep(d,'area: DanmakuArea.values.firstWhere(',"areaPercent: (json['areaPercent'] as num?)?.round(),\n        area: DanmakuArea.values.firstWhere(")
+          s=read(d)
+          if 'area == other.area' in s:
+              write(d,s.replace('area == other.area','area == other.area &&\n      effectiveAreaPercent == other.effectiveAreaPercent',1)); print('equality patched')
+          # overlay / allocator use percent
+          for p in pathlib.Path('lib').rglob('*.dart'):
+              t=p.read_text()
+              if '.area.fraction' in t:
+                  p.write_text(t.replace('.area.fraction','.effectiveAreaFraction')); print('fraction->percent',p)
+          # --- player page ---
+          pp='lib/ui/pages/player_page.dart'
+          s=read(pp)
+          # danmaku display-area chips -> 10-100% slider
+          pat=r"const SizedBox\(height: 14\),\s*const Text\(\s*'显示区域'.*?for \(final a in DanmakuArea\.values\).*?ChoiceChip\(.*?\),\s*\],\s*\),"
+          slider="""const SizedBox(height: 14),
+                        sliderRow(
+                          '显示区域',
+                          '${s.effectiveAreaPercent}%',
+                          s.effectiveAreaPercent.toDouble(),
+                          10,
+                          100,
+                          90,
+                          (v) => apply(s.copyWith(areaPercent: v.round())),
+                        ),"""
+          s2,n=re.subn(pat,lambda m: slider,s,count=1,flags=re.S)
+          if n==0:
+              i=s.find('显示区域'); print('area chips not found'); print(s[i-800:i+1600]); sys.exit(1)
+          s=s2; print('danmaku slider patched')
+          # split speed / more sheets
+          start=s.index('  void _showSpeedSheet() {')
+          end=s.index('\n  bool get _canSwitchQualityOrRoute',start)
+          seg=s[start:end]
+          print('--- speed sheet segment ---'); print(seg[:4000])
+          m_title=re.search(r"const Text\(\s*'播放倍速'",seg)
+          m_skip=seg.find('_skipControls(ctx)')
+          if not m_title or m_skip<0: print('speed/more markers missing'); sys.exit(1)
+          # speed-only: drop skip+more block before speed title (keep indent of title line)
+          title_line_start=seg.rfind('\n',0,m_title.start())+1
+          skip_line_start=seg.rfind('\n',0,m_skip)+1
+          speed_seg=seg[:skip_line_start]+seg[title_line_start:]
+          assert '更多功能' not in speed_seg and '_skipControls' not in speed_seg, 'speed sheet still has more'
+          assert '播放倍速' in speed_seg
+          # more-only: drop speed block, keep closings
+          more_seg=re.sub(r"\s*const SizedBox\(height: 18\),\s*const Text\(\s*'播放倍速'.*?(?=\s*\],\s*\),\s*\),\s*\),\s*\],)",'',seg,count=1,flags=re.S)
+          if '播放倍速' in more_seg or '_kPlaybackRates' in more_seg:
+              print('more seg still has speed'); print(more_seg[-3000:]); sys.exit(1)
+          assert '更多功能' in more_seg
+          more_seg=more_seg.replace('void _showSpeedSheet()','void _showMoreSheet()',1)
+          s=s[:start]+speed_seg.rstrip()+'\n\n'+more_seg.strip()+'\n'+s[end:]
+          print('speed/more split patched')
+          # more button -> more sheet only
+          s2,n=re.subn(r"(player_osd_more.*?onPressed:\s*)_showSpeedSheet",r"\1_showMoreSheet",s,count=1,flags=re.S)
+          if n==0: print('more button not found'); sys.exit(1)
+          s=s2
+          # right-bottom buttons: same height 36
+          i=s.index('class _OsdPillButton')
+          j=s.index('AnimatedContainer(',i)
+          s=s[:j]+'AnimatedContainer(\n          height: 36,\n          alignment: Alignment.center,'+s[j+len('AnimatedContainer('):]
+          # fullscreen: same height + same 8 spacing
+          k=s.find("tooltip: '全屏'")
+          if k<0: k=s.find('全屏')
+          ib=s.rfind('IconButton(',0,k)
+          if ib<0: print('fullscreen IconButton not found',s[k-800:k+800]); sys.exit(1)
+          # balanced parens
+          depth=0; q=ib+len('IconButton')
+          while q<len(s):
+              if s[q]=='(': depth+=1
+              elif s[q]==')':
+                  depth-=1
+                  if depth==0: break
+              q+=1
+          btn=s[ib:q+1]
+          btn2='IconButton(\n                        padding: EdgeInsets.zero,\n                        constraints: const BoxConstraints.tightFor(width: 36, height: 36),'+btn[len('IconButton('):]
+          s=s[:ib]+'SizedBox(\n                      width: 36,\n                      height: 36,\n                      child: '+btn2+',\n                    )'+s[q+1:]
+          # spacing before fullscreen 6 -> 8 (nearest preceding)
+          pre=s.rfind('const SizedBox(width: 6)',0,ib)
+          if pre>=0 and ib-pre<300:
+              s=s[:pre]+'const SizedBox(width: 8)'+s[pre+len('const SizedBox(width: 6)'):]
+          write(pp,s); print('player page patched')
+          # tests
+          pathlib.Path('test/v1427_player_ui_test.dart').write_text('''import 'dart:io';
+
+          import 'package:flutter_test/flutter_test.dart';
+
+          import '../lib/core/player/danmaku.dart';
+
+          void main() {
+            test('v1427 danmaku area percent 10-100 slider model', () {
+              expect(const DanmakuSettings().effectiveAreaPercent, 50);
+              expect(const DanmakuSettings(area: DanmakuArea.quarter).effectiveAreaPercent, 25);
+              expect(const DanmakuSettings(areaPercent: 10).effectiveAreaFraction, 0.10);
+              expect(const DanmakuSettings(areaPercent: 100).effectiveAreaFraction, 1.0);
+              expect(const DanmakuSettings(areaPercent: 3).effectiveAreaPercent, 10);
+              expect(const DanmakuSettings(areaPercent: 250).effectiveAreaPercent, 100);
+              final s = const DanmakuSettings().copyWith(areaPercent: 37);
+              expect(DanmakuSettings.fromJson(s.toJson()).effectiveAreaPercent, 37);
+              final old = DanmakuSettings.fromJson({'area': 'full'});
+              expect(old.effectiveAreaPercent, 100);
+            });
+            test('v1427 speed only speed, more only more, slider, same height/spacing', () {
+              final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
+              final speedStart = src.indexOf('void _showSpeedSheet()');
+              final moreStart = src.indexOf('void _showMoreSheet()');
+              expect(speedStart, greaterThanOrEqualTo(0));
+              expect(moreStart, greaterThan(speedStart));
+              final speed = src.substring(speedStart, moreStart);
+              final more = src.substring(moreStart, src.indexOf('_canSwitchQualityOrRoute', moreStart));
+              expect(speed.contains('播放倍速'), isTrue);
+              expect(speed.contains('更多功能'), isFalse);
+              expect(more.contains('更多功能'), isTrue);
+              expect(more.contains('播放倍速'), isFalse);
+              expect(src.contains('player_osd_more'), isTrue);
+              expect(src.contains('_showMoreSheet'), isTrue);
+              expect(src.contains("'显示区域'"), isTrue);
+              expect(src.contains('effectiveAreaPercent.toDouble()'), isTrue);
+              expect(src.contains('height: 36'), isTrue);
+            });
+          }
+          ''')
+          print('ALL PATCH OK')
+          PY
+      - name: Format analyze test (full)
+        run: |
+          set -o pipefail
+          flutter pub get
+          dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart lib/core/app_version.dart test/v1427_player_ui_test.dart
+          flutter analyze 2>&1 | tee /tmp/analyze.log; test ${PIPESTATUS[0]} -eq 0
+          flutter test 2>&1 | tee /tmp/test.log; test ${PIPESTATUS[0]} -eq 0
+          grep -E 'All tests passed|tests passed' /tmp/test.log || true
+          git diff --stat
+      - name: Commit patch
+        id: commit
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A ':!.github/workflows/fix-v1427.yml'
+          git diff --cached --stat
+          if git diff --cached --quiet; then echo "no changes"; else git commit -m "v1.4.27: 右下角按钮同高同间距/弹幕区域10-100%滑杆/倍速与更多面板分离"; git push origin HEAD:main; fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  android:
+    needs: patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.patch.outputs.sha }}"}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter pub get
+      - name: Build split APKs
+        run: |
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/Only-v1.4.27-android-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Only-v1.4.27-android-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/Only-v1.4.27-android-x86_64.apk
+          ls -lh dist; sha256sum dist/*
+          for f in dist/*.apk; do unzip -l "$f" | head -5; done
+      - uses: actions/upload-artifact@v4
+        with: {name: android, path: dist/*}
+  windows:
+    needs: patch
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.patch.outputs.sha }}"}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter pub get
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          flutter build windows --release
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Only-v1.4.27-windows-x64.zip -Force
+          Get-ChildItem dist; Get-FileHash dist/* -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: dist/*}
+  apple:
+    needs: patch
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.patch.outputs.sha }}"}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter pub get
+      - name: Build macOS + iOS (no codesign)
+        run: |
+          set -e
+          flutter build macos --release
+          flutter build ios --release --no-codesign
+          mkdir -p dist/Payload
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "mac app=$APP"; test -n "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Only-v1.4.27-macos.zip
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          (cd dist && zip -qry Only-v1.4.27-ios-unsigned.ipa Payload && rm -rf Payload)
+          ls -lh dist; shasum -a 256 dist/*
+          unzip -l dist/Only-v1.4.27-macos.zip | head -20
+          unzip -l dist/Only-v1.4.27-ios-unsigned.ipa | head -20
+      - uses: actions/upload-artifact@v4
+        with: {name: apple, path: dist/*}
+  release:
+    needs: [patch, android, windows, apple]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ needs.patch.outputs.sha }}", fetch-depth: 0}
+      - uses: actions/download-artifact@v4
+        with: {path: artifacts}
+      - name: Collect + verify packages (readback)
+        run: |
+          mkdir -p dist; find artifacts -type f -exec cp {} dist/ \;
+          ls -lh dist; sha256sum dist/* | tee dist/SHA256SUMS.txt
+          test $(ls dist | wc -l) -ge 7
+          for f in dist/*.apk dist/*.zip dist/*.ipa; do echo "== $f"; unzip -t "$f" >/dev/null && echo OK; done
+          grep -q 'version: 1.4.27+68' pubspec.yaml && echo version-ok
+      - name: Publish release v1.4.27 (all platforms)
+        env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+        run: |
+          cat > /tmp/notes.md <<'EOF'
+          ## Only影视 v1.4.27
+          - 播放页右下角按钮同高（36）同间距（8），含全屏按钮
+          - 弹幕显示区域改为 10%–100% 滑杆（步进 1%，持久化，旧设置兼容）
+          - 倍速按钮只打开倍速面板；更多按钮只打开更多面板（无倍速）
+          - 全量 flutter analyze + flutter test 通过后全平台一起发布
+          ### 下载
+          - Android：arm64-v8a（多数手机）/ armeabi-v7a / x86_64
+          - Windows x64 zip、macOS zip、iOS unsigned ipa（需自签）
+          EOF
+          if gh release view v1.4.27 >/dev/null 2>&1; then gh release upload v1.4.27 dist/* --clobber; else gh release create v1.4.27 dist/* --title "Only影视 v1.4.27" --notes-file /tmp/notes.md --target "${{ needs.patch.outputs.sha }}"; fi
+          gh release view v1.4.27 --json tagName,name,assets,url
+      - name: Cleanup temp workflow
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git pull --rebase origin main || true
+          git rm -f .github/workflows/fix-v1427.yml || rm -f .github/workflows/fix-v1427.yml
+          git add -A; git commit -m "chore: remove temp fix-v1427 workflow" || true
+          git push origin HEAD:main || true
