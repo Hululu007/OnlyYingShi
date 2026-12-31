@@ -337,7 +337,7 @@ jobs:
           if n==0: print('more button missing'); sys.exit(1)
           s=s2
           s=s.replace("key: const ValueKey('player_osd_more_btn')","key: const ValueKey('player_osd_more_btn')",1); s=re.sub(r"(_OsdPillButton\(\s*key: const ValueKey\('player_osd_more_btn'\))",lambda m:'const SizedBox(width: 8),'+chr(10)+'                      '+m.group(1),s,count=1)
-                      \1",s,count=1)           # right-bottom same height/spacing
+                      pass
           i=s.index('class _OsdPillButton'); j=s.index('AnimatedContainer(',i)
           s=s[:j]+'AnimatedContainer(\n          height: 36,\n          alignment: Alignment.center,'+s[j+len('AnimatedContainer('):]
           k=s.find("tooltip: '全屏'")
