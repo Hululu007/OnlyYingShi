@@ -127,7 +127,7 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
-      - run: flutter pub get && flutter build apk --release --split-per-abi
+      - run: bash tool/decode_binary_assets.sh && bash tool/decrypt_android_keystore.sh && bash tool/fetch_android_node.sh && flutter pub get && flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
       - name: 包内回读
         run: |
           mkdir -p dist
@@ -145,7 +145,7 @@ jobs:
         with: {ref: main}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
-      - run: flutter config --enable-windows-desktop; flutter pub get; flutter build windows --release
+      - run: bash tool/decode_binary_assets.sh; flutter config --enable-windows-desktop; flutter pub get; flutter build windows --release; bash tool/bundle_desktop_node.sh windows x64 build/windows/x64/runner/Release
       - name: 打包回读
         shell: pwsh
         run: |
@@ -163,7 +163,7 @@ jobs:
         with: {ref: main}
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
-      - run: flutter pub get && flutter build macos --release && flutter build ios --release --no-codesign
+      - run: bash tool/decode_binary_assets.sh && flutter pub get && flutter build macos --release && APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1) && bash tool/bundle_desktop_node.sh macos arm64 "$APP/Contents/MacOS" && codesign --force --sign - "$APP/Contents/MacOS/node/node" && codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP" && bash tool/fetch_ios_node.sh && flutter build ios --release --no-codesign
       - name: 打包回读
         run: |
           mkdir -p dist Payload
