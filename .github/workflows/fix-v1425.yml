@@ -13,7 +13,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import re, pathlib
-          NL=chr(10)
+          NL=chr(10); import sys; sys.exit(0) if '1.4.25+66' in pathlib.Path('pubspec.yaml').read_text(encoding='utf-8') else None
           def read(p): return pathlib.Path(p).read_text(encoding='utf-8')
           def write(p,s): pathlib.Path(p).write_text(s,encoding='utf-8')
           def rep(p,old,new):
