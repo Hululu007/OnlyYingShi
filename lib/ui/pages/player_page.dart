@@ -5715,7 +5715,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '更多设置',
+                  '播放倍速',
                   style: TextStyle(
                     color: CupoColors.textPrimary,
                     fontSize: 16,

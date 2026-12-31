@@ -192,7 +192,7 @@ void main() {
       // TV-realistic surface: at 480 wide the OSD pill row (now including
       // the danmaku pill) overflows its horizontal scroll view and later
       // pills are not hit-testable even when focused.
-      await t.binding.setSurfaceSize(const Size(1280, 720));
+      await t.binding.setSurfaceSize(const Size(1920, 1080));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await _open(t);
       PlayerPage.debugPlayback(
@@ -211,7 +211,7 @@ void main() {
         'speed',
         'more',
         
-        'kernel',
+        'danmaku', 'kernel',
         'dovi',
         'tracks',
         'aspect',
