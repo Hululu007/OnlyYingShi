@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 void main() {
   test('v1.4.25 version sync', () {
-    expect(kAppVersion, '1.4.27');
-    expect(kAppBuildNumber, 68);
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.27+68'));
+    expect(kAppVersion, '1.4.28');
+    expect(kAppBuildNumber, 69);
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.28+69'));
   });
   test('track page calendar removed v1.4.25, watch+heatmap remain', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();

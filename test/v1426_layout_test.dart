@@ -46,6 +46,6 @@ void main() {
     expect(lib, isNot(contains('追剧时光热力')));
     expect(dev, contains('maxMemoryBytes'));
     expect(dev, contains('1024'));
-    expect(File('pubspec.yaml').readAsStringSync(), contains('1.4.27+68'));
+    expect(File('pubspec.yaml').readAsStringSync(), contains('1.4.28+69'));
   });
 }

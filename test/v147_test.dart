@@ -5,11 +5,11 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v1.4.25 version sync', () {
-    expect(kAppVersion, '1.4.27');
-    expect(kAppBuildNumber, 68);
+    expect(kAppVersion, '1.4.28');
+    expect(kAppBuildNumber, 69);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.27+68'),
+      contains('version: 1.4.28+69'),
     );
   });
   test('pan settings page new glass UI', () {

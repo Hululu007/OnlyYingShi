@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/core/player/danmaku.dart';
+import 'package:only_yingshi/core/player/danmaku.dart';
 
 void main() {
   test('v1427 area percent 10-100', () {

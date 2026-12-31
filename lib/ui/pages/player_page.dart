@@ -34,13 +34,11 @@ import '../../core/sources/source_manager.dart';
 import '../../core/storage/storage_service.dart';
 import '../../core/utils/crash_blackbox.dart';
 import '../../host/pan_providers.dart' as host_pan;
-import '../../host/bundle_web_page.dart';
 import '../../host/playback_registry.dart';
 import '../../core/utils/device_profile.dart';
 import '../../core/utils/doh_resolver.dart';
 import '../../core/utils/title_cleaner.dart';
 import '../theme/cupo_theme.dart';
-import '../widgets/cupo_motion.dart';
 import '../widgets/danmaku_overlay.dart';
 import '../widgets/dlna_cast_widgets.dart';
 import '../widgets/episode_picker_widgets.dart';
@@ -356,7 +354,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double? _speedBeforeLongPress;
   List<StreamVariant> _variants = const [];
   List<DanmakuItem> _danmakuItems = const [];
-  String _danmakuSearchPageUrl = '';
   final TextEditingController _danmakuSearchTitleController =
       TextEditingController();
   String _lastAutoDanmakuSearchTitle = '';
@@ -457,6 +454,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double _speed = 1.0;
   String _aspectMode = 'fit';
   bool _isDesktopFullscreen = false;
+  bool _desktopPipActive = false;
   bool _enteredDesktopFullscreen = false;
   bool _isDraggingSlider = false;
   double _dragSliderMs = 0;
@@ -669,7 +667,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _loadPlayerSettings() {
-    final storage = widget.sourceManager.storage;
     _seekSeconds = storage.playerSeekSeconds;
     _longPressSpeed = storage.playerLongPressSpeed;
     _preferLandscape = storage.playerPreferLandscape;
@@ -700,7 +697,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     int playerBufferBytes,
   })
   get _effectiveBuffers {
-    final storage = widget.sourceManager.storage;
     return PlayerSettings.effectiveBuffers(
       profile: (
         cacheSecs: _mpvBuffers.cacheSecs,
@@ -800,7 +796,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (platform is! NativePlayer) return;
 
     final spec = _aspectSpec;
-    final storage = widget.sourceManager.storage;
     final buffers = _effectiveBuffers;
     final properties = MpvNativeConfig.buildProperties(
       cacheSecs: buffers.cacheSecs,
@@ -2173,7 +2168,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
     if (nextKey != _appliedDoviShaderKey) {
       _appliedDoviShaderKey = nextKey;
-      final storage = widget.sourceManager.storage;
 
       if (shouldEnableShader) {
         final file = await DoviP5Shader.writeTempShaderFile(
@@ -2412,7 +2406,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _setAudioChannelMode(String mode) {
     _audioChannelMode = mode;
     _setTrackProperty('audio-channels', mode);
-    final storage = widget.sourceManager.storage;
     if (storage.isInitialized) unawaited(storage.setAudioChannelMode(mode));
   }
 
@@ -2432,7 +2425,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _videoKey.currentState?.update(
       subtitleViewConfiguration: _buildSubtitleViewConfiguration(),
     );
-    final storage = widget.sourceManager.storage;
     if (storage.isInitialized) {
       unawaited(storage.setSubtitleScale(_subtitleScale));
       unawaited(
@@ -2453,7 +2445,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _videoKey.currentState?.update(
       subtitleViewConfiguration: _buildSubtitleViewConfiguration(),
     );
-    final storage = widget.sourceManager.storage;
     if (storage.isInitialized) {
       unawaited(storage.setSubtitleBottomMargin(_subtitleBottomMargin));
       unawaited(
@@ -3424,7 +3415,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _bundleConfigDialogShown = false;
       _variants = const [];
       _danmakuItems = const [];
-      _danmakuSearchPageUrl = '';
       _activePlayableStream = null;
       _selectedVariantIndex = 0;
       _hasReceivedValidPlayback = false;
@@ -3538,13 +3528,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     int attempt = 0,
   }) async {
     final seq = ++_danmakuLoadSeq;
-    final storage = widget.sourceManager.storage;
     final settings = storage.danmakuSettings;
     if (!settings.enabled) {
       if (mounted && seq == _danmakuLoadSeq) {
         setState(() {
           _danmakuItems = const [];
-          _danmakuSearchPageUrl = '';
         });
       }
       return 0;
@@ -3663,7 +3651,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       PlaybackRegistry.instance.pushDanmu('');
       setState(() {
         _danmakuItems = result.items;
-        _danmakuSearchPageUrl = result.searchPageUrl;
       });
       if (result.items.isNotEmpty) {
         _showHudHint('弹幕已加载 ${result.items.length} 条');
@@ -3686,7 +3673,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       setState(() {
         _danmakuItems = const [];
-        _danmakuSearchPageUrl = '';
       });
       return -1;
     }
@@ -3706,38 +3692,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await wait.future;
   }
 
-  Future<void> _toggleDanmaku() async {
-    final storage = widget.sourceManager.storage;
-    // No direct danmaku yet but the bundle exposes a search page:
-    // open it (it answers via danmuPush), then reload on return.
-    if (storage.danmakuSettings.enabled &&
-        _danmakuItems.isEmpty &&
-        _danmakuSearchPageUrl.isNotEmpty) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              BundleWebPage(url: _danmakuSearchPageUrl, title: '弹幕搜索'),
-        ),
-      );
-      if (!mounted) return;
-      final stream = _activePlayableStream;
-      if (stream != null) {
-        unawaited(_loadDanmakuForCurrent(stream));
-      }
-      return;
-    }
-    final next = storage.danmakuSettings.copyWith(
-      enabled: !storage.danmakuSettings.enabled,
-    );
-    await storage.setDanmakuSettings(next);
-    if (!mounted) return;
-    setState(() {});
-    _showHudHint(next.enabled ? '弹幕开' : '弹幕关');
-    final stream = _activePlayableStream;
-    if (next.enabled && stream != null && _danmakuItems.isEmpty) {
-      unawaited(_loadDanmakuForCurrent(stream));
-    }
-  }
 
   /// 硬解/软解选择 (v1.2.7): the top-bar 硬解 label used to be
   /// dead text. Selecting writes the same storage flag as the
@@ -3745,7 +3699,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showHwdecSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
-    final storage = widget.sourceManager.storage;
     try {
       await _showPlayerPanel<void>(
         context: context,
@@ -3815,7 +3768,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _applyHardwareDecode(bool hard) async {
-    final storage = widget.sourceManager.storage;
     await storage.setHardwareDecode(hard);
     if (!mounted || _isDisposing) return;
     final platform = _player?.platform;
@@ -4109,10 +4061,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final stream = _activePlayableStream;
     if (stream == null) return const [];
     final settings = widget.sourceManager.storage.danmakuSettings;
-    if (!settings.enabled)
+    if (!settings.enabled) {
       await widget.sourceManager.storage.setDanmakuSettings(
         settings.copyWith(enabled: true),
       );
+    }
     return DanmakuLoader().searchCandidates(
       context: DanmakuRequestContext.fromEpisodeIndex(
         title: title,
@@ -4147,13 +4100,30 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (!mounted) return 0;
     setState(() {
       _danmakuItems = result.items;
-      _danmakuSearchPageUrl = '';
     });
     if (result.items.isNotEmpty) _showHudHint('弹幕已加载 ${result.items.length} 条');
     return result.items.length;
   }
 
+  Future<void> _openDanmuSearchPage() async {
+    final kw = _danmakuSearchTitleController.text.trim();
+    final picked = await Navigator.of(context).push<DanmakuCandidate>(
+      MaterialPageRoute(
+        builder: (_) => _DanmuSearchPage(
+          initialKeyword: kw.isEmpty ? widget.vod.title : kw,
+          currentEpisode: _episodeIndex + 1,
+          onSearch: _searchDanmakuCandidates,
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final count = await _loadDanmakuCandidate(picked);
+    if (!mounted) return;
+    _showHudHint(count > 0 ? '弹幕已加载 $count 条' : '弹幕加载失败');
+  }
+
   Future<void> _showDanmakuSettingsSheet() async {
+    final storage = widget.sourceManager.storage;
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
     // v1.4.10: manual danmaku search box shows the current title
@@ -4169,11 +4139,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     }
     _lastAutoDanmakuSearchTitle = currentTitle;
-    final storage = widget.sourceManager.storage;
-    var searching = false;
-    String? searchError;
-    var candidates = <DanmakuCandidate>[];
-    var platformFilter = '';
     try {
       await _showPlayerPanel<void>(
         context: context,
@@ -4345,226 +4310,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       90,
                       (v) => apply(s.copyWith(areaPercent: v.round())),
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      '手动搜弹幕',
-                      style: TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: _danmakuSearchTitleController,
-                            style: const TextStyle(
-                              color: CupoColors.textPrimary,
-                              fontSize: 13,
-                            ),
-                            decoration: const InputDecoration(
-                              hintText: '片名',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        FilledButton.icon(
-                          key: const ValueKey('player_danmaku_search_btn'),
-                          onPressed: searching
-                              ? null
-                              : () async {
-                                  final stream = _activePlayableStream;
-                                  if (stream == null) {
-                                    _showHudHint('当前无可播放流');
-                                    return;
-                                  }
-                                  // v1.2.7: keep the sheet open with a
-                                  // loading state instead of popping
-                                  // first — popping then rebuilding
-                                  // left Mac on a dead grey window.
-                                  setSheetState(() {
-                                    searching = true;
-                                    searchError = null;
-                                  });
-                                  final found = await _searchDanmakuCandidates(
-                                    _danmakuSearchTitleController.text,
-                                  );
-                                  if (!ctx.mounted) return;
-                                  setSheetState(() {
-                                    searching = false;
-                                    candidates = found;
-                                    platformFilter = '';
-                                    searchError = found.isEmpty
-                                        ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择'
-                                        : null;
-                                  });
-                                },
-                          icon: searching
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.search_rounded, size: 16),
-                          label: Text(searching ? '搜索中…' : '搜索加载'),
-                        ),
-                      ],
-                    ),
-                    if (searching)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 14),
-                        child: CupoLoadingCard(
-                          title: '正在搜索弹幕…',
-                          detail: '多源并发搜索中，请稍候',
-                        ),
-                      ),
-                    if (candidates.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Builder(
-                        builder: (context) {
-                          final platforms = <String>{
-                            for (final c in candidates)
-                              if (c.platform.isNotEmpty) c.platform,
-                          }.toList()..sort();
-                          final filtered = platformFilter.isEmpty
-                              ? candidates
-                              : candidates
-                                    .where((c) => c.platform == platformFilter)
-                                    .toList();
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '弹幕候选 · 选集（${filtered.length}）',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              if (platforms.isEmpty)
-                                const Text(
-                                  '接口未提供平台字段，以下为全部候选（不推测平台）',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white70,
-                                  ),
-                                )
-                              else
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    ChoiceChip(
-                                      label: const Text('全部平台'),
-                                      selected: platformFilter.isEmpty,
-                                      onSelected: (_) => setSheetState(
-                                        () => platformFilter = '',
-                                      ),
-                                    ),
-                                    for (final p in platforms)
-                                      ChoiceChip(
-                                        label: Text(p),
-                                        selected: platformFilter == p,
-                                        onSelected: (_) => setSheetState(
-                                          () => platformFilter = p,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              const SizedBox(height: 8),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxHeight: 280,
-                                ),
-                                child: ListView.builder(
-                                  shrinkWrap: true,
-                                  itemCount: filtered.length,
-                                  itemBuilder: (context, index) {
-                                    final c = filtered[index];
-                                    final sub = [
-                                      if (c.platform.isNotEmpty) c.platform,
-                                      if (c.episodeName.isNotEmpty)
-                                        c.episodeName,
-                                    ].join(' · ');
-                                    return ListTile(
-                                      dense: true,
-                                      title: Text(
-                                        c.title.isEmpty ? '弹幕候选' : c.title,
-                                      ),
-                                      subtitle: sub.isEmpty ? null : Text(sub),
-                                      trailing: c.episodeNumber == null
-                                          ? null
-                                          : Text('第${c.episodeNumber}集'),
-                                      onTap: searching
-                                          ? null
-                                          : () async {
-                                              setSheetState(() {
-                                                searching = true;
-                                                searchError = '';
-                                              });
-                                              final count =
-                                                  await _loadDanmakuCandidate(
-                                                    c,
-                                                  );
-                                              if (!ctx.mounted) return;
-                                              setSheetState(
-                                                () => searching = false,
-                                              );
-                                              if (count > 0)
-                                                Navigator.of(ctx).pop();
-                                              else
-                                                setSheetState(
-                                                  () => searchError =
-                                                      '该候选未返回弹幕，换一个试试',
-                                                );
-                                            },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ],
-                    if (searchError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text(
-                          searchError!,
-                          style: const TextStyle(
-                            color: CupoColors.warning,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    if (_danmakuItems.isEmpty &&
-                        _danmakuSearchPageUrl.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 14),
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            unawaited(_toggleDanmaku());
-                          },
-                          icon: const Icon(Icons.search_rounded, size: 16),
-                          label: const Text('打开弹幕搜索页'),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
+                                      const SizedBox(height: 16),
+                  const Divider(color: Colors.white12, height: 1),
+                  ListTile(
+                    key: const ValueKey('danmaku_manual_search_entry'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.search_rounded, color: Colors.white70),
+                    title: const Text('手动搜弹幕', style: TextStyle(color: Colors.white, fontSize: 15)),
+                    subtitle: const Text('独立页按平台分组选集', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
+                    onTap: () {
+                      Navigator.of(ctx).pop();                      _openDanmuSearchPage();
+                    },
+                  ),
+] ,
+)));
+},
+),
+    );
     } finally {
       _isModalSheetOpen = false;
     }
@@ -5804,63 +5567,89 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Widget _skipControls(BuildContext sheetContext) {
+    dynamic get storage => widget.sourceManager.storage;
+  String _fmtSkip(int sec) => '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+  Widget _moreRow({
+    required IconData icon,
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+    Key? rowKey,
+  }) {
+    return ListTile(
+      key: rowKey,
+      dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Icon(icon, color: Colors.white70, size: 22),
+      title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 15)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 20),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+
+  Widget _moreChipRow({Key? key, required Widget label, required VoidCallback onPressed}) {
+    final text = label is Text ? (label.data ?? '') : '';
+    final parts = text.split(RegExp(r'[:：]'));
+    final title = parts.first.trim();
+    final value = parts.length > 1 ? parts.sublist(1).join(':').trim() : '';
+    IconData icon = Icons.tune_rounded;
+    if (title.contains('杜比')) icon = Icons.hdr_on_rounded;
+    if (title.contains('内核')) icon = Icons.memory_rounded;
+    if (title.contains('硬解') || title.contains('软解') || title.contains('解码')) icon = Icons.developer_board_rounded;
+    if (title.contains('比例') || title.contains('画面')) icon = Icons.aspect_ratio_rounded;
+    if (title.contains('画中画')) icon = Icons.picture_in_picture_alt_rounded;
+    return ListTile(key: key, leading: Icon(icon), title: Text(title), trailing: Row(mainAxisSize: MainAxisSize.min, children: [if (value.isNotEmpty) Text(value), const Icon(Icons.chevron_right_rounded)]), onTap: onPressed);
+  }
+  Widget _skipControls(BuildContext ctx) {
     final storage = widget.sourceManager.storage;
     final key = widget.vod.vodKey;
-    Widget pill(String label, VoidCallback save) => CupoFocusPill(
-      label: label,
-      selected: false,
-      backgroundColor: CupoColors.surfaceElevated,
-      onSelect: () {
-        save();
-        Navigator.of(sheetContext).pop();
-      },
-    );
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '片头/片尾跳过',
-          style: TextStyle(color: CupoColors.textSecondary),
-        ),
-        pill(
-          _introSkipSec == 0
-              ? '设片头'
-              : '片头 ${formatPlaybackTime(_introSkipSec * 1000)}',
-          () {
-            setState(() => _introSkipSec = _position.inSeconds.clamp(1, 600));
-            unawaited(storage.setVodSkipSettings(key, introSec: _introSkipSec));
-            _showHudHint('片头 ${formatPlaybackTime(_introSkipSec * 1000)}');
+        const Text('跳过片头片尾', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        _moreRow(
+          icon: Icons.skip_next_rounded,
+          label: '设片头',
+          value: _introSkipSec <= 0 ? '未设置' : '片头 ${_fmtSkip(_introSkipSec)}',
+          onTap: () {
+            final sec = _position.inSeconds;
+            if (sec <= 0) { _showHudHint('播放后可设置片头'); return; }
+            storage.setVodSkipSettings(key, introSec: sec); _introSkipSec = sec;
+            Navigator.of(ctx).pop();
+            _showHudHint('设片头 ${'$sec秒'}');
           },
         ),
-        pill(
-          _outroSkipSec == 0
-              ? '设片尾'
-              : '片尾 ${formatPlaybackTime(_outroSkipSec * 1000)}',
-          () {
-            if (_duration.inMilliseconds <= 0) {
-              _showHudHint('请等待视频时长加载');
-              return;
-            }
-            setState(
-              () => _outroSkipSec = (_duration - _position).inSeconds.clamp(
-                1,
-                600,
-              ),
-            );
-            unawaited(storage.setVodSkipSettings(key, outroSec: _outroSkipSec));
-            _showHudHint('片尾 ${formatPlaybackTime(_outroSkipSec * 1000)}');
+        _moreRow(
+          icon: Icons.skip_previous_rounded,
+          label: '设片尾',
+        value: '片尾 ${_fmtSkip(_outroSkipSec)}',
+          onTap: () {
+            Navigator.of(ctx).pop(); if (_duration.inSeconds <= 0) { _showHudHint('请等待视频时长加载'); return; } final remain = _duration.inSeconds - _position.inSeconds;
+            if (remain <= 0) { _showHudHint('播放后可设置片尾'); return; }
+            storage.setVodSkipSettings(key, outroSec: remain); _outroSkipSec = remain;
+            Navigator.of(ctx).pop();
+            _showHudHint('片尾剩 ${'$remain秒'} 跳过');
           },
         ),
         if (_introSkipSec > 0 || _outroSkipSec > 0)
-          pill('清除', () {
-            setState(() => _introSkipSec = _outroSkipSec = 0);
-            _cancelNextEpisodeCountdown();
-            unawaited(storage.clearVodSkipSettings(key));
-            _showHudHint('已清除片头片尾设置');
-          }),
+          _moreRow(
+            icon: Icons.clear_rounded,
+            label: '清除',
+            value: '',
+            onTap: () {
+              storage.clearVodSkipSettings(key); _introSkipSec = 0; _outroSkipSec = 0;
+              Navigator.of(ctx).pop();
+              _showHudHint('已清除');
+            },
+          ),
       ],
     );
   }
@@ -5887,9 +5676,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+                Column(
                   children: [
                     for (final rate in _speedOptions)
                       CupoFocusPill(
@@ -5936,11 +5723,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 _skipControls(ctx),
                 const SizedBox(height: 16),
                 Text('更多功能'),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                Column(
                   children: [
-                    ActionChip(
+                    _moreChipRow(
                       key: const ValueKey('more_dovi_chip'),
                       label: Text(_doviPillLabel),
                       onPressed: () {
@@ -5948,7 +5733,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         _cycleDoviMode();
                       },
                     ),
-                    ActionChip(
+                    _moreChipRow(
                       key: const ValueKey('more_kernel_chip'),
                       label: const Text('内核'),
                       onPressed: () {
@@ -5961,7 +5746,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         );
                       },
                     ),
-                    ActionChip(
+                    _moreChipRow(
                       key: const ValueKey('more_hwdec_chip'),
                       label: Text(
                         widget.sourceManager.storage.hardwareDecode
@@ -5978,7 +5763,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         );
                       },
                     ),
-                    ActionChip(
+                    _moreChipRow(
                       key: const ValueKey('more_aspect_chip'),
                       label: Text('画幅·$_aspectLabel'),
                       onPressed: () {
@@ -5986,7 +5771,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         _cycleAspectRatio();
                       },
                     ),
-                    ActionChip(
+                    _moreChipRow(
                       key: const ValueKey('more_pip_chip'),
                       label: const Text('画中画'),
                       onPressed: () {
@@ -6205,7 +5990,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _cycleAspectRatio() {
     final next = PlayerAspectSpec.nextOf(_aspectMode);
     setState(() => _aspectMode = next.id);
-    final storage = widget.sourceManager.storage;
     if (storage.isInitialized) {
       unawaited(storage.setAspectRatioMode(next.id));
       unawaited(
@@ -6844,11 +6628,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// subtitles, aspect, episodes — glass circles, our theme.
   Future<void> _enterPictureInPicture() async {
     try {
-      final ok = await const MethodChannel('com.cupo.x/device')
-          .invokeMethod<bool>('enterPictureInPicture');
-      if (ok != true && mounted) _showHudHint('当前设备不支持画中画');
-    } catch (_) {
-      if (mounted) _showHudHint('当前设备不支持画中画');
+      final result = await const MethodChannel('com.cupo.x/device')
+          .invokeMethod<dynamic>('enterPictureInPicture', {
+        'url': _activeStreamUrl,
+        'headers': _activeStreamHeaders,
+        'positionMs': _position.inMilliseconds,
+      });
+      if (!mounted) return;
+      if (Platform.isMacOS || Platform.isWindows) {
+        setState(() => _desktopPipActive = result == true);
+        _showHudHint(_desktopPipActive ? '已进入画中画小窗' : '已恢复窗口');
+      } else if (result == true) {
+        _showHudHint('已进入画中画');
+      } else {
+        _showHudHint('当前设备不支持画中画');
+      }
+    } on MissingPluginException {
+      if (mounted) _showHudHint('当前平台未接通画中画');
+    } on PlatformException catch (e) {
+      if (mounted) _showHudHint('画中画失败：${e.message ?? e.code}');
     }
   }
 
@@ -7589,6 +7387,162 @@ class _OsdPillButton extends StatelessWidget {
                         : FontWeight.w600,
                   ),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DanmuSearchPage extends StatefulWidget {
+  const _DanmuSearchPage({required this.initialKeyword, required this.currentEpisode, required this.onSearch});
+  final String initialKeyword;
+  final int currentEpisode;
+  final Future<List<DanmakuCandidate>> Function(String keyword) onSearch;
+  @override
+  State<_DanmuSearchPage> createState() => _DanmuSearchPageState();
+}
+
+class _DanmuSearchPageState extends State<_DanmuSearchPage> {
+  late final TextEditingController _ctrl = TextEditingController(text: widget.initialKeyword);
+  bool _loading = false;
+  bool _searched = false;
+  String? _error;
+  List<DanmakuCandidate> _candidates = const [];
+  String? _platform;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _search());
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  Future<void> _search() async {
+    final kw = _ctrl.text.trim();
+    if (kw.isEmpty || _loading) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      final list = await widget.onSearch(kw);
+      if (!mounted) return;
+      final platforms = <String>[];
+      for (final c in list) {
+        final p = DanmakuCandidate.candidatePlatformOf(c);
+        if (!platforms.contains(p)) platforms.add(p);
+      }
+      setState(() {
+        _candidates = list;
+        _searched = true;
+        _loading = false;
+        if (_platform == null || !platforms.contains(_platform)) {
+          _platform = platforms.isEmpty ? null : platforms.first;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _loading = false; _searched = true; _error = '$e'; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final platforms = <String>[];
+    for (final c in _candidates) {
+      final p = DanmakuCandidate.candidatePlatformOf(c);
+      if (!platforms.contains(p)) platforms.add(p);
+    }
+    final shown = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform).toList();
+    final byTitle = <String, List<DanmakuCandidate>>{};
+    for (final c in shown) {
+      byTitle.putIfAbsent(c.title, () => []).add(c);
+    }
+    for (final list in byTitle.values) {
+      list.sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
+    }
+    return Scaffold(
+      backgroundColor: const Color(0xFF111111),
+      appBar: AppBar(backgroundColor: const Color(0xFF111111), foregroundColor: Colors.white, title: const Text('弹幕搜索')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(hintText: '输入剧名搜索弹幕', hintStyle: TextStyle(color: Colors.white38), prefixIcon: Icon(Icons.search_rounded, color: Colors.white54), filled: true, fillColor: Color(0xFF1E1E1E), border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12)), borderSide: BorderSide.none)),
+                      onSubmitted: (_) => _search(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(onPressed: _loading ? null : _search, child: const Text('搜索')),
+                ],
+              ),
+            ),
+            if (platforms.isNotEmpty)
+              SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: platforms.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) {
+                    final p = platforms[i];
+                    final count = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == p).length;
+                    return ChoiceChip(
+                      label: Text(p.isEmpty ? '其他（接口未提供平台字段） · $count' : '$p · $count'),
+                      selected: _platform == p,
+                      onSelected: (_) => setState(() => _platform = p),
+                    );
+                  },
+                ),
+              ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(child: Text('搜索失败：$_error', style: const TextStyle(color: Colors.white70)))
+                      : !_searched || shown.isEmpty
+                          ? const Center(child: Text('未找到弹幕，换个剧名试试', style: TextStyle(color: Colors.white54)))
+                          : ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                              children: [
+                                for (final entry in byTitle.entries) ...[
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 10),
+                                    child: Text(entry.key, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+                                  ),
+                                  GridView.builder(
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 92, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.7),
+                                    itemCount: entry.value.length,
+                                    itemBuilder: (_, i) {
+                                      final c = entry.value[i];
+                                      final current = c.episodeNumber == widget.currentEpisode;
+                                      final label = c.episodeNumber != null ? '第${c.episodeNumber}集' : (c.episodeName.isEmpty ? '全集' : c.episodeName);
+                                      return OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: current ? Colors.black : Colors.white,
+                                          backgroundColor: current ? Theme.of(context).colorScheme.primary : const Color(0xFF1E1E1E),
+                                          side: BorderSide(color: current ? Theme.of(context).colorScheme.primary : Colors.white24),
+                                          padding: EdgeInsets.zero,
+                                        ),
+                                        onPressed: () => Navigator.of(context).pop(c),
+                                        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+            ),
+          ],
         ),
       ),
     );

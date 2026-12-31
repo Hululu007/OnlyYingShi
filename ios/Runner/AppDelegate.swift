@@ -1,5 +1,7 @@
 import AVFoundation
 import Flutter
+import AVKit
+import AVFoundation
 import JavaScriptCore
 import MediaPlayer
 import UIKit
@@ -10,6 +12,9 @@ import UIKit
   private var playerControlsController: CupoPlayerControlsController?
   private var jsRuntimeController: CupoJsRuntimeController?
   private var updaterChannel: FlutterMethodChannel?
+  var pipController: AVPictureInPictureController?
+  var pipPlayer: AVPlayer?
+  var pipLayer: AVPlayerLayer?
   private var nodeController: OnlyNodeController?
 
   override func application(
@@ -67,6 +72,45 @@ import UIKit
         }
       }
       self.updaterChannel = channel
+    if let pipRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "OnlyPipPlugin") {
+      let pipChannel = FlutterMethodChannel(name: "com.cupo.x/device", binaryMessenger: pipRegistrar.messenger())
+      pipChannel.setMethodCallHandler { [weak self] call, result in
+        guard call.method == "enterPictureInPicture" else { result(FlutterMethodNotImplemented); return }
+        guard AVPictureInPictureController.isPictureInPictureSupported(),
+              let args = call.arguments as? [String: Any],
+              let urlString = args["url"] as? String, let url = URL(string: urlString) else {
+          result(false); return
+        }
+        var options: [String: Any] = [:]
+        if let headers = args["headers"] as? [String: String], !headers.isEmpty {
+          options["AVURLAssetHTTPHeaderFieldsKey"] = headers
+        }
+        let asset = AVURLAsset(url: url, options: options)
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        let layer = AVPlayerLayer(player: player)
+        layer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
+        if let view = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController?.view {
+          layer.frame.origin = CGPoint(x: view.bounds.width - 336, y: view.bounds.height - 196)
+          view.layer.addSublayer(layer)
+        }
+        if let ms = args["positionMs"] as? NSNumber, ms.doubleValue > 0 {
+          player.seek(to: CMTime(seconds: ms.doubleValue / 1000.0, preferredTimescale: 600))
+        }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        let pip = AVPictureInPictureController(playerLayer: layer)
+        self?.pipController = pip
+        self?.pipPlayer = player
+        self?.pipLayer = layer
+        player.play()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+          if pip?.isPictureInPicturePossible == true { pip?.startPictureInPicture() }
+        }
+        result(true)
+      }
+    }
+
     }
   }
 }

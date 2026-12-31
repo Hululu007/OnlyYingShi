@@ -1,4 +1,6 @@
 #include "flutter_window.h"
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <optional>
 
@@ -25,6 +27,33 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  auto pip_channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "com.cupo.x/device",
+      &flutter::StandardMethodCodec::GetInstance());
+  pip_channel->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "enterPictureInPicture") { result->NotImplemented(); return; }
+        HWND hwnd = GetHandle();
+        static bool pip_active = false;
+        static RECT saved{};
+        if (pip_active) {
+          SetWindowPos(hwnd, HWND_NOTOPMOST, saved.left, saved.top,
+                       saved.right - saved.left, saved.bottom - saved.top, SWP_SHOWWINDOW);
+          pip_active = false;
+          result->Success(flutter::EncodableValue(false));
+        } else {
+          GetWindowRect(hwnd, &saved);
+          RECT work{};
+          SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
+          SetWindowPos(hwnd, HWND_TOPMOST, work.right - 480 - 24, work.bottom - 270 - 24,
+                       480, 270, SWP_SHOWWINDOW);
+          pip_active = true;
+          result->Success(flutter::EncodableValue(true));
+        }
+      });
+  pip_channel_ = std::move(pip_channel);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

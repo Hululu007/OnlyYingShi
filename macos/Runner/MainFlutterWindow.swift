@@ -1,9 +1,11 @@
 import AVFoundation
 import Cocoa
 import FlutterMacOS
+import FlutterMacOS
 import JavaScriptCore
 
 class MainFlutterWindow: NSWindow {
+  var pipSavedFrame: NSRect?
   private var nativeEdrController: CupoMacNativeEdrController?
   private var jsRuntimeController: CupoMacJsRuntimeController?
 
@@ -69,6 +71,27 @@ class MainFlutterWindow: NSWindow {
     self.jsRuntimeController = CupoMacJsRuntimeController(messenger: jsRegistrar.messenger)
 
     super.awakeFromNib()
+
+    let pipChannel = FlutterMethodChannel(name: "com.cupo.x/device", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    pipChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "enterPictureInPicture", let window = self else { result(FlutterMethodNotImplemented); return }
+      if window.level == .floating {
+        window.level = .normal
+        if let frame = window.pipSavedFrame { window.setFrame(frame, display: true, animate: true) }
+        result(false)
+      } else {
+        window.pipSavedFrame = window.frame
+        window.level = .floating
+        var frame = window.frame
+        frame.size = NSSize(width: 480, height: 270)
+        if let screen = window.screen {
+          frame.origin.x = screen.visibleFrame.maxX - frame.width - 24
+          frame.origin.y = screen.visibleFrame.minY + 24
+        }
+        window.setFrame(frame, display: true, animate: true)
+        result(true)
+      }
+    }
   }
 }
 
