@@ -1,0 +1,77 @@
+name: fix12-v1424
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fix12-v1424
+  cancel-in-progress: false
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Patch remote focus counts and clean TV residue
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('test/tv_player_remote_control_test.dart')
+          s = p.read_text()
+          orig = s
+          reps = [
+            ("// Leftward count is from drawer, which is unchanged when more moves after", "// Leftward count is from more, the new last control after drawer:"),
+            ("// it, so it stays at two.", "// more -> drawer -> aspect -> tracks is three steps."),
+            ("// drawer -> aspect -> tracks", "// more -> drawer -> aspect -> tracks"),
+          ]
+          for a,b in reps:
+              assert a in s, a
+              s = s.replace(a,b,1)
+          s2,n = re.subn(r"(// Leftward count is from more.*?for \(var i = 0; i < )2", r"\g<1>3", s, count=1, flags=re.S)
+          assert n==1, 'left loop not patched'
+          s=s2
+          old = "_focused('play_pause');\n      for (var i = 0; i < 10; i++) {\n        await _press(t, right);"
+          new = "_focused('play_pause');\n      // Nine steps reach drawer; more is now after drawer.\n      for (var i = 0; i < 9; i++) {\n        await _press(t, right);"
+          assert old in s, 'right loop anchor missing'
+          s=s.replace(old,new,1)
+          assert s!=orig
+          p.write_text(s)
+          # Clean blank-line residue left where the more button was moved.
+          for fp in ['lib/ui/pages/player/player_page.dart','test/tv_player_remote_control_test.dart']:
+              q=pathlib.Path(fp); t=q.read_text(); t2=re.sub(r'\n{3,}','\n\n',t); q.write_text(t2); print(fp,'blank residue cleaned',t!=t2)
+          # Generate the dialog audit from the actual tree (same rule as v135_test).
+          bare=0; shells=0; files=0; rows=[]
+          for f in sorted(pathlib.Path('lib').rglob('*.dart')):
+              t=f.read_text(errors='ignore'); files+=1
+              b=len(re.findall(r'(?<!Cupo)AlertDialog\(|SimpleDialog\(|showModalBottomSheet',t))
+              sh=t.count('OnlyDialogShell')+t.count('OnlyAlertDialog')+t.count('showOnlyModalSheet')
+              bare+=b; shells+=sh
+              if b or sh: rows.append(f'| `{f}` | {sh} | {b} |')
+          assert bare==0, bare
+          doc=['# Dialog Audit v1.4.24','',f'Scanned {files} Dart files under `lib/` on 2026-12-31.','',f'- Bare `AlertDialog(` / `SimpleDialog(` / `showModalBottomSheet`: **{bare}**',f'- Only dialog shell references (`OnlyDialogShell` / `OnlyAlertDialog` / `showOnlyModalSheet`): **{shells}**','','| File | Shell refs | Bare dialogs |','| --- | ---: | ---: |']+rows+['','All dialogs go through the Only dialog shell; no bare dialog remains.','']
+          pathlib.Path('docs/DIALOG-AUDIT-v1.4.24.md').write_text('\n'.join(doc))
+          print('audit files',files,'bare',bare,'shells',shells)
+          PY
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Full test suite
+        run: |
+          flutter pub get
+          dart format test/tv_player_remote_control_test.dart lib/ui/pages/player/player_page.dart
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+          flutter test
+      - name: Commit fix and remove one-off workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/workflows/fix12-v1424.yml
+          git add test/tv_player_remote_control_test.dart lib/ui/pages/player/player_page.dart docs/DIALOG-AUDIT-v1.4.24.md
+          git status --short
+          git diff --cached --stat
+          git commit -m "v1.4.24 修复遥控焦点测试步数并清理电视残留 [skip ci]"
+          git push origin HEAD:main
