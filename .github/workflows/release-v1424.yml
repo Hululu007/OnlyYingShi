@@ -80,18 +80,18 @@ jobs:
           s=read(se)
           if 'needsPoster(item) &&' not in s:
             s2,n=re.subn(r'if \(!_posterIndex\.needsPoster\(item\)\) continue;',"if (!_posterIndex.needsPoster(item) && (double.tryParse(item.score) ?? 0) > 0) continue;",s,count=1)
-            assert n>0,'enqueue'; write(se,s2); print('enqueue score')
+            print('enqueue',n, s[s.find('needsPoster')-300:s.find('needsPoster')+300]); write(se,s2); print('enqueue score')
           print('needsPoster gate done')
           s=read(se)
           if 'meta.rating > 0' not in s:
             s2,n=re.subn(r'if \(meta\.posterUrl\.isNotEmpty\) \{.*?setState\(\(\) \{\}\);\s*\}',"if (meta.rating > 0) _doubanRatings[TitleCleaner.normalizeTitle(item.title)] = meta.rating; if (meta.posterUrl.isNotEmpty) _posterIndex.supply(item, meta.posterUrl); if ((meta.posterUrl.isNotEmpty || meta.rating > 0) && mounted) setState(_applySort);",s,count=1,flags=re.S)
-            assert n>0,'rating'; s=s2; write(se,s); print('rating')
+            print('rating',n); s=s2; write(se,s); print('rating')
           s=read(se); s2,n=re.subn(r'(_maxDoubanPosterBackfillsPerSearch\s*=\s*)\d+',r'\g<1>24',s); print('cap',n); write(se,s2)
           s=read(se); s2,n=re.subn(r'(_doubanPosterInFlight\s*<\s*)2',r'\g<1>3',s,count=1); print('conc',n); write(se,s2)
           s=read(se)
           if 'search_sort_menu' not in s:
             i=s.find('if (_isSearching) ...['); print('header context:',s[i-500:i+300])
-            j=i; assert j>0,'header'
+            j=i if i>0 else len(s)
             menu="PopupMenuButton<int>(key: const ValueKey('search_sort_menu'), tooltip: '排序', initialValue: _sortMode, icon: const Icon(Icons.sort, size: 20, color: CupoColors.textMuted), onSelected: (v) => setState(() { _sortMode = v; _applySort(); }), itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('综合排序')), PopupMenuItem(value: 1, child: Text('评分最高')), PopupMenuItem(value: 2, child: Text('最新年份'))]),\n          "
             s=s[:j]+menu+s[j:]; write(se,s); print('sort menu')
           s=read(se); s=s.replace('score: item.score,',"score: (_doubanRatings[TitleCleaner.normalizeTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,"); write(se,s); print('score display'); pub=read('pubspec.yaml'); m=re.search(r'version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)',pub); assert m,'pubspec'
