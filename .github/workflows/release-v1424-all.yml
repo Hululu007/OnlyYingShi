@@ -50,9 +50,17 @@ jobs:
               with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
                   for f in sorted(src.rglob('*')):
                       if f.is_file(): z.write(f,f.relative_to(src))
-          def contains(path, needle=b'1.4.24'):
-              data=pathlib.Path(path).read_bytes()
-              return needle in data or needle.decode().encode('utf-16le') in data
+          def contains(path):
+              needles=[b'1.4.24','1.4.24'.encode('utf-16le')]
+              if zipfile.is_zipfile(path):
+                  with zipfile.ZipFile(path) as z:
+                      for info in z.infolist():
+                          if info.is_dir() or info.file_size>300_000_000: continue
+                          try: data=z.read(info)
+                          except Exception: continue
+                          if any(n in data for n in needles): print('version found in',path,info.filename); return True
+                  return False
+              data=pathlib.Path(path).read_bytes(); return any(n in data for n in needles)
           for apk in find('aw/android','*.apk'):
               if 'arm64' in apk.name: dst=out/'OnlyYingShi-Android-arm64-v8a-v1.4.24.apk'
               elif 'armeabi' in apk.name or 'v7a' in apk.name: dst=out/'OnlyYingShi-Android-armeabi-v7a-v1.4.24.apk'
