@@ -73,12 +73,11 @@ btn=r'''                  const SizedBox(height: 16),
                     subtitle: const Text('独立页按平台分组选集', style: TextStyle(color: Colors.white54, fontSize: 12)),
                     trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
                     onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      _openDanmuSearchPage();
+                      Navigator.of(ctx).pop();                      _openDanmuSearchPage();
                     },
                   ),
 '''
-s=sub(s,r"[ ]*const SizedBox\(height: 16\),\n[ ]*const Text\(\n[ ]*'手动搜弹幕',.*?\n[ ]*\],\n[ ]*\),\n[ ]*\),\n[ ]*\},\n[ ]*\),\n[ ]*\],\n[ ]*\),\n[ ]*\},",lambda m:btn+"] ,\n),\n},\n),\n],\n),\n},",'danmuSheetManual',flags=re.S)
+_m=re.search(r"const SizedBox\(height: 16\),\s*const Text\(\s*'手动搜弹幕',",s) _e=re.search(r"\n[ ]*\],\n[ ]*\),\n[ ]*\},\n[ ]*\),\n[ ]*\],\n[ ]*\),\n[ ]*\},",s[_m.end():]) if _m else None print('danmuSheetManual',bool(_m),bool(_e)) if not _m or not _e: raise SystemExit('ANCHOR MISS danmuSheetManual') s=s[:_m.start()]+btn+'] ,\n),\n},\n),\n],\n),\n},'+s[_m.end()+_e.end():]
 # open-page method before settings sheet
 openpage=r'''  Future<void> _openDanmuSearchPage() async {
     final kw = _danmakuSearchTitleController.text.trim();
