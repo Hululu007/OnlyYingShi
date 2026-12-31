@@ -152,8 +152,7 @@ jobs:
                   if m: method=method.replace('widget.sourceManager.mediaMeta',m.group(1))
               if not re.search(r'String\?? rating',mm) and re.search(r'String\?? score',mm):
                   method=method.replace('meta?.rating','meta?.score')
-              idx=s.find('
-',s.find('_doubanPending'))+1
+              idx=s.find(chr(10),s.find('_doubanPending'))+1
               if idx>=0: s=s[:idx]+method+'\n  '+s[idx:]
               # 调用:每次 _items.addAll(x) 后回填
               s,n=re.subn(r"(_items\.addAll\(([^)]+)\);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s)
