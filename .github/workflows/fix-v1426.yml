@@ -46,14 +46,14 @@ jobs:
               s2,n=pat3.subn(chips,s,count=1); assert n==1,'more chips not found'; s=s2
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
-              s2,n=re.subn(r"\.\.\.\[const SizedBox\(height: \d+\), _skipControls\(ctx\)\],?",'',s,count=1)
+              s2,n=re.subn(r"(?:\.\.\.\[)?\s*const SizedBox\(height: \d+\),\s*_skipControls\(\w+\)\]?,?",'',s,count=1)
               s=s2; s=re.sub(r'(const SizedBox\(width: 8\),\s*){3,}','const SizedBox(width: 8), ',s); print('audit done',n)
               wr(pp,s)
               for f in glob.glob('lib/**/*.dart',recursive=True):
                   t=rd(f)
                   if '追剧时光热力' in t: wr(f,t.replace('追剧时光热力','追剧时光'))
               wr('pubspec.yaml',pub.replace('1.4.25+66','1.4.26+67'))
-              for f in ['lib/core/app_version.dart','README.md']:
+              for f in glob.glob('lib/**/*.dart',recursive=True)+['README.md']:
                   t=rd(f); wr(f,t.replace('1.4.25','1.4.26').replace('kAppBuildNumber = 66','kAppBuildNumber = 67'))
               for f in glob.glob('test/*.dart'):
                   t=rd(f); o=t
