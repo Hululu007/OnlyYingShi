@@ -68,7 +68,7 @@ jobs:
             k=j+len('const SizedBox(width: 8),')
             more="\n          _OsdPillButton(key: const ValueKey('player_osd_more_btn'), label: '更多', onTap: _showSpeedSheet),\n          const SizedBox(width: 8),"
             s=s[:k]+more+s[k:]; write(pl,s); print('more pill')
-          sub(pl,r"Text\('播放倍速'","Text('更多设置'",marker='更多设置')
+          s=read(pl); s=s.replace("Text('倍速'","Text('更多设置'",1); write(pl,s); print('more title')
           se='lib/ui/pages/search_page.dart'
           sub(se,r'int _searchSeq = 0;',"int _searchSeq = 0;\n  int _sortMode = 0;",marker='_sortMode')
           lines=["void _applySort() {","  int yearOf(VodItem e) => int.tryParse('${e.year}') ?? 0;","  int rel(VodItem e) { final k=_keyword.trim(); if(k.isEmpty) return 0; if(e.name==k) return 3; if(e.name.startsWith(k)) return 2; if(e.name.contains(k)) return 1; return 0; }","  int cmp(VodItem a, VodItem b) {","    if (_sortMode==1) { final c=b.score.compareTo(a.score); if(c!=0) return c; }","    else if (_sortMode==2) { final c=yearOf(b).compareTo(yearOf(a)); if(c!=0) return c; }","    final r=rel(b).compareTo(rel(a)); if(r!=0) return r;","    final sc=b.score.compareTo(a.score); if(sc!=0) return sc;","    return yearOf(b).compareTo(yearOf(a)); }","  for (final g in _groups) { g.items.sort(cmp); }","  _groups.sort((a,b){ if(a.items.isEmpty||b.items.isEmpty) return 0; return cmp(a.items.first,b.items.first); });","}",""]
@@ -151,7 +151,7 @@ jobs:
           check_inside "out/OnlyYingShi-macOS-v$VER.zip" '*.app/Contents/Info.plist' && OK=1 || true
           check_inside "out/OnlyYingShi-Android-arm64-v8a-v$VER.apk" 'AndroidManifest.xml' && OK=1 || true
           test "$OK" = 1
-          printf '%s\n' "Only影视 v$VER" '' '更新内容' '- 追剧：观影足迹/观影时光改名为追剧足迹/追剧时光，热力图改名为追剧热力图并明确热力五档（0 / 1 / 2 / 3 / 4+ 部），五档深浅更分明。' '- 主页：海报删除直连/网盘角标，只保留豆瓣评分角标。' '- 播放：新增上一集按钮；新增更多入口，更多设置集中播放倍速与片头/片尾跳过设置。' '- 搜索：综合排序精确匹配优先，其次评分与年份；新增综合/评分最高/最新年份排序；豆瓣回填同时补海报与评分，补分后自动重排，回填上限与并发提升。' '- 主页首帧：推荐未返回前显示品牌骨架占位，不再空白。' '' '下载' "- Android arm64-v8a：OnlyYingShi-Android-arm64-v8a-v$VER.apk" "- Android armeabi-v7a：OnlyYingShi-Android-armeabi-v7a-v$VER.apk" "- Windows x64：OnlyYingShi-Windows-x64-v$VER.zip（解压运行 OnlyYingShi.exe）" "- macOS：OnlyYingShi-macOS-v$VER.zip（未签名需右键打开）" "- iOS：OnlyYingShi-iOS-v$VER.ipa（未签名，需自签/侧载）" '' '说明' "- 最新版，全平台资产文件名均带 v$VER；发行前已回读包内版本验证。0 内置源，用户自导入。" > notes.md
+          printf '%s\n' "Only影视 v$VER" '' '更新内容' '- 追剧：观影足迹/观影时光改名为追剧足迹/追剧时光，热力图改名为追剧热力图并明确热力五档（0 / 1 / 2 / 3 / 4+ 部），五档深浅更分明。' '- 主页：海报删除直连/网盘角标，只保留豆瓣评分角标。' '- 播放：新增上一集按钮；新增更多入口，更多设置集中倍速与片头/片尾跳过设置。' '- 搜索：综合排序精确匹配优先，其次评分与年份；新增综合/评分最高/最新年份排序；豆瓣回填同时补海报与评分，补分后自动重排，回填上限与并发提升。' '- 主页首帧：推荐未返回前显示品牌骨架占位，不再空白。' '' '下载' "- Android arm64-v8a：OnlyYingShi-Android-arm64-v8a-v$VER.apk" "- Android armeabi-v7a：OnlyYingShi-Android-armeabi-v7a-v$VER.apk" "- Windows x64：OnlyYingShi-Windows-x64-v$VER.zip（解压运行 OnlyYingShi.exe）" "- macOS：OnlyYingShi-macOS-v$VER.zip（未签名需右键打开）" "- iOS：OnlyYingShi-iOS-v$VER.ipa（未签名，需自签/侧载）" '' '说明' "- 最新版，全平台资产文件名均带 v$VER；发行前已回读包内版本验证。0 内置源，用户自导入。" > notes.md
           gh release create "v$VER" out/* --title "Only影视 v$VER" --notes-file notes.md --latest --target main
           mkdir -p verify; gh release download "v$VER" -D verify; ls -lh verify; sha256sum verify/*
           for f in verify/*; do case "$f" in *"v$VER"*) ;; *) echo "missing version $f"; exit 1;; esac; unzip -l "$f" >/dev/null; echo "readback-ok $f"; done
