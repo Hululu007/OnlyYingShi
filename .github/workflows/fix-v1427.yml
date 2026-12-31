@@ -118,10 +118,7 @@ jobs:
           if 'platform: platform,' not in s:
            rep(d,'      score: score ?? this.score,','      score: score ?? this.score,\n      platform: platform,')
           # parseSearchResults platform wiring (real fields only)
-          rep(d,"""    required String url,
-      }) {""","""    required String url,
-        String platform = '',
-      }) {""")
+          rep(d,'    required String url,\n      }) {','    required String url,\n        String platform = \'\',\n      }) {')
           rep(d,'          score: score,','          score: score,\n          platform: platform,')
           rep(d,'void visit(Object? node, String parentTitle, int depth) {','void visit(Object? node, String parentTitle, int depth, [String parentPlatform = \'\']) {')
           s=read(d); s=s.replace('visit(entry, parentTitle, depth + 1);','visit(entry, parentTitle, depth + 1, parentPlatform);')
