@@ -1,0 +1,297 @@
+name: fix-v1425
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main, fetch-depth: 0}
+      - name: 探查关键代码
+        run: |
+          grep -rn "直连\|scoreText" lib/ui/widgets/poster_card.dart | head -40
+          grep -rn "追剧时光\|追剧热力" lib/ui/pages/library_page.dart | head -40
+          grep -n "_OsdPillButton\|label:" lib/ui/pages/player_page.dart | sed -n '1,80p'
+          grep -rn "class MediaMeta\|rating\|score" lib/core/media_meta_service.dart | head -60
+          grep -n "fetchMeta\|_items.addAll\|score:" lib/ui/pages/browse_page.dart | head -60
+          grep -rn "1.4.24" pubspec.yaml README.md lib test | head -40
+      - name: 打补丁 v1.4.25
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, sys
+          def read(p): return pathlib.Path(p).read_text(encoding='utf-8')
+          def write(p,s): pathlib.Path(p).write_text(s,encoding='utf-8')
+          def rep(p,old,new,cnt=0):
+              s=read(p); n=s.count(old)
+              print(p,repr(old[:50]),n)
+              if n==0: return 0
+              write(p,s.replace(old,new,cnt if cnt else -1)); return n
+          def rep_re(p,pat,new,cnt=0):
+              s=read(p); s2,n=re.subn(pat,new,s,count=cnt,flags=re.M)
+              print(p,pat[:60],n); write(p,s2); return n
+          # 版本
+          rep('pubspec.yaml','1.4.24+65','1.4.25+66')
+          rep('README.md','v1.4.24','v1.4.25')
+          for p in pathlib.Path('lib').rglob('*.dart'):
+              s=p.read_text(encoding='utf-8')
+              if '1.4.24' in s: p.write_text(s.replace('1.4.24','1.4.25'),encoding='utf-8'); print('ver',p)
+          # 海报:删直连,评分加豆瓣前缀
+          pc='lib/ui/widgets/poster_card.dart'
+          rep_re(pc,r"return const _SourceBadge\(label: '直连'[^)]*\);","return null;")
+          rep_re(pc,r"return _SourceBadge\(label: '直连'[^)]*\);","return null;")
+          if '直连' in read(pc): print('WARN poster still 直连')
+          # 评分文本: Text(scoreText -> Text('豆瓣 $scoreText'
+          rep_re(pc,r"Text\(\s*scoreText\s*,","Text('豆瓣 $scoreText',")
+          # 追剧:左足迹右时光热力
+          lb='lib/ui/pages/library_page.dart'
+          rep(lb,'_WatchTimeCard','_WatchFootprintCard')
+          # 卡内标题:第一个 追剧时光 改足迹(卡定义在文件后部,tab在前部;改全部卡标题后恢复tab)
+          s=read(lb)
+          s=s.replace("'追剧热力图'","'追剧时光热力'")
+          s=s.replace('"追剧热力图"','"追剧时光热力"')
+          write(lb,s)
+          # _WatchFootprintCard 类体内的 追剧时光 -> 追剧足迹
+          s=read(lb); i=s.find('class _WatchFootprintCard')
+          if i>=0:
+              head,tail=s[:i],s[i:]
+              tail=tail.replace('追剧时光','追剧足迹',1)
+              write(lb,head+tail); print('footprint title ok')
+          else: print('WARN footprint class not found')
+          # 播放:上一集加图标与下一集对称
+          pl='lib/ui/pages/player_page.dart'
+          s=read(pl)
+          # 给 label 上一集 的 pill 加 icon(若无)
+          def add_prev_icon(m):
+              blk=m.group(0)
+              if 'skip_previous' in blk: return blk
+              return blk.replace("label: '上一集'","icon: Icons.skip_previous, label: '上一集'",1)
+          s2,n=re.subn(r"_OsdPillButton\([^)]*label: '上一集'[^)]*\)",add_prev_icon,s)
+          print('prev icon',n); write(pl,s2)
+          # 更多收纳次要:移除次要 pill 并注入更多面板
+          s=read(pl)
+          secondary=['弹幕','内核','杜比','音轨','画面','字幕']
+          removed=[]
+          # 逐个平衡括号删除含次要 label 的 _OsdPillButton(...),
+          for lab in secondary:
+              while True:
+                  m=re.search(r"_OsdPillButton\(",s)
+                  found=False
+                  for m in re.finditer(r"_OsdPillButton\(",s):
+                      start=m.start(); depth=0; j=m.end()-1
+                      while j<len(s):
+                          if s[j]=='(': depth+=1
+                          elif s[j]==')':
+                              depth-=1
+                              if depth==0: break
+                          j+=1
+                      blk=s[start:j+1]
+                      lm=re.search(r"label: '([^']+)'",blk)
+                      if lm and lab in lm.group(1) and len(blk)<600:
+                          om=re.search(r"onTap: ([^,\n]+(?:\([^)]*\))?)",blk)
+                          removed.append((lm.group(1),om.group(1).strip() if om else ''))
+                          end=j+1
+                          if end<len(s) and s[end]==',': end+=1
+                          s=s[:start]+s[end:]; found=True; break
+                  if not found: break
+          print('removed secondary',removed)
+          if removed and '更多功能' not in s:
+              chips=''
+              for lab,ontap in removed:
+                  if not ontap: continue
+                  call=ontap
+                  if call.startswith('() =>'): call=call[5:].strip()
+                  elif re.fullmatch(r'[A-Za-z_][A-Za-z0-9_.]*',call): call=call+'()'
+                  chips+=f"ActionChip(label: Text('{lab}'), onPressed: () {{ Navigator.of(context).pop(); {call}; }}),"
+              inject="_sectionTitle('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: ["+chips+"] ), "
+              # 注入到 更多设置 标题之后的首个 _sectionTitle 之前
+              idx=s.find('更多设置')
+              pos=s.find('_sectionTitle(',idx if idx>=0 else 0)
+              if pos>=0:
+                  s=s[:pos]+inject+s[pos:]; print('injected more chips')
+              else: print('WARN no sectionTitle for inject')
+          write(pl,s)
+          # 主页海报豆瓣评分回填
+          br='lib/ui/pages/browse_page.dart'
+          s=read(br)
+          if '_doubanRatings' not in s:
+              # 字段:锚定 _items 声明
+              s,n=re.subn(r"(final List<VodItem> _items =[^;]*;)",r"\1\n  final Map<String,String> _doubanRatings = {};\n  final Set<String> _doubanPending = {};",s,count=1)
+              print('browse field',n)
+              if n==0:
+                  s,n=re.subn(r"(List<VodItem> _items[^;]*;)",r"\1\n  final Map<String,String> _doubanRatings = {};\n  final Set<String> _doubanPending = {};",s,count=1); print('browse field2',n)
+              # 方法:插入到类中第一个 @override 前
+              method='''
+                Future<void> _backfillDoubanRatings(List<VodItem> items) async {
+                  final targets = items.where((e) => e.score.trim().isEmpty && e.name.trim().isNotEmpty).take(30).toList();
+                  for (var i = 0; i < targets.length; i += 4) {
+                    final batch = targets.skip(i).take(4);
+                    await Future.wait(batch.map((e) async {
+                      final key = '${e.name}|${e.year}';
+                      if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;
+                      try {
+                        final meta = await widget.sourceManager.mediaMeta.fetchMeta(title: e.name, year: e.year);
+                        final r = (meta?.rating ?? '').toString().trim();
+                        if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {
+                          setState(() => _doubanRatings[key] = r);
+                        }
+                      } catch (_) {}
+                    }));
+                    if (!mounted) return;
+                  }
+                }
+              '''
+              # 探测 mediaMeta 访问方式与 rating 字段
+              mm=read('lib/core/media_meta_service.dart') if pathlib.Path('lib/core/media_meta_service.dart').exists() else ''
+              print('mediaMeta in browse', 'mediaMeta' in s, 'rating field', bool(re.search(r'String\?? rating',mm)), 'score field', bool(re.search(r'String\?? score',mm)))
+              if 'mediaMeta' not in s:
+                  # 用 detail 同款: widget.sourceManager.mediaMeta 可能不存在,改用已有变量名探测
+                  m=re.search(r"(\w+)\.fetchMeta\(",s)
+                  print('fetchMeta receiver',m.group(1) if m else None)
+                  if m: method=method.replace('widget.sourceManager.mediaMeta',m.group(1))
+              if not re.search(r'String\?? rating',mm) and re.search(r'String\?? score',mm):
+                  method=method.replace('meta?.rating','meta?.score')
+              idx=s.find('@override')
+              if idx>=0: s=s[:idx]+method+'\n  '+s[idx:]
+              # 调用:每次 _items.addAll(x) 后回填
+              s,n=re.subn(r"(_items\.addAll\(([^)]+)\);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s)
+              print('backfill calls',n)
+              # PosterCard score 优先豆瓣回填
+              s,n=re.subn(r"score: item\.score,","score: item.score.trim().isNotEmpty ? item.score : (_doubanRatings['${item.name}|${item.year}'] ?? ''),",s)
+              print('poster score bind',n)
+              write(br,s)
+          # 测试更新:旧文案
+          for p in pathlib.Path('test').rglob('*.dart'):
+              t=p.read_text(encoding='utf-8'); o=t
+              t=t.replace('追剧热力图','追剧时光热力')
+              if t!=o: p.write_text(t,encoding='utf-8'); print('test upd',p)
+          # 新增回归测试(源码断言,避免构造复杂页面)
+          pathlib.Path('test/v1425_ui_test.dart').write_text('''import 'dart:io';
+          import 'package:flutter_test/flutter_test.dart';
+          void main() {
+            test('v1.4.25 UI 口径', () {
+              final poster = File('lib/ui/widgets/poster_card.dart').readAsStringSync();
+              expect(poster.contains('直连'), isFalse);
+              expect(poster.contains('豆瓣 '), isTrue);
+              final lib = File('lib/ui/pages/library_page.dart').readAsStringSync();
+              expect(lib.indexOf('_WatchFootprintCard('), lessThan(lib.indexOf('_WatchHeatmapCard(')));
+              expect(lib.contains('追剧足迹'), isTrue);
+              expect(lib.contains('追剧时光热力'), isTrue);
+              final player = File('lib/ui/pages/player_page.dart').readAsStringSync();
+              expect(player.contains('Icons.skip_previous'), isTrue);
+              expect(player.contains('Icons.skip_next'), isTrue);
+              expect(player.contains('更多功能'), isTrue);
+              final browse = File('lib/ui/pages/browse_page.dart').readAsStringSync();
+              expect(browse.contains('_backfillDoubanRatings'), isTrue);
+              expect(File('pubspec.yaml').readAsStringSync().contains('1.4.25+66'), isTrue);
+            });
+          }
+          ''',encoding='utf-8')
+          print('patch done')
+          PY
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter pub get
+      - run: dart format lib/ui/widgets/poster_card.dart lib/ui/pages/library_page.dart lib/ui/pages/player_page.dart lib/ui/pages/browse_page.dart test/v1425_ui_test.dart || true
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: 全量测试
+        run: flutter test
+      - name: 提交
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -A
+          git diff --cached --stat
+          git commit -m "v1.4.25 追剧左足迹右时光热力+主页海报豆瓣评分删直连+播放上下集对称更多收纳" || echo "nothing to commit"
+          git push origin HEAD:main
+  android:
+    needs: patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter pub get && flutter build apk --release --split-per-abi
+      - name: 包内回读并改名
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/OnlyYingShi-v1.4.25-android-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/OnlyYingShi-v1.4.25-android-armeabi-v7a.apk
+          python3 - <<'PY'
+          import zipfile,glob
+          for f in sorted(glob.glob('dist/*.apk')):
+              z=zipfile.ZipFile(f); names=z.namelist()
+              assert any(n.endswith('classes.dex') for n in names), f
+              assert any(n.startswith('lib/') for n in names), f
+              print(f, len(names), [n for n in names if n.startswith('lib/')][:3])
+          PY
+          ls -lh dist; sha256sum dist/*
+      - uses: actions/upload-artifact@v4
+        with: {name: android, path: dist/*}
+  windows:
+    needs: patch
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter config --enable-windows-desktop; flutter pub get; flutter build windows --release
+      - name: 打包回读
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/OnlyYingShi-v1.4.25-windows-x64.zip -Force
+          python -c "import zipfile; z=zipfile.ZipFile('dist/OnlyYingShi-v1.4.25-windows-x64.zip'); print(z.namelist()[:20]); assert any(n.endswith('.exe') for n in z.namelist())"
+          Get-ChildItem dist; Get-FileHash dist/* -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: dist/*}
+  apple:
+    needs: patch
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: flutter pub get && flutter build macos --release && flutter build ios --release --no-codesign
+      - name: 打包回读
+        run: |
+          mkdir -p dist Payload
+          APP=$(ls -d build/macos/Build/Products/Release/*.app | head -1); echo $APP
+          ditto -c -k --keepParent "$APP" dist/OnlyYingShi-v1.4.25-macos.zip
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry dist/OnlyYingShi-v1.4.25-ios-unsigned.ipa Payload
+          python3 - <<'PY'
+          import zipfile
+          for f in ['dist/OnlyYingShi-v1.4.25-macos.zip','dist/OnlyYingShi-v1.4.25-ios-unsigned.ipa']:
+              z=zipfile.ZipFile(f); print(f,len(z.namelist()),z.namelist()[:5])
+              assert any('Info.plist' in n for n in z.namelist())
+          PY
+          ls -lh dist; shasum -a 256 dist/*
+      - uses: actions/upload-artifact@v4
+        with: {name: apple, path: dist/*}
+  release:
+    needs: [android, windows, apple]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - name: 发行回读校验
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          ls -lh dist; sha256sum dist/* | tee dist/SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          ## v1.4.25
+          - 追剧:左卡追剧足迹,右卡追剧时光热力
+          - 主页海报:显示豆瓣评分,删除直连角标(网盘角标保留)
+          - 播放:上一集/下一集对称,次要功能收纳进更多
+          - 四端一起发行:Android / Windows / macOS / iOS(未签名 IPA,需自签),无 TV 版
+          - 已跑全量 flutter test + analyze,各包已做包内回读校验
+          EOF
+          gh release create v1.4.25 dist/* --repo ${{ github.repository }} --title "Only影视 v1.4.25" --notes-file notes.md || gh release upload v1.4.25 dist/* --repo ${{ github.repository }} --clobber
+          gh release view v1.4.25 --repo ${{ github.repository }} --json tagName,url,assets
