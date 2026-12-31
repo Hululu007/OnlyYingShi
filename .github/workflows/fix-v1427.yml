@@ -284,7 +284,7 @@ jobs:
                           }),
                         ],
                         '''
-          i=s.find(anchor)
+          i=s.find(anchor,s.find('搜索弹幕'))
           line_start=s.rfind('\n',0,i)+1
           s=s[:line_start]+section+s[line_start:]
           # player methods before danmaku sheet
