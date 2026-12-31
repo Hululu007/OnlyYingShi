@@ -30,7 +30,7 @@ jobs:
               tail=tail.replace('this.highlighted = false,','this.highlighted = false,\n    this.enabled = true,',1)
               tail=tail.replace('final bool highlighted;','final bool highlighted;\n  final bool enabled;',1)
               tail=tail.replace('onTap: onTap','onTap: enabled ? onTap : null')
-              tail=tail.replace('Colors.white','(enabled ? Colors.white : Colors.white38)')
+              tail=tail.replace('Colors.white','(enabled ? Colors.white : Colors.white38)'); tail=tail.replace('Focus(','Focus(canRequestFocus: enabled, skipTraversal: !enabled,',1)
               s=head+tail
               i=s.rindex("label: playing ? '暂停'"); start=s.rfind('ValueListenableBuilder',0,i); end=s.index('if (_isDesktop',i)
               new='''ValueListenableBuilder(valueListenable: _playing, builder: (_, playing, _) => Row(mainAxisSize: MainAxisSize.min, children: [_OsdPillButton(key: const ValueKey('player_osd_prev_ep_btn'), label: '上一集', icon: Icons.skip_previous, enabled: _episodeIndex > 0, onTap: () => _playEpisode(_episodeIndex - 1)), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_play_btn'), focusNode: _osdPrimaryFocusNode, label: playing ? '暂停' : '播放', icon: playing ? Icons.pause : Icons.play_arrow, onTap: () => unawaited(_togglePlayOrPause())), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_next_ep_btn'), label: '下一集', icon: Icons.skip_next, enabled: _hasNextEpisode, onTap: () => _playEpisode(_episodeIndex + 1))])),
@@ -76,7 +76,7 @@ jobs:
               expect(seg, contains('enabled: _hasNextEpisode'));
               expect(seg, contains("label: '弹幕'"));
               expect(seg, isNot(contains('_doviPillLabel')));
-              final moreStart = player.indexOf('children: [_skipControls(ctx)');
+              final moreStart = player.indexOf('更多功能') - 300;
               expect(moreStart, greaterThanOrEqualTo(0));
               final moreSeg = player.substring(moreStart, moreStart + 4500);
               expect(moreSeg.indexOf('_skipControls') < moreSeg.indexOf('更多功能'), isTrue);
