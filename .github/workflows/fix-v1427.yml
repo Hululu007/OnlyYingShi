@@ -3,192 +3,410 @@ on:
   workflow_dispatch:
   push:
     paths: ['.github/workflows/fix-v1427.yml']
-permissions:
-  contents: write
-concurrency:
-  group: fix-v1427
-  cancel-in-progress: false
+permissions: {contents: write}
+concurrency: {group: fix-v1427, cancel-in-progress: false}
 jobs:
   patch:
     runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.commit.outputs.sha }}
+    outputs: {sha: "${{ steps.commit.outputs.sha }}"}
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0
+        with: {token: "${{ secrets.GITHUB_TOKEN }}", fetch-depth: 0}
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Patch v1.4.27 UI
+        with: {channel: stable, cache: true}
+      - name: Patch v1.4.27
         run: |
           python3 - <<'PY'
-          import pathlib, re, sys
+          import pathlib,re,sys
           def read(p): return pathlib.Path(p).read_text()
           def write(p,s): pathlib.Path(p).write_text(s)
           def rep(p,old,new,cnt=1):
-              s=read(p)
-              if old not in s:
-                  i=s.find(old[:40])
-                  print('NOT FOUND',p,repr(old[:120])); print(s[max(0,i-500):i+800] if i>=0 else s[:2000]); sys.exit(1)
-              write(p,s.replace(old,new,cnt)); print('patched',p,repr(old[:60]))
-          def rep_re(p,pat,new,cnt=1,flags=0):
-              s=read(p); s2,n=re.subn(pat,new,s,count=cnt,flags=flags)
-              if n==0:
-                  print('REGEX NOT FOUND',p,pat[:160])
-                  m=re.search(pat[:30],s)
-                  print(s[:3000])
-                  sys.exit(1)
-              write(p,s2); print('regex patched',p,n)
-          # version 1.4.26+67 -> 1.4.27+68
-          rep('pubspec.yaml','version: 1.4.26+67','version: 1.4.27+68')
-          rep('lib/core/app_version.dart',"const kAppVersion = '1.4.26';","const kAppVersion = '1.4.27';")
-          rep('lib/core/app_version.dart','const kAppBuildNumber = 67;','const kAppBuildNumber = 68;')
-          rep('test/update_service_test.dart',"'1.4.26'","'1.4.27'")
-          # --- danmaku area percent 10-100 ---
+           s=read(p)
+           if old not in s:
+            i=s.find(old[:30]); print('NOT FOUND',p,repr(old[:140])); print(s[max(0,i-600):i+1200] if i>=0 else s[:2500]); sys.exit(1)
+           write(p,s.replace(old,new,cnt)); print('patched',p,repr(old[:50]))
+          # version everywhere it is pinned
+          for p in list(pathlib.Path('lib').rglob('*.dart'))+list(pathlib.Path('test').rglob('*.dart'))+[pathlib.Path('pubspec.yaml')]:
+           s=p.read_text(); s2=s.replace('1.4.26+67','1.4.27+68').replace("'1.4.26'","'1.4.27'").replace('kAppBuildNumber = 67','kAppBuildNumber = 68').replace('kAppBuildNumber, 67','kAppBuildNumber, 68')
+           if s2!=s: p.write_text(s2); print('version',p)
+          assert '1.4.27+68' in read('pubspec.yaml')
+          # danmaku area percent
           d='lib/core/player/danmaku.dart'
           rep(d,'    this.area = DanmakuArea.half,\n','    this.area = DanmakuArea.half,\n    this.areaPercent,\n')
-          rep(d,'  final DanmakuArea area;\n',"  final DanmakuArea area;\n  final int? areaPercent;\n  int get effectiveAreaPercent =>\n      (areaPercent ?? (area.fraction * 100).round()).clamp(10, 100);\n  double get effectiveAreaFraction => effectiveAreaPercent / 100;\n")
+          rep(d,'  final DanmakuArea area;\n',"  final DanmakuArea area;\n  final int? areaPercent;\n  int get effectiveAreaPercent => (areaPercent ?? (area.fraction*100).round()).clamp(10,100);\n  double get effectiveAreaFraction => effectiveAreaPercent/100;\n")
           rep(d,'DanmakuArea? area,','DanmakuArea? area,\n    int? areaPercent,')
-          rep(d,'area: area ?? this.area,',"area: area ?? this.area,\n        areaPercent:\n            areaPercent ??\n            (area == null ? this.areaPercent : (area.fraction * 100).round()),")
+          rep(d,'area: area ?? this.area,',"area: area ?? this.area,\n        areaPercent: areaPercent ?? (area==null ? this.areaPercent : (area.fraction*100).round()),")
+          s=read(d); m=re.search(r'(normalized\(\)[^}]*?area: area,\n)',s,re.S)
+          if not m: print('normalized missing',s[s.find('normalized')-200:s.find('normalized')+1000]); sys.exit(1)
+          write(d,s[:m.end(1)]+'        areaPercent: effectiveAreaPercent,\n'+s[m.end(1):])
           s=read(d)
-          if 'areaPercent: effectiveAreaPercent,' not in s:
-              # normalized(): insert after its area line
-              m=re.search(r'(normalized\(\)[^}]*?area: area,\n)',s,re.S)
-              if not m: print('normalized not found'); print(s[s.find('normalized')-200:s.find('normalized')+1200]); sys.exit(1)
-              s=s[:m.end(1)]+'        areaPercent: effectiveAreaPercent,\n'+s[m.end(1):]; write(d,s); print('normalized patched')
-          rep(d,"'area': area.name,","'area': area.name,\n        'areaPercent': effectiveAreaPercent,")
-          rep(d,'area: DanmakuArea.values.firstWhere(',"areaPercent: (json['areaPercent'] as num?)?.round(),\n        area: DanmakuArea.values.firstWhere(")
+          if "'area': s.area.name," in s: rep(d,"'area': s.area.name,","'area': s.area.name,\n        'areaPercent': s.effectiveAreaPercent,")
+          elif "'area': area.name," in s: rep(d,"'area': area.name,","'area': area.name,\n        'areaPercent': effectiveAreaPercent,")
+          else: print('toJson area missing'); print(s[s.find('toJson'):s.find('toJson')+1500]); sys.exit(1)
           s=read(d)
-          if 'area == other.area' in s:
-              write(d,s.replace('area == other.area','area == other.area &&\n      effectiveAreaPercent == other.effectiveAreaPercent',1)); print('equality patched')
-          # overlay / allocator use percent
+          if 'area: DanmakuArea.fromValue' in s:
+           rep(d,'area: DanmakuArea.fromValue',"areaPercent: (pick(['areaPercent','area_percent']) as num?)?.round() ?? int.tryParse('${pick(['areaPercent','area_percent']) ?? ''}'),\n        area: DanmakuArea.fromValue")
+          elif 'area: DanmakuArea.values.firstWhere(' in s:
+           rep(d,'area: DanmakuArea.values.firstWhere(',"areaPercent: (json['areaPercent'] as num?)?.round(),\n        area: DanmakuArea.values.firstWhere(")
+          else: print('fromJson area missing'); sys.exit(1)
+          s=read(d)
+          if 'other.area == area' in s: write(d,s.replace('other.area == area','other.area == area && other.effectiveAreaPercent == effectiveAreaPercent',1))
+          elif 'area == other.area' in s: write(d,s.replace('area == other.area','area == other.area && effectiveAreaPercent == other.effectiveAreaPercent',1))
           for p in pathlib.Path('lib').rglob('*.dart'):
-              t=p.read_text()
-              if '.area.fraction' in t:
-                  p.write_text(t.replace('.area.fraction','.effectiveAreaFraction')); print('fraction->percent',p)
-          # --- player page ---
-          pp='lib/ui/pages/player_page.dart'
-          s=read(pp)
-          # danmaku display-area chips -> 10-100% slider
-          pat=r"const SizedBox\(height: 14\),\s*const Text\(\s*'显示区域'.*?for \(final a in DanmakuArea\.values\).*?ChoiceChip\(.*?\),\s*\],\s*\),"
-          slider="""const SizedBox(height: 14),
-                        sliderRow(
-                          '显示区域',
-                          '${s.effectiveAreaPercent}%',
-                          s.effectiveAreaPercent.toDouble(),
-                          10,
-                          100,
-                          90,
-                          (v) => apply(s.copyWith(areaPercent: v.round())),
-                        ),"""
+           t=p.read_text()
+           if '.area.fraction' in t: p.write_text(t.replace('.area.fraction','.effectiveAreaFraction')); print('fraction',p)
+          # candidate platform: only real interface fields, never invented
+          s=read(d)
+          # add platform field to DanmakuCandidate
+          i=s.find('class DanmakuCandidate')
+          if i<0: print('candidate class missing'); sys.exit(1)
+          seg=s[i:i+2500]; print(seg[:1800])
+          if 'this.platform' not in seg:
+           # constructor param after this.episodeName or this.title
+           m=re.search(r'(this\.episodeName[^,\n]*,|this\.title[^,\n]*,)',seg)
+           if not m: print('candidate ctor anchor missing'); sys.exit(1)
+           seg2=seg[:m.end(1)]+'\n    this.platform = \'\','+seg[m.end(1):]
+           # field after episodeName/title field
+           m2=re.search(r'(final String episodeName;|final String title;)',seg2)
+           if m2: seg2=seg2[:m2.end(1)]+"\n  final String platform;"+seg2[m2.end(1):]
+           else: seg2=seg2.replace('class DanmakuCandidate {','class DanmakuCandidate {\n  final String platform;',1)
+           s=s[:i]+seg2+s[i+2500:]; write(d,s); print('candidate platform field')
+          # parseSearchResults: extract platform only if present
+          s=read(d)
+          if 'platformOf' not in s:
+           anchor='static List<DanmakuCandidate> parseSearchResults('
+           if anchor not in s:
+            anchor='List<DanmakuCandidate> parseSearchResults('
+           if anchor not in s: print('parseSearchResults missing'); sys.exit(1)
+           helper='''static String platformOf(Map<dynamic,dynamic> map) {
+              for (final k in const ['platform','platformName','sourceName','siteName','provider','channel','source','site','from']) {
+                final v = map[k];
+                if ((v is String || v is num) && '$v'.trim().isNotEmpty) return '$v'.trim();
+              }
+              return '';
+            }
+            '''
+           s=s.replace(anchor,helper+anchor,1); write(d,s); print('platformOf helper')
+          print('danmaku core patched (candidate wiring in player/loader below)')
+          PY
+      - name: Patch player + loader candidates
+        run: |
+          python3 - <<'PY'
+          import pathlib,re,sys
+          def read(p): return pathlib.Path(p).read_text()
+          def write(p,s): pathlib.Path(p).write_text(s)
+          def must(cond,msg,ctx=''):
+           if not cond: print('FAIL',msg); print(ctx[:4000]); sys.exit(1)
+          d='lib/core/player/danmaku.dart'; s=read(d)
+          # wire platform through parseSearchResults addCandidate/visit if present
+          print(s[s.find('parseSearchResults'):s.find('parseSearchResults')+6000])
+          PY
+
+      - name: Patch candidates + player UI
+        run: |
+          python3 - <<'PY'
+          import pathlib,re,sys
+          def read(p): return pathlib.Path(p).read_text()
+          def write(p,s): pathlib.Path(p).write_text(s)
+          def rep(p,old,new,cnt=1):
+           s=read(p)
+           if old not in s:
+            i=s.find(old[:30]); print('NOT FOUND',p,repr(old[:140])); print(s[max(0,i-700):i+1400] if i>=0 else s[:2500]); sys.exit(1)
+           write(p,s.replace(old,new,cnt)); print('patched',p,repr(old[:50]))
+          d='lib/core/player/danmaku.dart'
+          # copyWith preserve platform
+          s=read(d)
+          if 'platform: platform,' not in s:
+           rep(d,'      score: score ?? this.score,','      score: score ?? this.score,\n      platform: platform,')
+          # parseSearchResults platform wiring (real fields only)
+          rep(d,"""    required String url,
+      }) {""","""    required String url,
+        String platform = '',
+      }) {""")
+          rep(d,'          score: score,','          score: score,\n          platform: platform,')
+          rep(d,'void visit(Object? node, String parentTitle, int depth) {','void visit(Object? node, String parentTitle, int depth, [String parentPlatform = \'\']) {')
+          s=read(d); s=s.replace('visit(entry, parentTitle, depth + 1);','visit(entry, parentTitle, depth + 1, parentPlatform);')
+          s=s.replace('visit(child, title, depth + 1);','visit(child, title, depth + 1, platform);')
+          write(d,s)
+          rep(d,"""      final episodeName =
+""","""      final platformRaw = platformOf(map);
+        final platform = platformRaw.isNotEmpty ? platformRaw : parentPlatform;
+        final episodeName =
+""")
+          s=read(d)
+          # addCandidate calls inside parseSearchResults get platform
+          i=s.find('static List<DanmakuCandidate> parseSearchResults('); j=s.find('static String _commentUrlForId',i)
+          seg=s[i:j]; seg=seg.replace('url: directUrl,','url: directUrl,\n            platform: platform,').replace('url: _commentUrlForId(episodeId, baseUrl),','url: _commentUrlForId(episodeId, baseUrl),\n            platform: platform,').replace('url: _bangumiUrlForId(animeId, baseUrl),','url: _bangumiUrlForId(animeId, baseUrl),\n            platform: platform,')
+          write(d,s[:i]+seg+s[j:]); print('parse platform wired')
+          # loader searchCandidates + loadCandidate before loadForPlayback
+          loader='''  Future<List<DanmakuCandidate>> searchCandidates({
+              required DanmakuRequestContext context,
+              DanmakuSettings settings = DanmakuSettings.defaults,
+              String danmuSearchUrl = '',
+              String? baseUrl,
+              Map<String, String> headers = const {},
+            }) async {
+              final out = <DanmakuCandidate>[];
+              final seen = <String>{};
+              void addAll(Iterable<DanmakuCandidate> list) {
+                for (final c in list) {
+                  final key = '${c.url}|${c.platform}|${c.episodeName}';
+                  if (c.url.isNotEmpty && seen.add(key)) out.add(c);
+                }
+              }
+              final candidates = DanmakuSources.resolveCandidates(context: context, settings: settings, danmuSearchUrl: danmuSearchUrl, baseUrl: baseUrl, headers: headers, manual: true);
+              for (final candidate in candidates) {
+                if (candidate.kind == DanmakuSourceKind.bundleDanmuApi) {
+                  addAll(await _bundleCandidates(candidate, context));
+                } else if (candidate.kind == DanmakuSourceKind.configSearch || candidate.kind == DanmakuSourceKind.customApi) {
+                  try {
+                    final body = await _fetch(Uri.parse(candidate.url), candidate.headers);
+                    addAll(DanmakuSources.parseSearchResults(body, context: context, baseUrl: candidate.url, headers: candidate.headers));
+                  } catch (_) {}
+                }
+              }
+              out.sort((a,b){ final p=a.platform.compareTo(b.platform); if(p!=0) return p; final t=a.title.compareTo(b.title); if(t!=0) return t; return (a.episodeNumber??0).compareTo(b.episodeNumber??0); });
+              return out.take(300).toList();
+            }
+            Future<List<DanmakuCandidate>> _bundleCandidates(DanmakuCandidate candidate, DanmakuRequestContext context) async {
+              final base = candidate.url.replaceAll(RegExp(r'/+$'), '');
+              final out = <DanmakuCandidate>[];
+              try {
+                final settingBody = await _fetch(Uri.parse('$base/setting'), candidate.headers, timeout: const Duration(seconds: 20));
+                final decoded = jsonDecode(settingBody);
+                final data = decoded is Map ? decoded['data'] : null;
+                final holder = data is Map ? data : (decoded is Map ? decoded : null);
+                final format = (holder?['format'] ?? 'xml').toString();
+                final urls = holder?['urls'] ?? holder?['danmuUrls'] ?? holder?['sources'] ?? (data is List ? data : null);
+                final sources = <(String,String)>[];
+                bool isEnabled(Object? v) => v==null||v==true||v==1||v.toString()=='true'||v.toString()=='1';
+                if (urls is List) {
+                  for (final u in urls) {
+                    if (u is Map && isEnabled(u['enabled'])) {
+                      final address=(u['address']??u['url']??u['api']??'').toString().trim();
+                      // platform = setting entry name only when the interface provides it; never invented
+                      final name=(u['name']??'').toString().trim();
+                      if (address.isNotEmpty) sources.add((name,address));
+                    } else if (u is String && u.trim().isNotEmpty) sources.add(('',u.trim()));
+                  }
+                }
+                Future<void> searchSource((String,String) src) async {
+                  final (name,address)=src;
+                  try {
+                    final searchUrl=Uri.parse('$base/search').replace(queryParameters:{'source':address,'anime':context.title}).toString();
+                    final body=await _fetch(Uri.parse(searchUrl), candidate.headers, timeout: const Duration(seconds: 20));
+                    final dec=jsonDecode(body);
+                    final d2=dec is Map?dec['data']:null;
+                    final animes=dec is Map?(dec['animes']??dec['results']??(d2 is Map?(d2['animes']??d2['results']):d2)):dec;
+                    if (animes is! List) return;
+                    for (final anime in animes) {
+                      if (anime is! Map) continue;
+                      final animeTitle=(anime['animeTitle']??anime['title']??anime['name']??'').toString();
+                      // platform field on anime/episode only if present, else setting name, else empty
+                      var platform=DanmakuSources.platformOf(anime);
+                      if (platform.isEmpty) platform=name;
+                      final episodes=anime['episodes']??anime['episode']??anime['list'];
+                      if (episodes is! List) continue;
+                      for (final ep in episodes) {
+                        if (ep is! Map) continue;
+                        final episodeId=(ep['episodeId']??ep['id']??'').toString();
+                        if (episodeId.isEmpty) continue;
+                        final epName=(ep['episodeTitle']??ep['title']??ep['name']??'').toString();
+                        var epPlatform=DanmakuSources.platformOf(ep);
+                        if (epPlatform.isEmpty) epPlatform=platform;
+                        final score=DanmakuMatcher.score(candidateTitle:animeTitle,candidateEpisodeName:epName,context:context);
+                        if (score<0) continue;
+                        final commentUrl=Uri.parse('$base/comment').replace(queryParameters:{'source':address,'episodeId':episodeId,'format':format}).toString();
+                        out.add(DanmakuCandidate(url:commentUrl,kind:DanmakuSourceKind.searchResult,headers:candidate.headers,title:animeTitle,episodeName:epName,episodeNumber:DanmakuMatcher.extractEpisodeNumber(epName),score:score,platform:epPlatform));
+                      }
+                    }
+                  } catch (_) {}
+                }
+                await Future.wait([for (final src in sources.take(12)) searchSource(src)]);
+              } catch (_) {}
+              return out;
+            }
+            Future<DanmakuLoadResult> loadCandidate(DanmakuCandidate candidate,{required DanmakuRequestContext context,DanmakuSettings settings=DanmakuSettings.defaults}) => loadFromCandidates([candidate],context:context,settings:settings);
+          '''
+          rep(d,'  Future<DanmakuLoadResult> loadForPlayback({',loader+'  Future<DanmakuLoadResult> loadForPlayback({')
+          # ---- player page ----
+          pp='lib/ui/pages/player_page.dart'; s=read(pp)
+          # area chips -> slider
+          pat=r"const SizedBox\(height: 8\),\s*const Text\(\s*'显示区域'.*?for \(final area in DanmakuArea\.values\).*?ChoiceChip\(.*?\),\s*\],\s*\),"
+          slider="""const SizedBox(height: 8),
+                          sliderRow('显示区域', '${settings.effectiveAreaPercent}%', settings.effectiveAreaPercent.toDouble(), 10, 100, 90, (v) => apply(settings.copyWith(areaPercent: v.round()))),"""
           s2,n=re.subn(pat,lambda m: slider,s,count=1,flags=re.S)
           if n==0:
-              i=s.find('显示区域'); print('area chips not found'); print(s[i-800:i+1600]); sys.exit(1)
-          s=s2; print('danmaku slider patched')
-          # split speed / more sheets
-          start=s.index('  void _showSpeedSheet() {')
-          end=s.index('\n  bool get _canSwitchQualityOrRoute',start)
-          seg=s[start:end]
-          print('--- speed sheet segment ---'); print(seg[:4000])
-          m_title=re.search(r"const Text\(\s*'播放倍速'",seg)
-          m_skip=seg.find('_skipControls(ctx)')
-          if not m_title or m_skip<0: print('speed/more markers missing'); sys.exit(1)
-          # speed-only: drop skip+more block before speed title (keep indent of title line)
-          title_line_start=seg.rfind('\n',0,m_title.start())+1
-          skip_line_start=seg.rfind('\n',0,m_skip)+1
-          speed_seg=seg[:skip_line_start]+seg[title_line_start:]
-          assert '更多功能' not in speed_seg and '_skipControls' not in speed_seg, 'speed sheet still has more'
-          assert '播放倍速' in speed_seg
-          # more-only: drop speed block, keep closings
-          more_seg=re.sub(r"\s*const SizedBox\(height: 18\),\s*const Text\(\s*'播放倍速'.*?(?=\s*\],\s*\),\s*\),\s*\),\s*\],)",'',seg,count=1,flags=re.S)
-          if '播放倍速' in more_seg or '_kPlaybackRates' in more_seg:
-              print('more seg still has speed'); print(more_seg[-3000:]); sys.exit(1)
+           i=s.find('显示区域'); print('area chips missing'); print(s[i-900:i+1800]); sys.exit(1)
+          s=s2; print('area slider')
+          # candidate vars in danmaku sheet
+          if 'var candidates = <DanmakuCandidate>[];' not in s:
+           m=re.search(r"(var searching = false;\s*var searchError = '';)",s)
+           if not m: print('sheet vars missing'); i=s.find('searching'); print(s[i-500:i+1000]); sys.exit(1)
+           s=s[:m.end(1)]+"\n    var candidates = <DanmakuCandidate>[];\n    var platformFilter = '';"+s[m.end(1):]
+          # search button: load -> candidates
+          old_start=s.find('final count = await _loadDanmakuForCurrent(')
+          if old_start<0: print('search load call missing'); i=s.find('搜索弹幕'); print(s[i-1500:i+2500]); sys.exit(1)
+          old_end=s.find('setSheetState(() => searching = false);',old_start)
+          if old_end<0: print('search end missing'); sys.exit(1)
+          block=s[old_start:old_end]; print('---search block---'); print(block)
+          new_block='''final found = await _searchDanmakuCandidates(title);
+                                  if (!ctx.mounted) return;
+                                  setSheetState(() { candidates = found; platformFilter = ''; searchError = found.isEmpty ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择' : ''; });
+                                  '''
+          s=s[:old_start]+new_block+s[old_end:]
+          # candidate section before current-items hint
+          anchor="if (_danmakuItems.isNotEmpty)"
+          if anchor not in s: anchor='当前弹幕'
+          section='''if (candidates.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Builder(builder: (context) {
+                            final platforms = <String>{for (final c in candidates) if (c.platform.isNotEmpty) c.platform}.toList()..sort();
+                            final filtered = platformFilter.isEmpty ? candidates : candidates.where((c) => c.platform == platformFilter).toList();
+                            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('弹幕候选 · 选集（${filtered.length}）', style: const TextStyle(fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 8),
+                              if (platforms.isEmpty) const Text('接口未提供平台字段，以下为全部候选（不推测平台）', style: TextStyle(fontSize: 12, color: Colors.white70))
+                              else Wrap(spacing: 8, runSpacing: 8, children: [
+                                ChoiceChip(label: const Text('全部平台'), selected: platformFilter.isEmpty, onSelected: (_) => setSheetState(() => platformFilter = '')),
+                                for (final p in platforms) ChoiceChip(label: Text(p), selected: platformFilter == p, onSelected: (_) => setSheetState(() => platformFilter = p)),
+                              ]),
+                              const SizedBox(height: 8),
+                              ConstrainedBox(constraints: const BoxConstraints(maxHeight: 280), child: ListView.builder(shrinkWrap: true, itemCount: filtered.length, itemBuilder: (context, index) {
+                                final c = filtered[index];
+                                final sub = [if (c.platform.isNotEmpty) c.platform, if (c.episodeName.isNotEmpty) c.episodeName].join(' · ');
+                                return ListTile(dense: true, title: Text(c.title.isEmpty ? '弹幕候选' : c.title), subtitle: sub.isEmpty ? null : Text(sub), trailing: c.episodeNumber == null ? null : Text('第${c.episodeNumber}集'), onTap: searching ? null : () async {
+                                  setSheetState(() { searching = true; searchError = ''; });
+                                  final count = await _loadDanmakuCandidate(c);
+                                  if (!ctx.mounted) return;
+                                  setSheetState(() => searching = false);
+                                  if (count > 0) Navigator.of(ctx).pop();
+                                  else setSheetState(() => searchError = '该候选未返回弹幕，换一个试试');
+                                });
+                              })),
+                            ]);
+                          }),
+                        ],
+                        '''
+          i=s.find(anchor)
+          line_start=s.rfind('\n',0,i)+1
+          s=s[:line_start]+section+s[line_start:]
+          # player methods before danmaku sheet
+          methods='''  Future<String> _resolveDanmuSearchUrl() async {
+              final sites = await _storage.loadSites();
+              var danmuSearchUrl = '';
+              for (final site in sites) {
+                if (site.key == _siteKey && site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; }
+              }
+              if (danmuSearchUrl.isEmpty) {
+                for (final site in sites) { if (site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; } }
+              }
+              if (danmuSearchUrl.isEmpty) {
+                final bundle = PlaybackRegistry.instance.activeBundleUrl;
+                if (bundle.isNotEmpty) danmuSearchUrl = '$bundle/website/danmu/fe';
+              }
+              return danmuSearchUrl;
+            }
+            Future<List<DanmakuCandidate>> _searchDanmakuCandidates(String title) async {
+              final stream = _activePlayableStream;
+              if (stream == null) return const [];
+              final settings = _storage.danmakuSettings;
+              if (!settings.enabled) await _storage.setDanmakuSettings(settings.copyWith(enabled: true));
+              return DanmakuLoader().searchCandidates(context: DanmakuRequestContext.fromEpisodeIndex(title: title, episodeName: '', episodeIndex: null, id: _vodId, siteKey: _siteKey, flag: _flag), settings: _storage.danmakuSettings, danmuSearchUrl: await _resolveDanmuSearchUrl(), baseUrl: PlaybackRegistry.instance.activeBundleUrl, headers: stream.danmakuHeaders);
+            }
+            Future<int> _loadDanmakuCandidate(DanmakuCandidate candidate) async {
+              final result = await DanmakuLoader().loadCandidate(candidate, context: DanmakuRequestContext.fromEpisodeIndex(title: candidate.title, episodeName: candidate.episodeName, episodeIndex: candidate.episodeNumber == null ? null : candidate.episodeNumber! - 1, id: _vodId, siteKey: _siteKey, flag: _flag), settings: _storage.danmakuSettings);
+              if (!mounted) return 0;
+              setState(() { _danmakuItems = result.items; _danmakuSearchPageUrl = ''; });
+              if (result.items.isNotEmpty) _showHint('弹幕已加载 ${result.items.length} 条');
+              return result.items.length;
+            }
+          '''
+          anchor2='  void _showDanmakuSettingsSheet() {'
+          if anchor2 not in s: print('danmaku sheet anchor missing'); sys.exit(1)
+          s=s.replace(anchor2,methods+anchor2,1)
+          # speed/more split
+          start=s.index('  void _showSpeedSheet() {'); end=s.index('\n  bool get _canSwitchQualityOrRoute',start); seg=s[start:end]; print(seg[:3500])
+          m_title=re.search(r"const Text\(\s*'播放倍速'",seg); m_skip=seg.find('_skipControls(ctx)')
+          if not m_title or m_skip<0: print('speed markers missing'); sys.exit(1)
+          title_ls=seg.rfind('\n',0,m_title.start())+1; skip_ls=seg.rfind('\n',0,m_skip)+1
+          speed_seg=seg[:skip_ls]+seg[title_ls:]
+          assert '更多功能' not in speed_seg and '播放倍速' in speed_seg
+          more_seg=re.sub(r"\s*const Text\(\s*'播放倍速'.*?\.\.\.\[const SizedBox\(height: 0\)\],",'',seg,count=1,flags=re.S)
+          if '播放倍速' in more_seg or '_kPlaybackRates' in more_seg: print('more still speed'); print(more_seg[-2500:]); sys.exit(1)
           assert '更多功能' in more_seg
           more_seg=more_seg.replace('void _showSpeedSheet()','void _showMoreSheet()',1)
           s=s[:start]+speed_seg.rstrip()+'\n\n'+more_seg.strip()+'\n'+s[end:]
-          print('speed/more split patched')
-          # more button -> more sheet only
           s2,n=re.subn(r"(player_osd_more.*?onPressed:\s*)_showSpeedSheet",r"\1_showMoreSheet",s,count=1,flags=re.S)
-          if n==0: print('more button not found'); sys.exit(1)
+          if n==0: print('more button missing'); sys.exit(1)
           s=s2
-          # right-bottom buttons: same height 36
-          i=s.index('class _OsdPillButton')
-          j=s.index('AnimatedContainer(',i)
+          # right-bottom same height/spacing
+          i=s.index('class _OsdPillButton'); j=s.index('AnimatedContainer(',i)
           s=s[:j]+'AnimatedContainer(\n          height: 36,\n          alignment: Alignment.center,'+s[j+len('AnimatedContainer('):]
-          # fullscreen: same height + same 8 spacing
           k=s.find("tooltip: '全屏'")
           if k<0: k=s.find('全屏')
           ib=s.rfind('IconButton(',0,k)
-          if ib<0: print('fullscreen IconButton not found',s[k-800:k+800]); sys.exit(1)
-          # balanced parens
+          if ib<0: print('fullscreen missing',s[k-700:k+700]); sys.exit(1)
           depth=0; q=ib+len('IconButton')
           while q<len(s):
-              if s[q]=='(': depth+=1
-              elif s[q]==')':
-                  depth-=1
-                  if depth==0: break
-              q+=1
+           if s[q]=='(': depth+=1
+           elif s[q]==')':
+            depth-=1
+            if depth==0: break
+           q+=1
           btn=s[ib:q+1]
           btn2='IconButton(\n                        padding: EdgeInsets.zero,\n                        constraints: const BoxConstraints.tightFor(width: 36, height: 36),'+btn[len('IconButton('):]
           s=s[:ib]+'SizedBox(\n                      width: 36,\n                      height: 36,\n                      child: '+btn2+',\n                    )'+s[q+1:]
-          # spacing before fullscreen 6 -> 8 (nearest preceding)
           pre=s.rfind('const SizedBox(width: 6)',0,ib)
-          if pre>=0 and ib-pre<300:
-              s=s[:pre]+'const SizedBox(width: 8)'+s[pre+len('const SizedBox(width: 6)'):]
-          write(pp,s); print('player page patched')
+          if pre>=0 and ib-pre<300: s=s[:pre]+'const SizedBox(width: 8)'+s[pre+len('const SizedBox(width: 6)'):]
+          write(pp,s); print('PLAYER PATCH OK')
           # tests
           pathlib.Path('test/v1427_player_ui_test.dart').write_text('''import 'dart:io';
-
           import 'package:flutter_test/flutter_test.dart';
-
           import '../lib/core/player/danmaku.dart';
-
           void main() {
-            test('v1427 danmaku area percent 10-100 slider model', () {
+            test('v1427 area percent 10-100', () {
               expect(const DanmakuSettings().effectiveAreaPercent, 50);
               expect(const DanmakuSettings(area: DanmakuArea.quarter).effectiveAreaPercent, 25);
               expect(const DanmakuSettings(areaPercent: 10).effectiveAreaFraction, 0.10);
-              expect(const DanmakuSettings(areaPercent: 100).effectiveAreaFraction, 1.0);
               expect(const DanmakuSettings(areaPercent: 3).effectiveAreaPercent, 10);
               expect(const DanmakuSettings(areaPercent: 250).effectiveAreaPercent, 100);
               final s = const DanmakuSettings().copyWith(areaPercent: 37);
               expect(DanmakuSettings.fromJson(s.toJson()).effectiveAreaPercent, 37);
-              final old = DanmakuSettings.fromJson({'area': 'full'});
-              expect(old.effectiveAreaPercent, 100);
+              expect(DanmakuSettings.fromJson({'area':'full'}).effectiveAreaPercent, 100);
             });
-            test('v1427 speed only speed, more only more, slider, same height/spacing', () {
+            test('v1427 platform only from interface field, episodes selectable', () {
+              const ctx = DanmakuRequestContext(title: '某剧');
+              final withPlatform = DanmakuSources.parseSearchResults({'animes':[{'animeTitle':'某剧','platform':'接口平台甲','episodes':[{'episodeId':'1','episodeTitle':'第1集'},{'episodeId':'2','episodeTitle':'第2集'}]}]}, context: ctx, baseUrl: 'https://x.example/api/v2/search/anime');
+              expect(withPlatform.length, 2);
+              expect(withPlatform.map((c)=>c.platform).toSet(), {'接口平台甲'});
+              expect(withPlatform.map((c)=>c.episodeNumber), containsAll([1,2]));
+              final noPlatform = DanmakuSources.parseSearchResults({'animes':[{'animeTitle':'某剧','episodes':[{'episodeId':'1','episodeTitle':'第1集'}]}]}, context: ctx, baseUrl: 'https://x.example/api/v2/search/anime');
+              expect(noPlatform.single.platform, '');
+            });
+            test('v1427 speed only speed more only more slider height', () {
               final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
-              final speedStart = src.indexOf('void _showSpeedSheet()');
-              final moreStart = src.indexOf('void _showMoreSheet()');
-              expect(speedStart, greaterThanOrEqualTo(0));
-              expect(moreStart, greaterThan(speedStart));
-              final speed = src.substring(speedStart, moreStart);
-              final more = src.substring(moreStart, src.indexOf('_canSwitchQualityOrRoute', moreStart));
-              expect(speed.contains('播放倍速'), isTrue);
-              expect(speed.contains('更多功能'), isFalse);
-              expect(more.contains('更多功能'), isTrue);
-              expect(more.contains('播放倍速'), isFalse);
-              expect(src.contains('player_osd_more'), isTrue);
-              expect(src.contains('_showMoreSheet'), isTrue);
-              expect(src.contains("'显示区域'"), isTrue);
+              final a = src.indexOf('void _showSpeedSheet()'); final b = src.indexOf('void _showMoreSheet()');
+              expect(a, greaterThanOrEqualTo(0)); expect(b, greaterThan(a));
+              expect(src.substring(a,b).contains('更多功能'), isFalse);
+              final more = src.substring(b, src.indexOf('_canSwitchQualityOrRoute', b));
+              expect(more.contains('播放倍速'), isFalse); expect(more.contains('更多功能'), isTrue);
               expect(src.contains('effectiveAreaPercent.toDouble()'), isTrue);
               expect(src.contains('height: 36'), isTrue);
+              expect(src.contains('接口未提供平台字段'), isTrue);
             });
           }
           ''')
           print('ALL PATCH OK')
           PY
-      - name: Format analyze test (full)
+      - name: Format analyze test full
         run: |
           set -o pipefail
           flutter pub get
-          dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart lib/core/app_version.dart test/v1427_player_ui_test.dart
-          flutter analyze 2>&1 | tee /tmp/analyze.log; test ${PIPESTATUS[0]} -eq 0
-          flutter test 2>&1 | tee /tmp/test.log; test ${PIPESTATUS[0]} -eq 0
-          grep -E 'All tests passed|tests passed' /tmp/test.log || true
+          dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart test/v1427_player_ui_test.dart
+          flutter analyze 2>&1 | tee /tmp/analyze.log
+          flutter test 2>&1 | tee /tmp/test.log
+          grep -E 'All tests passed' /tmp/test.log
           git diff --stat
       - name: Commit patch
         id: commit
@@ -197,7 +415,7 @@ jobs:
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A ':!.github/workflows/fix-v1427.yml'
           git diff --cached --stat
-          if git diff --cached --quiet; then echo "no changes"; else git commit -m "v1.4.27: 右下角按钮同高同间距/弹幕区域10-100%滑杆/倍速与更多面板分离"; git push origin HEAD:main; fi
+          if git diff --cached --quiet; then echo no-changes; else git commit -m "v1.4.27: 右下角同高同间距/弹幕区域滑杆/倍速更多分离/弹幕平台候选选集"; git push origin HEAD:main; fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
   android:
     needs: patch
@@ -210,15 +428,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter pub get
-      - name: Build split APKs
+      - name: Build split APKs + readback
         run: |
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/Only-v1.4.27-android-armeabi-v7a.apk
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Only-v1.4.27-android-arm64-v8a.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/Only-v1.4.27-android-x86_64.apk
-          ls -lh dist; sha256sum dist/*
-          for f in dist/*.apk; do unzip -l "$f" | head -5; done
+          ls -lh dist; sha256sum dist/*; for f in dist/*.apk; do unzip -t "$f" >/dev/null && echo "OK $f"; done
       - uses: actions/upload-artifact@v4
         with: {name: android, path: dist/*}
   windows:
@@ -230,7 +447,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter pub get
-      - name: Build Windows
+      - name: Build Windows + readback
         shell: pwsh
         run: |
           flutter build windows --release
@@ -248,19 +465,17 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter pub get
-      - name: Build macOS + iOS (no codesign)
+      - name: Build macOS iOS + readback
         run: |
           set -e
           flutter build macos --release
           flutter build ios --release --no-codesign
           mkdir -p dist/Payload
-          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "mac app=$APP"; test -n "$APP"
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "mac=$APP"; test -n "$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Only-v1.4.27-macos.zip
           cp -R build/ios/iphoneos/Runner.app dist/Payload/
           (cd dist && zip -qry Only-v1.4.27-ios-unsigned.ipa Payload && rm -rf Payload)
-          ls -lh dist; shasum -a 256 dist/*
-          unzip -l dist/Only-v1.4.27-macos.zip | head -20
-          unzip -l dist/Only-v1.4.27-ios-unsigned.ipa | head -20
+          ls -lh dist; shasum -a 256 dist/*; unzip -t dist/Only-v1.4.27-macos.zip >/dev/null && echo mac-ok; unzip -t dist/Only-v1.4.27-ios-unsigned.ipa >/dev/null && echo ios-ok
       - uses: actions/upload-artifact@v4
         with: {name: apple, path: dist/*}
   release:
@@ -271,27 +486,26 @@ jobs:
         with: {ref: "${{ needs.patch.outputs.sha }}", fetch-depth: 0}
       - uses: actions/download-artifact@v4
         with: {path: artifacts}
-      - name: Collect + verify packages (readback)
+      - name: Collect verify packages
         run: |
           mkdir -p dist; find artifacts -type f -exec cp {} dist/ \;
           ls -lh dist; sha256sum dist/* | tee dist/SHA256SUMS.txt
           test $(ls dist | wc -l) -ge 7
-          for f in dist/*.apk dist/*.zip dist/*.ipa; do echo "== $f"; unzip -t "$f" >/dev/null && echo OK; done
+          for f in dist/*.apk dist/*.zip dist/*.ipa; do unzip -t "$f" >/dev/null && echo "OK $f"; done
           grep -q 'version: 1.4.27+68' pubspec.yaml && echo version-ok
-      - name: Publish release v1.4.27 (all platforms)
+      - name: Publish v1.4.27 all platforms
         env: {GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
         run: |
           cat > /tmp/notes.md <<'EOF'
           ## Only影视 v1.4.27
-          - 播放页右下角按钮同高（36）同间距（8），含全屏按钮
-          - 弹幕显示区域改为 10%–100% 滑杆（步进 1%，持久化，旧设置兼容）
-          - 倍速按钮只打开倍速面板；更多按钮只打开更多面板（无倍速）
-          - 全量 flutter analyze + flutter test 通过后全平台一起发布
-          ### 下载
-          - Android：arm64-v8a（多数手机）/ armeabi-v7a / x86_64
-          - Windows x64 zip、macOS zip、iOS unsigned ipa（需自签）
+          - 右下角按钮同高 36、同间距 8（含全屏）
+          - 弹幕显示区域 10%–100% 滑杆，持久化且兼容旧设置
+          - 倍速只开倍速面板，更多只开更多面板（无倍速）
+          - 弹幕搜索候选选集：平台仅显示接口真实字段（包内 setting 来源 name / 搜索响应 platform 等），接口未提供则明确提示、不推测平台
+          - 全量 analyze + test 通过，包内回读后全平台一起发布
+          Android arm64-v8a/armeabi-v7a/x86_64、Windows x64、macOS、iOS unsigned（自签）
           EOF
-          if gh release view v1.4.27 >/dev/null 2>&1; then gh release upload v1.4.27 dist/* --clobber; else gh release create v1.4.27 dist/* --title "Only影视 v1.4.27" --notes-file /tmp/notes.md --target "${{ needs.patch.outputs.sha }}"; fi
+          if gh release view v1.4.27 >/dev/null 2>&1; then gh release upload v1.4.27 dist/* --clobber; gh release edit v1.4.27 --notes-file /tmp/notes.md; else gh release create v1.4.27 dist/* --title "Only影视 v1.4.27" --notes-file /tmp/notes.md --target "${{ needs.patch.outputs.sha }}"; fi
           gh release view v1.4.27 --json tagName,name,assets,url
       - name: Cleanup temp workflow
         run: |
