@@ -8,8 +8,6 @@ concurrency: {group: fix-v1427, cancel-in-progress: false}
 jobs:
   patch:
     runs-on: ubuntu-latest
-    outputs:
-      sha: "${{ steps.commit.outputs.sha }}"
     steps:
       - uses: actions/checkout@v4
         with: {token: "${{ secrets.GITHUB_TOKEN }}", fetch-depth: 0}
@@ -423,7 +421,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: "${{ needs.patch.outputs.sha }}"}
+        with: {ref: "main"}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - uses: subosito/flutter-action@v2
@@ -444,7 +442,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: "${{ needs.patch.outputs.sha }}"}
+        with: {ref: "main"}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter pub get
@@ -462,7 +460,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: "${{ needs.patch.outputs.sha }}"}
+        with: {ref: "main"}
       - uses: subosito/flutter-action@v2
         with: {channel: stable, cache: true}
       - run: flutter pub get
@@ -484,7 +482,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: {ref: "${{ needs.patch.outputs.sha }}", fetch-depth: 0}
+        with: {ref: "main", fetch-depth: 0}
       - uses: actions/download-artifact@v4
         with: {path: artifacts}
       - name: Collect verify packages
@@ -506,7 +504,7 @@ jobs:
           - 全量 analyze + test 通过，包内回读后全平台一起发布
           Android arm64-v8a/armeabi-v7a/x86_64、Windows x64、macOS、iOS unsigned（自签）
           EOF
-          if gh release view v1.4.27 >/dev/null 2>&1; then gh release upload v1.4.27 dist/* --clobber; gh release edit v1.4.27 --notes-file /tmp/notes.md; else gh release create v1.4.27 dist/* --title "Only影视 v1.4.27" --notes-file /tmp/notes.md --target "${{ needs.patch.outputs.sha }}"; fi
+          if gh release view v1.4.27 >/dev/null 2>&1; then gh release upload v1.4.27 dist/* --clobber; gh release edit v1.4.27 --notes-file /tmp/notes.md; else gh release create v1.4.27 dist/* --title "Only影视 v1.4.27" --notes-file /tmp/notes.md --target "main"; fi
           gh release view v1.4.27 --json tagName,name,assets,url
       - name: Cleanup temp workflow
         run: |
