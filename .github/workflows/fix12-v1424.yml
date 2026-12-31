@@ -21,17 +21,13 @@ jobs:
           import pathlib, re
           p = pathlib.Path('test/tv_player_remote_control_test.dart')
           s = p.read_text(); orig = s
-          reps = [
-            ("// drawer -> aspect -> tracks", "// more -> drawer -> aspect -> tracks"),
-            ("// leftward count from drawer is unchanged).", "// leftward count from more is three)."),
-            ("    await _press(t, left);\n    await _press(t, left);\n    _focused('tracks');", "    await _press(t, left);\n    await _press(t, left);\n    await _press(t, left);\n    _focused('tracks');"),
-            ("    _focused('play_pause');\n    for (var i = 0; i < 10; i++) {", "    _focused('play_pause');\n    // Nine steps reach drawer; more is now after drawer.\n    for (var i = 0; i < 9; i++) {"),
-          ]
-          for a,b in reps:
-              assert a in s, a
-              s = s.replace(a,b,1)
-          assert s!=orig
-          p.write_text(s)
+          for a,b in [("// drawer -> aspect -> tracks","// more -> drawer -> aspect -> tracks"),("// leftward count from drawer is unchanged).","// leftward count from more is three).")]:
+              assert a in s, a; s=s.replace(a,b,1)
+          s,n=re.subn(r"await _press\(t, left\);\n(\s*)_focused\('tracks'\);", r"await _press(t, left);\n\g<1>await _press(t, left);\n\g<1>_focused('tracks');", s, count=1)
+          assert n==1, 'left press not patched'
+          s,n=re.subn(r"(_focused\('play_pause'\);\n)(\s*)for \(var i = 0; i < 10;", r"\g<1>\g<2>// Nine steps reach drawer; more is now after drawer.\n\g<2>for (var i = 0; i < 9;", s, count=1)
+          assert n==1, 'right loop not patched'
+          assert s!=orig; p.write_text(s)
           for fp in ['lib/ui/pages/player/player_page.dart','test/tv_player_remote_control_test.dart']:
               q=pathlib.Path(fp); t=q.read_text(); t2=re.sub(r'\n{3,}','\n\n',t); q.write_text(t2); print(fp,'blank residue cleaned',t!=t2)
           bare=0; shells=0; files=0; rows=[]
