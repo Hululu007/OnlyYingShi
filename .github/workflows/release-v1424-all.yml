@@ -67,7 +67,7 @@ jobs:
               else: continue
               shutil.copy(apk,dst); assert contains(dst), f'version not inside {dst}'; print('verified inside',dst)
           assert len(list(out.glob('*.apk')))==2
-          exe=find('aw/windows','only_yingshi.exe')[0]; win=out/'OnlyYingShi-Windows-x64-v1.4.24.zip'; zipdir(exe.parent,win)
+          exe=[p for p in find('aw/windows','*.exe') if p.name.lower()!='node.exe'][0]; print('windows exe',exe); win=out/'OnlyYingShi-Windows-x64-v1.4.24.zip'; zipdir(exe.parent,win)
           assert any(contains(f) for f in exe.parent.rglob('*') if f.is_file()), 'windows version not found'
           print('verified inside',win)
           if mode=='all':
