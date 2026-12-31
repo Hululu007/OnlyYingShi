@@ -1,0 +1,21 @@
+name: probe3-v1424
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe3-v1424.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: snippets
+        run: |
+          set +e
+          echo SEARCH-FUNCS; grep -n -E '^  (void|Future|Widget|bool|int|String|List|Stream|double) [_A-Za-z]' lib/ui/pages/search_page.dart
+          echo SEARCH-FIELDS; sed -n '1,140p' lib/ui/pages/search_page.dart
+          echo SEARCH-DOUBAN; grep -n -C 10 -i -E 'douban|poster|rating|score|meta' lib/ui/pages/search_page.dart | head -n 300
+          echo SEARCH-HEADER; grep -n -C 12 -E '正在搜索|_searching|_groups|_keyword' lib/ui/pages/search_page.dart | head -n 300
+          echo PLAYER-SHEET; grep -n -C 8 -E '_showSpeedSheet|片头|_skip' lib/ui/pages/player_page.dart | head -n 200
+          echo VODITEM; grep -rn -A 25 'class VodItem' lib | head -n 40
