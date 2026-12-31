@@ -233,7 +233,7 @@ void main() {
       await t.pumpAndSettle();
       await _press(t, LogicalKeyboardKey.contextMenu);
       _focused('play_pause');
-      for (var i = 0; i < 9; i++) {
+      for (var i = 0; i < 10; i++) {
         await _press(t, right);
       }
       await _press(t, ok);
