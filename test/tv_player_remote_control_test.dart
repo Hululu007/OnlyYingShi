@@ -209,13 +209,13 @@ void main() {
         'next_ep',
         'quality',
         'speed',
-        'more',
+        
         
         'danmaku', 'kernel',
         'dovi',
         'tracks',
         'aspect',
-        'drawer',
+        'drawer', 'more',
       ]) {
         await _press(t, right);
         _focused(id);

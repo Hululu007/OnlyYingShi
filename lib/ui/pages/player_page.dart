@@ -7128,7 +7128,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   onTap: _showSpeedSheet,
                                 ),
                                 const SizedBox(width: 8),
-          _OsdPillButton(key: const ValueKey('player_osd_more_btn'), label: '更多', onTap: _showSpeedSheet),
+          
           const SizedBox(width: 8),
                                 _OsdPillButton(
                                   key: const ValueKey('player_osd_danmaku_btn'),
@@ -7175,6 +7175,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 label: '选集',
                                 onTap: () => unawaited(_showEpisodeDrawer()),
                               ),
+            _OsdPillButton(key: const ValueKey('player_osd_more_btn'), label: '更多', onTap: _showSpeedSheet),
                               if (_isDesktop && !isTv) ...[
                                 const SizedBox(width: 6),
                                 IconButton(
