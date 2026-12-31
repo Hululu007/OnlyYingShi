@@ -246,13 +246,13 @@ jobs:
           old_end=s.find('icon: searching',old_start)
           if old_end<0: print('search end missing'); sys.exit(1)
           block=s[old_start:old_end]; print('---search block---'); print(block)
-          new_block='''final found = await _searchDanmakuCandidates(title);
+          new_block='''final found = await _searchDanmakuCandidates(_danmakuSearchTitleController.text);
                                   if (!ctx.mounted) return;
                                   setSheetState(() { searching = false; candidates = found; platformFilter = ''; searchError = found.isEmpty ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择' : null; });                                   },
                                   '''
           s=s[:old_start]+new_block+s[old_end:]
           # candidate section before current-items hint
-          anchor="if (_danmakuItems.isNotEmpty)"
+          anchor="if (searchError != null)"
           if anchor not in s: anchor='当前弹幕'
           section='''if (candidates.isNotEmpty) ...[
                           const SizedBox(height: 12),
