@@ -208,7 +208,7 @@ void main() {
       for (final id in [
         'next_ep',
         'quality',
-        'speed',
+        
         'more',
         'danmaku',
         'kernel',

@@ -5715,7 +5715,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '播放倍速',
+                  '更多设置',
                   style: TextStyle(
                     color: CupoColors.textPrimary,
                     fontSize: 16,
@@ -7034,99 +7034,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                     if (_episodeIndex > 0) ...[ _OsdPillButton(key: const ValueKey('player_osd_prev_ep_btn'), label: '上一集', onTap: () => _playEpisode(_episodeIndex - 1)), const SizedBox(width: 8), ],
           if (_hasNextEpisode)
-                      _OsdPillButton(
-                        key: const ValueKey('player_osd_next_ep_btn'),
-                        onTap: () => _playEpisode(_episodeIndex + 1),
-                        icon: Icons.skip_next_rounded,
-                        label: '下一集',
-                      ),
-                    if (_isDesktop && !isTv) ...[
-                      IconButton(
-                        onPressed: _toggleMute,
-                        icon: Icon(
-                          _volume <= 0.5
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                          size: 21,
-                          color: CupoColors.textPrimary,
-                        ),
-                        tooltip: '静音 (M)',
-                      ),
-                      SizedBox(
-                        width: MediaQuery.sizeOf(context).width >= 640
-                            ? 104
-                            : 56,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            activeTrackColor: CupoColors.red,
-                            inactiveTrackColor: Colors.white.withValues(
-                              alpha: 0.24,
-                            ),
-                            thumbColor: Colors.white,
-                            overlayColor: CupoColors.red.withValues(
-                              alpha: 0.18,
-                            ),
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6,
-                            ),
-                            overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 13,
-                            ),
-                          ),
-                          child: Slider(
-                            key: const ValueKey('player_osd_volume_slider'),
-                            value: _volume.clamp(0.0, _volumeMax.toDouble()),
-                            max: _volumeMax.toDouble(),
-                            onChanged: (v) {
-                              if (v > 0) _lastNonZeroVolume = v;
-                              unawaited(_setPlaybackVolume(v));
-                              _wakeOsd();
-                            },
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 40,
-                        child: Text(
-                          '${_volume.round()}%',
-                          key: const ValueKey('player_osd_volume_percent'),
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            color: _volume > 100
-                                ? CupoColors.red
-                                : CupoColors.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ...[
-                                if (_canSwitchQualityOrRoute) ...[
-                                  _OsdPillButton(
-                                    key: const ValueKey(
-                                      'player_osd_quality_btn',
-                                    ),
-                                    label: _variants.length > 1 ? '清晰度' : '线路',
-                                    onTap: _showQualityAndRouteSheet,
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                _OsdPillButton(
-                                  key: const ValueKey('player_osd_speed_btn'),
-                                  label: '${_speed}x',
-                                  onTap: _showSpeedSheet,
-                                ),
                                 const SizedBox(width: 8),
           _OsdPillButton(key: const ValueKey('player_osd_more_btn'), label: '更多', onTap: _showSpeedSheet),
           const SizedBox(width: 8),
