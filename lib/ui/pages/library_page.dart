@@ -677,6 +677,8 @@ class _GlassCard extends StatelessWidget {
 /// column-major from the oldest day (top-left) to today (bottom-right).
 /// Cells are intentionally not focus stops (70 D-Pad stops would trap TV
 /// navigation); each cell carries a tooltip/semantics label instead.
+double _heatLevelAlpha(int count) => switch (count) { 0 => 0.08, 1 => 0.32, 2 => 0.55, 3 => 0.78, _ => 1.0 };
+
 class _WatchHeatmapCard extends StatelessWidget {
   const _WatchHeatmapCard({required this.history, this.contentWidth});
 
@@ -792,8 +794,6 @@ class _WatchHeatmapCard extends StatelessWidget {
                         children: [
                           for (var col = 0; col < 10; col++) ...[
                             if (col > 0) const SizedBox(width: gap),
-double _heatLevelAlpha(int count) => switch (count) { 0 => 0.08, 1 => 0.32, 2 => 0.55, 3 => 0.78, _ => 1.0 };
-
                             _heatmapCell(
                               day: start.add(Duration(days: col * 7 + row)),
                               count: counts[col * 7 + row],

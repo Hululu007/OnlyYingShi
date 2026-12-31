@@ -1659,7 +1659,7 @@ class BrowsePageState extends State<BrowsePage>
                             SliverToBoxAdapter(
                               key: const ValueKey('browse_hero_backdrop'),
                               child: preview == null
-                                  ? SizedBox(height: heroHeight, child: DecoratedBox(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1E26), Color(0xFF0E1014)])), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Only影视', style: TextStyle(color: CupoColors.textPrimary, fontSize: 28, fontWeight: FontWeight.w800)), SizedBox(height: 8), Text('正在为你准备今日推荐…', style: TextStyle(color: CupoColors.textMuted, fontSize: 13))]))))
+                                  ? const SizedBox(height: 320, child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1E26), Color(0xFF0E1014)])), child: Center(child: Text('Only影视 · 正在为你准备今日推荐…', style: TextStyle(color: Color(0xFF9AA0AE), fontSize: 15)))))
                                   : CinemaBackdrop(
                                       title: preview.title,
                                       posterUrl: preview.posterUrl,
