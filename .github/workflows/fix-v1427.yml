@@ -243,12 +243,12 @@ jobs:
           # search button: load -> candidates
           old_start=s.find('final count = await _loadDanmakuForCurrent(')
           if old_start<0: print('search load call missing'); i=s.find('搜索弹幕'); print(s[i-1500:i+2500]); sys.exit(1)
-          old_end=s.find('setSheetState(() => searching = false);',old_start)
+          old_end=s.find('icon: searching',old_start)
           if old_end<0: print('search end missing'); sys.exit(1)
           block=s[old_start:old_end]; print('---search block---'); print(block)
           new_block='''final found = await _searchDanmakuCandidates(title);
                                   if (!ctx.mounted) return;
-                                  setSheetState(() { candidates = found; platformFilter = ''; searchError = found.isEmpty ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择' : ''; });
+                                  setSheetState(() { searching = false; candidates = found; platformFilter = ''; searchError = found.isEmpty ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择' : null; });                                   },
                                   '''
           s=s[:old_start]+new_block+s[old_end:]
           # candidate section before current-items hint
@@ -289,7 +289,7 @@ jobs:
           s=s[:line_start]+section+s[line_start:]
           # player methods before danmaku sheet
           methods='''  Future<String> _resolveDanmuSearchUrl() async {
-              final sites = await _storage.loadSites();
+              final sites = widget.sourceManager.sites;
               var danmuSearchUrl = '';
               for (final site in sites) {
                 if (site.key == _siteKey && site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; }
@@ -298,7 +298,7 @@ jobs:
                 for (final site in sites) { if (site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; } }
               }
               if (danmuSearchUrl.isEmpty) {
-                final bundle = PlaybackRegistry.instance.activeBundleUrl;
+                final bundle = widget.sourceManager.activeBundleUrl;
                 if (bundle.isNotEmpty) danmuSearchUrl = '$bundle/website/danmu/fe';
               }
               return danmuSearchUrl;
@@ -306,15 +306,15 @@ jobs:
             Future<List<DanmakuCandidate>> _searchDanmakuCandidates(String title) async {
               final stream = _activePlayableStream;
               if (stream == null) return const [];
-              final settings = _storage.danmakuSettings;
-              if (!settings.enabled) await _storage.setDanmakuSettings(settings.copyWith(enabled: true));
-              return DanmakuLoader().searchCandidates(context: DanmakuRequestContext.fromEpisodeIndex(title: title, episodeName: '', episodeIndex: null, id: _vodId, siteKey: _siteKey, flag: _flag), settings: _storage.danmakuSettings, danmuSearchUrl: await _resolveDanmuSearchUrl(), baseUrl: PlaybackRegistry.instance.activeBundleUrl, headers: stream.danmakuHeaders);
+              final settings = widget.sourceManager.storage.danmakuSettings;
+              if (!settings.enabled) await widget.sourceManager.storage.setDanmakuSettings(settings.copyWith(enabled: true));
+              return DanmakuLoader().searchCandidates(context: DanmakuRequestContext.fromEpisodeIndex(title: title, episodeName: '', episodeIndex: null, id: widget.vod.id, siteKey: widget.vod.siteKey, flag: _currentSource?.name ?? ''), settings: widget.sourceManager.storage.danmakuSettings, danmuSearchUrl: await _resolveDanmuSearchUrl(), baseUrl: widget.sourceManager.activeBundleUrl, headers: stream.danmakuHeaders);
             }
             Future<int> _loadDanmakuCandidate(DanmakuCandidate candidate) async {
-              final result = await DanmakuLoader().loadCandidate(candidate, context: DanmakuRequestContext.fromEpisodeIndex(title: candidate.title, episodeName: candidate.episodeName, episodeIndex: candidate.episodeNumber == null ? null : candidate.episodeNumber! - 1, id: _vodId, siteKey: _siteKey, flag: _flag), settings: _storage.danmakuSettings);
+              final result = await DanmakuLoader().loadCandidate(candidate, context: DanmakuRequestContext.fromEpisodeIndex(title: candidate.title, episodeName: candidate.episodeName, episodeIndex: candidate.episodeNumber == null ? null : candidate.episodeNumber! - 1, id: widget.vod.id, siteKey: widget.vod.siteKey, flag: _currentSource?.name ?? ''), settings: widget.sourceManager.storage.danmakuSettings);
               if (!mounted) return 0;
               setState(() { _danmakuItems = result.items; _danmakuSearchPageUrl = ''; });
-              if (result.items.isNotEmpty) _showHint('弹幕已加载 ${result.items.length} 条');
+              if (result.items.isNotEmpty) _showHudHint('弹幕已加载 ${result.items.length} 条');
               return result.items.length;
             }
           '''
@@ -333,10 +333,11 @@ jobs:
           assert '更多功能' in more_seg
           more_seg=more_seg.replace('void _showSpeedSheet()','void _showMoreSheet()',1)
           s=s[:start]+speed_seg.rstrip()+'\n\n'+more_seg.strip()+'\n'+s[end:]
-          s2,n=re.subn(r"(player_osd_more.*?onPressed:\s*)_showSpeedSheet",r"\1_showMoreSheet",s,count=1,flags=re.S)
+          s2,n=re.subn(r"(player_osd_more.*?onTap:\s*)_showSpeedSheet",r"\1_showMoreSheet",s,count=1,flags=re.S)
           if n==0: print('more button missing'); sys.exit(1)
           s=s2
-          # right-bottom same height/spacing
+          s=re.sub(r"(_OsdPillButton\(\s*key: const ValueKey\('player_osd_more_btn'\))",r"const SizedBox(width: 8),
+                      \1",s,count=1)           # right-bottom same height/spacing
           i=s.index('class _OsdPillButton'); j=s.index('AnimatedContainer(',i)
           s=s[:j]+'AnimatedContainer(\n          height: 36,\n          alignment: Alignment.center,'+s[j+len('AnimatedContainer('):]
           k=s.find("tooltip: '全屏'")
