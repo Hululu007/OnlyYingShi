@@ -7062,7 +7062,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       SizedBox(
                         width: MediaQuery.sizeOf(context).width >= 640
                             ? 104
-                            : 56,
+                            : 16,
                         child: SliderTheme(
                           data: SliderTheme.of(context).copyWith(
                             trackHeight: 3,
