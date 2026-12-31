@@ -123,13 +123,13 @@ jobs:
         with: {channel: stable, cache: true}
       - name: build
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
+          ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
+          ONLY_KEYSTORE_PATH: ${{ github.workspace }}/android/only-release.jks
+          # signing env above
         run: |
-          bash tool/ci_decode_assets.sh
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/only-release.jks
+          bash tool/decode_binary_assets.sh
+          openssl enc -d -aes-256-cbc -pbkdf2 -in android/only-release.jks.enc -out android/only-release.jks -pass pass:"$ONLY_SIGNING_PASSWORD"; bash tool/fetch_android_node.sh
           flutter pub get
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
           mkdir -p dist
@@ -156,11 +156,11 @@ jobs:
       - name: build
         shell: bash
         run: |
-          bash tool/ci_decode_assets.sh
+          bash tool/decode_binary_assets.sh
           flutter pub get
-          flutter build windows --release
+          bash tool/bundle_desktop_node.sh windows x64; flutter build windows --release
           mkdir -p dist
-          cd build/windows/x64/runner/Release && 7z a -tzip "$GITHUB_WORKSPACE/dist/OnlyYingShi-v1.4.26-windows-x64.zip" . >/dev/null && cd "$GITHUB_WORKSPACE"
+          cd build/windows/x64/runner/Release && python -m zipfile -c "$GITHUB_WORKSPACE/dist/OnlyYingShi-v1.4.26-windows-x64.zip" . >/dev/null && cd "$GITHUB_WORKSPACE"
           python -c "import zipfile; z=zipfile.ZipFile('dist/OnlyYingShi-v1.4.26-windows-x64.zip'); print(z.namelist()[:10]); assert any(n.lower().endswith('.exe') for n in z.namelist())"
       - uses: actions/upload-artifact@v4
         with: {name: windows, path: dist/*}
@@ -174,13 +174,13 @@ jobs:
         with: {channel: stable, cache: true}
       - name: build
         run: |
-          bash tool/ci_decode_assets.sh
+          bash tool/decode_binary_assets.sh
           flutter pub get
-          flutter build macos --release
+          bash tool/bundle_desktop_node.sh macos arm64; flutter build macos --release
           mkdir -p dist
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "$APP"
           ditto -c -k --keepParent "$APP" dist/OnlyYingShi-v1.4.26-macos.zip
-          flutter build ios --release --no-codesign
+          bash tool/bundle_desktop_node.sh ios arm64; flutter build ios --release --no-codesign
           mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry dist/OnlyYingShi-v1.4.26-ios.ipa Payload
           python3 - <<'PY'
