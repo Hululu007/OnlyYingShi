@@ -54,7 +54,7 @@ class SearchPage extends StatefulWidget {
 
 class SearchPageState extends State<SearchPage> {
   static const int _maxDoubanBackfillsPerSearch = 24;
-  static const int _maxDoubanBackfillConcurrency = 2;
+  static const int _maxDoubanBackfillConcurrency = 3;
   static const Duration _tvAutoSearchDebounceDuration = Duration(
     milliseconds: 350,
   );
@@ -573,7 +573,7 @@ class SearchPageState extends State<SearchPage> {
     while (_doubanInFlight < _maxDoubanBackfillConcurrency &&
         _doubanQueue.isNotEmpty) {
       final job = _doubanQueue.removeFirst();
-      if (!_posters.needsPoster(job.key)) continue;
+      if (!job.key.startsWith('score:') && !_posters.needsPoster(job.key)) continue;
       _doubanInFlight++;
       unawaited(
         widget.sourceManager.mediaMetaService
@@ -665,7 +665,8 @@ class SearchPageState extends State<SearchPage> {
       }
     }
     visible.sort((a, b) {
-      final byScore = b.score.compareTo(a.score);
+      if (_sortMode == 1) { final c = _ratingOf(b).compareTo(_ratingOf(a)); if (c != 0) return c; } else if (_sortMode == 2) { final c = (int.tryParse(b.chunk.items[b.offset].year) ?? 0).compareTo(int.tryParse(a.chunk.items[a.offset].year) ?? 0); if (c != 0) return c; }
+        final byScore = b.score.compareTo(a.score);
       if (byScore != 0) return byScore;
       final byGroup = (rankOf[a] ?? 0).compareTo(rankOf[b] ?? 0);
       if (byGroup != 0) return byGroup;
@@ -1678,7 +1679,7 @@ class SearchPageState extends State<SearchPage> {
                           title: item.title,
                           posterUrl: item.posterUrl,
                           remarks: item.remarks,
-                          score: (_doubanRatings[item.title]?.toStringAsFixed(1)) ?? item.score,
+                          score: (_doubanRatings[TitleCleaner.cleanTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,
                           siteBadge: item.siteName,
                           orangeRemarksBadge: true,
                           playSources: item.playSources,
@@ -2096,7 +2097,7 @@ class SearchPageState extends State<SearchPage> {
                           title: item.title,
                           posterUrl: item.posterUrl,
                           remarks: item.remarks,
-                          score: (_doubanRatings[item.title]?.toStringAsFixed(1)) ?? item.score,
+                          score: (_doubanRatings[TitleCleaner.cleanTitle(item.title)]?.toStringAsFixed(1)) ?? item.score,
                           siteBadge: item.siteName,
                           orangeRemarksBadge: true,
                           playSources: item.playSources,

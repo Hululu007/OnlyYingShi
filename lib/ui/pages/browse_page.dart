@@ -1789,7 +1789,6 @@ class BrowsePageState extends State<BrowsePage>
                                       remarks: item.remarks,
                                       score: item.score,
                                       playSources: item.playSources,
-                                          .isPanSiteKey(item.siteKey),
                                       onHighlight: () => _updatePreview(item),
                                       // 按站源类型：资讯站聚搜，片源站直进详情。
                                       onTap: () =>
