@@ -466,7 +466,7 @@ jobs:
         run: |
           set -e
           flutter build macos --release
-          flutter build ios --release --no-codesign
+          bash tool/fetch_ios_node.sh && flutter build ios --release --no-codesign
           mkdir -p dist/Payload
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "mac=$APP"; test -n "$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Only-v1.4.27-macos.zip
