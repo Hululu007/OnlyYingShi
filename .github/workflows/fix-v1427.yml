@@ -35,7 +35,7 @@ jobs:
           rep(d,'  final DanmakuArea area;\n',"  final DanmakuArea area;\n  final int? areaPercent;\n  int get effectiveAreaPercent => (areaPercent ?? (area.fraction*100).round()).clamp(10,100);\n  double get effectiveAreaFraction => effectiveAreaPercent/100;\n")
           rep(d,'DanmakuArea? area,','DanmakuArea? area,\n    int? areaPercent,')
           rep(d,'area: area ?? this.area,',"area: area ?? this.area,\n        areaPercent: areaPercent ?? (area==null ? this.areaPercent : (area.fraction*100).round()),")
-          s=read(d); m=re.search(r'(normalized\(\)[^}]*?area: area,\n)',s,re.S)
+          s=read(d); m=re.search(r'(normalized\(\) \{.*?area: area,\n)',s,re.S)
           if not m: print('normalized missing',s[s.find('normalized')-200:s.find('normalized')+1000]); sys.exit(1)
           write(d,s[:m.end(1)]+'        areaPercent: effectiveAreaPercent,\n'+s[m.end(1):])
           s=read(d)
