@@ -32,11 +32,11 @@ jobs:
               tail=tail.replace('onTap: onTap','onTap: enabled ? onTap : null')
               tail=tail.replace('Colors.white','(enabled ? Colors.white : Colors.white38)')
               s=head+tail
-              pat=re.compile(r"ValueListenableBuilder\(\s*valueListenable: _playing,.*?if \(_isDesktop",re.S)
+              i=s.index('player_osd_play_btn'); start=s.rfind('ValueListenableBuilder',0,i); end=s.index('if (_isDesktop',i)
               new='''ValueListenableBuilder(valueListenable: _playing, builder: (_, playing, _) => Row(mainAxisSize: MainAxisSize.min, children: [_OsdPillButton(key: const ValueKey('player_osd_prev_ep_btn'), label: '上一集', icon: Icons.skip_previous, enabled: _episodeIndex > 0, onTap: () => _playEpisode(_episodeIndex - 1)), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_play_btn'), focusNode: _osdPrimaryFocusNode, label: playing ? '暂停' : '播放', icon: playing ? Icons.pause : Icons.play_arrow, onTap: () => unawaited(_togglePlayOrPause())), const SizedBox(width: 8), _OsdPillButton(key: const ValueKey('player_osd_next_ep_btn'), label: '下一集', icon: Icons.skip_next, enabled: _hasNextEpisode, onTap: () => _playEpisode(_episodeIndex + 1))])),
                       const SizedBox(width: 8),
-                      if (_isDesktop'''
-              s2,n=pat.subn(new,s,count=1); assert n==1,'bottom-left not found'; s=s2
+                      '''
+              assert start>0 and end>start; s=s[:start]+new+s[end:]; print('bottom',start,end)
               pat2=re.compile(r"_OsdPillButton\(\s*key: const ValueKey\('player_osd_dovi_btn'\),\s*label: _doviPillLabel,.*?onTap: _cycleDoviMode,\s*\),",re.S)
               s2,n=pat2.subn("_OsdPillButton(key: const ValueKey('player_osd_danmaku_btn'), label: '弹幕', icon: Icons.chat_bubble_outline, onTap: _showDanmakuSettingsSheet),",s,count=1)
               assert n==1,'dovi pill not found'; s=s2
@@ -46,7 +46,7 @@ jobs:
               s2,n=pat3.subn(chips,s,count=1); assert n==1,'more chips not found'; s=s2
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
-              s2,n=re.subn(r"(?:\.\.\.\[)?\s*const SizedBox\(height: \d+\),\s*_skipControls\(\w+\)\]?,?",'',s,count=1)
+              j=s.index('更多功能'); seg2,n=re.subn(r"(?:\.\.\.\[)?\s*const SizedBox\(height: \d+\),\s*_skipControls\(\w+\)\]?,?",'',s[j:],count=1); s2=s[:j]+seg2
               s=s2; s=re.sub(r'(const SizedBox\(width: 8\),\s*){3,}','const SizedBox(width: 8), ',s); print('audit done',n)
               wr(pp,s)
               for f in glob.glob('lib/**/*.dart',recursive=True):
