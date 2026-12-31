@@ -2,12 +2,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 void main() {
-  test('v1.4.6 version sync', () {
-    expect(kAppVersion, '1.4.23');
-    expect(kAppBuildNumber, 64);
-    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.23+64'));
+  test('v1.4.24 version sync', () {
+    expect(kAppVersion, '1.4.24');
+    expect(kAppBuildNumber, 65);
+    expect(File('pubspec.yaml').readAsStringSync(), contains('version: 1.4.24+65'));
   });
-  test('track page calendar removed v1.4.8, watch+heatmap remain', () {
+  test('track page calendar removed v1.4.24, watch+heatmap remain', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
     expect(s.contains('_TrackingCalendarCard'), isFalse);
     expect(s, contains('_WatchTimeCard'));

@@ -8,13 +8,13 @@ import 'package:only_yingshi/ui/pages/library_page.dart';
 import 'package:only_yingshi/ui/theme/cupo_theme.dart';
 
 void main() {
-  test('v1.4.9 version sync', () {
-    expect(kAppVersion, '1.4.23');
-    expect(kAppBuildNumber, 64);
+  test('v1.4.24 version sync', () {
+    expect(kAppVersion, '1.4.24');
+    expect(kAppBuildNumber, 65);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.23+64'));
+        contains('version: 1.4.24+65'));
   });
-  test('v1.4.9 watch time + heatmap row/column wiring', () {
+  test('v1.4.24 watch time + heatmap row/column wiring', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
     expect(s.contains('library_watch_heatmap_row'), isTrue);
     expect(s.contains('library_watch_heatmap_column'), isTrue);
@@ -22,7 +22,7 @@ void main() {
     expect(s.contains('CrossAxisAlignment.stretch'), isTrue);
   });
 
-  test('v1.4.9 config center is complete, not only pan QR', () {
+  test('v1.4.24 config center is complete, not only pan QR', () {
     final page = File('lib/host/bundle_web_page.dart').readAsStringSync();
     expect(page.contains('config_center_section_'), isTrue);
     expect(page.contains('站源管理'), isTrue);
@@ -41,7 +41,7 @@ void main() {
     expect(File('lib/ui/shell/cupo_shell.dart').readAsStringSync()
         .contains('sourceManager: widget.sourceManager'), isTrue);
   });
-  test('v1.4.9 switch subscription cannot hang on update/home', () {
+  test('v1.4.24 switch subscription cannot hang on update/home', () {
     final s = File('lib/core/sources/source_manager.dart').readAsStringSync();
     final start = s.indexOf('Future<bool> switchSavedSubscription');
     final body = s.substring(start, start + 2600);
@@ -71,7 +71,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('v1.4.9 landscape: watch time and heatmap same row',
+  testWidgets('v1.4.24 landscape: watch time and heatmap same row',
       (tester) async {
     await pumpAt(tester, const Size(1400, 900));
     expect(find.byKey(const ValueKey('library_watch_heatmap_row')),
@@ -83,7 +83,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('v1.4.9 portrait: watch time above heatmap', (tester) async {
+  testWidgets('v1.4.24 portrait: watch time above heatmap', (tester) async {
     await pumpAt(tester, const Size(420, 900));
     expect(find.byKey(const ValueKey('library_watch_heatmap_column')),
         findsOneWidget);

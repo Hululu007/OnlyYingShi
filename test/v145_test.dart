@@ -5,11 +5,11 @@ import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
   test('v145 version sync', () {
-    expect(kAppVersion, '1.4.23');
-    expect(kAppBuildNumber, 64);
+    expect(kAppVersion, '1.4.24');
+    expect(kAppBuildNumber, 65);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.23+64'),
+      contains('version: 1.4.24+65'),
     );
   });
 

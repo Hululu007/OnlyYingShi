@@ -7,7 +7,7 @@ import 'package:only_yingshi/core/sources/subscription_loader.dart';
 import 'package:only_yingshi/ui/widgets/cupo_snackbar.dart';
 
 void main() {
-  test('v1.3.9 snackbar unified above floating bar, no raw SnackBar', () {
+  test('v1.4.24 snackbar unified above floating bar, no raw SnackBar', () {
     final helper = File('lib/ui/widgets/cupo_snackbar.dart').readAsStringSync();
     expect(helper.contains('viewPaddingOf'), isTrue);
     expect(helper.contains('safeBottom + 86'), isTrue);
@@ -39,7 +39,7 @@ void main() {
     );
   });
 
-  test('v1.3.9 switch cat source reloads homepage recommendation', () {
+  test('v1.4.24 switch cat source reloads homepage recommendation', () {
     final sm = File('lib/core/sources/source_manager.dart').readAsStringSync();
     final switchBody = sm.substring(sm.indexOf('switchSavedSubscription'));
     expect(switchBody.contains('await loadHome(forceRefresh: true)'), isTrue);
@@ -48,7 +48,7 @@ void main() {
     expect(browse.contains('_homeRetrySourceId'), isTrue);
   });
 
-  testWidgets('v1.3.9 toast margin above floating bar', (tester) async {
+  testWidgets('v1.4.24 toast margin above floating bar', (tester) async {
     Future<double> marginBottom(Size size) async {
       late BuildContext ctx;
       await tester.pumpWidget(
@@ -79,7 +79,7 @@ void main() {
     expect(await marginBottom(const Size(1280, 800)), 106); // unified
   });
 
-  test('v1.3.9 danmaku matching: bare ep, totals, season', () {
+  test('v1.4.24 danmaku matching: bare ep, totals, season', () {
     expect(DanmakuMatcher.extractEpisodeNumber('12集'), 12);
     expect(DanmakuMatcher.extractEpisodeNumber('第12期上'), 12);
     expect(DanmakuMatcher.extractEpisodeNumber('[03]'), 3);
@@ -110,7 +110,7 @@ void main() {
     expect(loader.contains('maxAttempts = 32'), isTrue);
   });
 
-  test('v1.3.9 cat source md5 parse + auto update wiring', () {
+  test('v1.4.24 cat source md5 parse + auto update wiring', () {
     const hash = 'd41d8cd98f00b204e9800998ecf8427e';
     expect(SubscriptionLoader.parseMd5Manifest(hash), hash);
     expect(SubscriptionLoader.parseMd5Manifest('${hash.toUpperCase()}  index.js'), hash);
@@ -125,13 +125,13 @@ void main() {
     expect(main.contains('Timer.periodic'), isTrue);
   });
 
-  test('v1.3.9 version sync', () {
+  test('v1.4.24 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.23+64'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.24+65'),
       isTrue,
     );
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.23'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 64'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.24'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 65'), isTrue);
   });
 }

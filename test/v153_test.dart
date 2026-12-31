@@ -9,16 +9,16 @@ import 'package:only_yingshi/core/player/danmaku.dart';
 import 'package:only_yingshi/core/update/update_service.dart';
 
 void main() {
-  test('v1.4.13 version sync', () {
-    expect(kAppVersion, '1.4.23');
-    expect(kAppBuildNumber, 64);
+  test('v1.4.24 version sync', () {
+    expect(kAppVersion, '1.4.24');
+    expect(kAppBuildNumber, 65);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.23+64'),
+      contains('version: 1.4.24+65'),
     );
   });
 
-  test('v1.4.13 about page has no CupO attribution, LICENSE kept', () {
+  test('v1.4.24 about page has no CupO attribution, LICENSE kept', () {
     final settings = File('lib/ui/pages/settings_page.dart').readAsStringSync();
     expect(settings, isNot(contains('二次开发')));
     expect(settings, contains('0 内置源，站源由用户自行导入'));
@@ -30,7 +30,7 @@ void main() {
     expect(license, contains('Copyright (c) 2026 CupO-X Contributors'));
   });
 
-  test('v1.4.13 bundle danmaku candidate before custom APIs', () {
+  test('v1.4.24 bundle danmaku candidate before custom APIs', () {
     final candidates = DanmakuSources.resolveCandidates(
       context: DanmakuRequestContext.fromEpisodeIndex(
         title: '美顺与长生',
@@ -49,7 +49,7 @@ void main() {
     );
   });
 
-  test('v1.4.13 bundle danmaku searches beyond first 4 sources', () async {
+  test('v1.4.24 bundle danmaku searches beyond first 4 sources', () async {
     // Working source is 6th; first five return no animes. Old
     // take(4) never reached it and manual search said 未搜到.
     final searched = <String>[];
@@ -108,7 +108,7 @@ void main() {
     expect(searched, isNot(contains('off')));
   });
 
-  test('v1.4.13 tolerant setting/search shapes + keyword fallback', () async {
+  test('v1.4.24 tolerant setting/search shapes + keyword fallback', () async {
     var searchCalls = 0;
     final loader = DanmakuLoader(
       fetcher: (url, headers) async {
@@ -158,7 +158,7 @@ void main() {
     expect(searchCalls, 2);
   });
 
-  test('v1.4.13 dead derived danmu page is not advertised', () async {
+  test('v1.4.24 dead derived danmu page is not advertised', () async {
     final loader = DanmakuLoader(
       fetcher: (url, headers) async => throw StateError('404 $url'),
     );
@@ -174,7 +174,7 @@ void main() {
     expect(result.searchPageUrl, isEmpty);
   });
 
-  test('v1.4.13 derivation + deep config search wired', () {
+  test('v1.4.24 derivation + deep config search wired', () {
     final sm = File('lib/core/sources/source_manager.dart').readAsStringSync();
     expect(sm, contains('Future<String> bundleDanmuSearchUrl()'));
     expect(sm, contains('/website/danmu/fe'));
@@ -185,7 +185,7 @@ void main() {
     expect(loader, contains('deepDanmuSearchUrl'));
   });
 
-  testWidgets('v1.4.13 unselected nav item has no white focus frame', (
+  testWidgets('v1.4.24 unselected nav item has no white focus frame', (
     tester,
   ) async {
     CupoFocusNavigationTracker.notePointerUse();
@@ -224,7 +224,7 @@ void main() {
     expect(focusedSeen['站源与订阅'], isFalse);
   });
 
-  testWidgets('v1.4.13 settings switcher top-anchors new content', (
+  testWidgets('v1.4.24 settings switcher top-anchors new content', (
     tester,
   ) async {
     Widget page(Widget child) => MaterialApp(

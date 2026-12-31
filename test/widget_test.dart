@@ -278,7 +278,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings_group_entry_0')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    // v1.3.3 三级菜单: subgroup list first, tap into 播放与内核.
+    // v1.4.24 三级菜单: subgroup list first, tap into 播放与内核.
     expect(
       find.byKey(const ValueKey('player_subgroup_kernel')),
       findsOneWidget,
@@ -364,7 +364,7 @@ void main() {
       final snapshotRect = tester.getRect(snapshotFinder.first);
       expect(snapshotRect.left, closeTo(currentRect.right, 1.0));
       expect(currentRect.intersect(snapshotRect).width, lessThanOrEqualTo(1.0));
-      // v1.3.0: no strip transform; capsule itself follows pills.
+      // v1.4.24: no strip transform; capsule itself follows pills.
       expect(
         find.byKey(const ValueKey('browse_category_strip_transform')),
         findsNothing,
@@ -1216,7 +1216,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
 
-      // v1.3.5: filter only via top-right toggle (no 筛选 tab).
+      // v1.4.24: filter only via top-right toggle (no 筛选 tab).
       await tester.tap(find.byKey(const ValueKey('browse_filter_toggle')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));

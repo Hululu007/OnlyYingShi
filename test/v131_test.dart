@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('v1.3.1 playback panels pop up centered and narrow', () {
+  test('v1.4.24 playback panels pop up centered and narrow', () {
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(src.contains('showModalBottomSheet'), isFalse);
     expect(src.contains('maxWidth: 380'), isTrue);
@@ -11,7 +11,7 @@ void main() {
     expect(src.contains('child: Center('), isTrue);
     expect('_showPlayerPanel<'.allMatches(src).length, greaterThanOrEqualTo(9));
   });
-  test('v1.3.1 danmaku API glass manager CRUD entry', () {
+  test('v1.4.24 danmaku API glass manager CRUD entry', () {
     final s = File('lib/ui/pages/settings_page.dart').readAsStringSync();
     expect(s.contains('_showDanmakuApiManager'), isTrue);
     expect(s.contains('showCupoGlassDialog<DanmakuApiSource>'), isTrue);

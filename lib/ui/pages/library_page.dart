@@ -751,7 +751,7 @@ class _WatchHeatmapCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               const Text(
-                '近 70 天 · 热力五档（0 / 1 / 2 / 3 / 4+ 部）',
+                '近 70 天 · 五档',
                 style: TextStyle(color: CupoColors.textMuted, fontSize: 12),
               ),
               const SizedBox(width: 8),

@@ -408,7 +408,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(candidates.map((c) => c.kind), [
         DanmakuSourceKind.playExtra,
         DanmakuSourceKind.danmuPush,
-        // v1.4.13: cat-source bundled danmaku before custom APIs
+        // v1.4.24: cat-source bundled danmaku before custom APIs
         // (猫源优先); custom APIs racing first could starve it.
         DanmakuSourceKind.bundleDanmuApi,
         DanmakuSourceKind.configSearchPage,
@@ -560,7 +560,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
     });
 
     test('search page config is reported, not fetched', () async {
-      // v1.4.3: the bundle API behind the page IS fetched
+      // v1.4.24: the bundle API behind the page IS fetched
       // (setting/search/comment); the HTML page itself never is,
       // and it stays reported as the manual fallback with the
       // keyword prefill the page actually reads.
@@ -983,7 +983,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
             DanmakuSourceKind.configSearchPage,
           ]),
         );
-        // v1.3.5: danmaku enabled means auto-load on entry; legacy autoLoad
+        // v1.4.24: danmaku enabled means auto-load on entry; legacy autoLoad
         // flag no longer gates candidates (no manual search required).
         expect(
           kinds(const DanmakuSettings(autoLoad: false, customApiUrl: custom)),

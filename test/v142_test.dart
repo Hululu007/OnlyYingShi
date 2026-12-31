@@ -8,10 +8,10 @@ import 'package:only_yingshi/ui/widgets/poster_card.dart';
 
 void main() {
   test('v142 version sync', () {
-    expect(kAppVersion, '1.4.23');
-    expect(kAppBuildNumber, 64);
+    expect(kAppVersion, '1.4.24');
+    expect(kAppBuildNumber, 65);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.23+64'));
+        contains('version: 1.4.24+65'));
   });
 
   test('parse page detection: webpage yes, direct hls no', () {
@@ -54,7 +54,7 @@ void main() {
     final sm = File('lib/core/sources/source_manager.dart').readAsStringSync();
     expect(sm, contains('looksLikeParsePageUrl(playRes.url)'));
     final lib = File('lib/ui/pages/library_page.dart').readAsStringSync();
-    expect(lib.contains('_TrackingCalendarCard'), isFalse); // v1.4.8 calendar removed
+    expect(lib.contains('_TrackingCalendarCard'), isFalse); // v1.4.24 calendar removed
     expect(lib.contains('GridView.builder(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(), gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:7'), isFalse);
   });
 }
