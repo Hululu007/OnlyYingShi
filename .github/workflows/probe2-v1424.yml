@@ -1,0 +1,27 @@
+name: probe2-v1424
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe2-v1424.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: snippets
+        run: |
+          set +e
+          echo ====SEARCH-FIELDS====; grep -n -E '^  [A-Za-z_].*(_items|_results|_filtered|_keyword|_query|_loading|_searched|_sort)' lib/ui/pages/search_page.dart | head -n 80
+          echo ====SEARCH-SCORE====; grep -n -C 6 -E 'score|douban|PosterCard|fetchMeta|rating' lib/ui/pages/search_page.dart | head -n 220
+          echo ====SEARCH-RUN====; grep -n -C 14 -E 'Future<void> _search|_runSearch|searchAll|_doSearch' lib/ui/pages/search_page.dart | head -n 220
+          echo ====SEARCH-HEADER====; grep -n -C 10 -E '搜索结果|条结果|共.*条|_filtered|_items\.length' lib/ui/pages/search_page.dart | head -n 220
+          echo ====META====; grep -rn -E 'class MediaMeta|fetchMeta' lib | head -n 40
+          echo ====VOD====; grep -rn -A 30 'class VodItem' lib | head -n 60
+          echo ====PLAYER-SHEET====; grep -n -C 12 -E '片头|_showSpeedSheet|倍速' lib/ui/pages/player_page.dart | head -n 260
+          echo ====LIBRARY-HEAT====; sed -n '760,870p' lib/ui/pages/library_page.dart
+          echo ====RENAME-REFS====; grep -rn -E '观影时光|观影热力|观影足迹' lib test README.md docs 2>/dev/null | head -n 80
+          echo ====BROWSE-HERO====; grep -n -C 6 'heroHeight' lib/ui/pages/browse_page.dart | head -n 80
+          echo ====FLUTTER-YML====; cat .github/workflows/flutter.yml
+          echo ====APPLE-YML====; cat .github/workflows/flutter-macos-ios.yml
