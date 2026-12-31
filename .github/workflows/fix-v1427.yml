@@ -230,14 +230,14 @@ jobs:
           # area chips -> slider
           pat=r"const SizedBox\(height: 8\),\s*const Text\(\s*'显示区域'.*?for \(final area in DanmakuArea\.values\).*?ChoiceChip\(.*?\),\s*\],\s*\),"
           slider="""const SizedBox(height: 8),
-                          sliderRow('显示区域', '${settings.effectiveAreaPercent}%', settings.effectiveAreaPercent.toDouble(), 10, 100, 90, (v) => apply(settings.copyWith(areaPercent: v.round()))),"""
+                          sliderRow('显示区域', '${s.effectiveAreaPercent}%', s.effectiveAreaPercent.toDouble(), 10, 100, 90, (v) => apply(s.copyWith(areaPercent: v.round()))),"""
           s2,n=re.subn(pat,lambda m: slider,s,count=1,flags=re.S)
           if n==0:
            i=s.find('显示区域'); print('area chips missing'); print(s[i-900:i+1800]); sys.exit(1)
           s=s2; print('area slider')
           # candidate vars in danmaku sheet
           if 'var candidates = <DanmakuCandidate>[];' not in s:
-           m=re.search(r"(var searching = false;\s*var searchError = '';)",s)
+           m=re.search(r"(var searching = false;\s*String\? searchError;)",s)
            if not m: print('sheet vars missing'); i=s.find('searching'); print(s[i-500:i+1000]); sys.exit(1)
            s=s[:m.end(1)]+"\n    var candidates = <DanmakuCandidate>[];\n    var platformFilter = '';"+s[m.end(1):]
           # search button: load -> candidates
