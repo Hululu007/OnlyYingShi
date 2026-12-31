@@ -21,7 +21,7 @@ jobs:
           def rep_re(p,pat,new):
               s=read(p); s2,n=re.subn(pat,new,s,flags=re.M); print(p,pat[:50],n); write(p,s2)
           rep('pubspec.yaml','1.4.24+65','1.4.25+66')
-          rep('README.md','v1.4.24','v1.4.25')
+          rep('README.md','v1.4.24','v1.4.25'); [p.write_text(p.read_text(encoding='utf-8').replace('1.4.24','1.4.25').replace('1424','1425'),encoding='utf-8') for p in pathlib.Path('docs').rglob('*.md')]
           for p in pathlib.Path('lib').rglob('*.dart'):
               s=p.read_text(encoding='utf-8')
               if '1.4.24' in s: p.write_text(s.replace('1.4.24','1.4.25'),encoding='utf-8'); print('ver',p)
@@ -68,7 +68,7 @@ jobs:
                   if not found: break
           print('removed',removed)
           if removed and '更多功能' not in s:
-              chips="ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),ActionChip(label: Text('音轨字幕'), onPressed: () { Navigator.of(context).pop(); _showTracksDialog(); }),"
+              chips="ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),ActionChip(label: Text('音轨'), onPressed: () { Navigator.of(context).pop(); _showTracksDialog(); }),"
               inject="Text('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: ["+chips+"] ), "
               idx=s.find('Future<void> _showSpeedSheet')
               pos=s.find('children: [',idx if idx>=0 else 0)+11; print('chips pos',idx,pos)
@@ -97,7 +97,7 @@ jobs:
               write(br,s)
           for p in pathlib.Path('test').rglob('*.dart'):
               t=p.read_text(encoding='utf-8')
-              if '追剧热力图' in t: p.write_text(t.replace('追剧热力图','追剧时光热力'),encoding='utf-8'); print('test',p)
+              t2=t.replace('1.4.24','1.4.25').replace('1424','1425').replace("find.text('追剧时光')","find.text('追剧足迹')").replace('追剧热力图','追剧时光热力').replace("expect(find.text('直连'), findsOneWidget);","expect(find.text('直连'), findsNothing);").replace("find.text('8.5')","find.text('豆瓣 8.5')"); p.write_text(t2,encoding='utf-8') if t2!=t else None; print('test',p) if t2!=t else None
           tl=["import 'dart:io';","import 'package:flutter_test/flutter_test.dart';","void main() {","  test('v1425 UI', () {","    final poster = File('lib/ui/widgets/poster_card.dart').readAsStringSync();","    expect(poster.contains('直连'), isFalse);","    expect(poster.contains('豆瓣 '), isTrue);","    final lib = File('lib/ui/pages/library_page.dart').readAsStringSync();","    expect(lib.indexOf('_WatchFootprintCard('), lessThan(lib.indexOf('_WatchHeatmapCard(')));","    expect(lib.contains('追剧足迹'), isTrue);","    expect(lib.contains('追剧时光热力'), isTrue);","    final player = File('lib/ui/pages/player_page.dart').readAsStringSync();","    expect(player.contains('Icons.skip_previous'), isTrue);","    expect(player.contains('Icons.skip_next'), isTrue);","    expect(player.contains('更多功能'), isTrue);","    expect(File('lib/ui/pages/browse_page.dart').readAsStringSync().contains('_backfillDoubanRatings'), isTrue);","    expect(File('pubspec.yaml').readAsStringSync().contains('1.4.25+66'), isTrue);","  });","}"]
           pathlib.Path('test/v1425_ui_test.dart').write_text(NL.join(tl)+NL,encoding='utf-8')
           print('patch done')
