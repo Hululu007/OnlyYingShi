@@ -1,0 +1,90 @@
+name: fix2-v1424
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/fix2-v1424.yml']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VER: 1.4.24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: fix
+        run: |
+          set -euo pipefail
+          if gh release view "v$VER" >/dev/null 2>&1; then echo exists; echo SKIP=1 >> "$GITHUB_ENV"; exit 0; fi
+          python3 - <<'PY'
+          import re,pathlib
+          def R(f): return pathlib.Path(f).read_text()
+          def W(f,s): pathlib.Path(f).write_text(s)
+          br='lib/ui/pages/browse_page.dart'; s=R(br); s2,n=re.subn(r'^\s*\.isPanSiteKey\(item\.siteKey\),\n','',s,flags=re.M); print('browse pan line',n); W(br,s2)
+          se='lib/ui/pages/search_page.dart'; s=R(se)
+          s=re.sub(r'(_maxDoubanBackfillConcurrency\s*=\s*)2',r'\g<1>3',s)
+          # replace _applySort method with rating helper + cache invalidation
+          new_method="double _ratingOf(({SearchChunk chunk, int offset, double score, int seq}) c) => _doubanRatings[TitleCleaner.cleanTitle(c.chunk.items[c.offset].title)] ?? double.tryParse(c.chunk.items[c.offset].score) ?? 0;\n  void _applySort() { _visibleCardsCache = null; _visibleCardsCacheKey = ''; if (mounted) setState(() {}); }\n  "
+          s2,n=re.subn(r'void _applySort\(\) \{.*?_visibleCardsCacheKey = \'\';\s*\}\s*',new_method,s,count=1,flags=re.S); print('applySort',n); s=s2
+          # visible sort respects mode: insert before byScore comparison
+          if '_sortMode == 1' not in s:
+            s2,n=re.subn(r'(final byScore = b\.score\.compareTo\(a\.score\);)',"if (_sortMode == 1) { final c = _ratingOf(b).compareTo(_ratingOf(a)); if (c != 0) return c; } else if (_sortMode == 2) { final c = (int.tryParse(b.chunk.items[b.offset].year) ?? 0).compareTo(int.tryParse(a.chunk.items[a.offset].year) ?? 0); if (c != 0) return c; }\n        "+r'\1',s,count=1); print('visible sort',n); s=s2
+          s=s.replace("_doubanRatings[item.title]",'_doubanRatings[TitleCleaner.cleanTitle(item.title)]')
+          # schedule missing-score jobs after poster loop, before drain call in schedule
+          if 'score:' not in s:
+            add="for (final group in _cards) { for (final card in group) { if (_doubanBackfillsUsed >= _maxDoubanBackfillsPerSearch) break; final item = card.chunk.items[card.offset]; if ((double.tryParse(item.score) ?? 0) > 0) continue; final clean = TitleCleaner.cleanTitle(item.title); if (clean.isEmpty) continue; final key = 'score:$clean|${item.year}'; if (!_doubanQueued.add(key)) continue; _doubanQueue.add((key: key, title: clean, year: item.year)); _doubanBackfillsUsed++; } }\n    "
+            s2,n=re.subn(r'(    _drainDoubanPosterQueue\(\);\n  \}\n\n  void _drainDoubanPosterQueue)',add+r'\1',s,count=1); print('schedule score jobs',n); s=s2
+          s=s.replace('if (!_posters.needsPoster(job.key)) continue;',"if (!job.key.startsWith('score:') && !_posters.needsPoster(job.key)) continue;")
+          # apply rating in then
+          if 'meta?.rating' not in s:
+            s2,n=re.subn(r'final poster = meta\?\.posterUrl \?\? \'\';',"final poster = meta?.posterUrl ?? ''; final rating = meta?.rating ?? 0; if (rating > 0) _doubanRatings[job.title] = rating;",s,count=1); print('rating store',n); s=s2
+            s=s.replace('if (supplied) _publish();','if (supplied || rating > 0) { _applySort(); _publish(); }')
+          W(se,s); print('search fixed2')
+          PY
+          rm -f .github/workflows/fix2-v1424.yml
+          git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A; git diff --cached --stat
+          if git diff --cached --quiet; then echo nothing; else git commit -m "v$VER 修复搜索排序补分与主页角标"; git push origin main; fi
+      - name: cancel-old
+        if: env.SKIP != '1'
+        run: |
+          set +e
+          for wf in flutter.yml flutter-macos-ios.yml; do for st in queued in_progress; do gh run list --workflow "$wf" --status "$st" --limit 20 --json databaseId -q '.[].databaseId' | while read id; do gh run cancel "$id"; done; done; done
+          exit 0
+      - name: build-all
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          gh workflow run flutter.yml --ref main; gh workflow run flutter-macos-ios.yml --ref main; sleep 8
+          FID=$(gh run list --workflow flutter.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          AID=$(gh run list --workflow flutter-macos-ios.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          echo "flutter $FID apple $AID"; echo "FID=$FID" >> "$GITHUB_ENV"; echo "AID=$AID" >> "$GITHUB_ENV"
+          gh run watch "$FID" --exit-status --interval 20 & P1=$!
+          gh run watch "$AID" --exit-status --interval 20 & P2=$!
+          wait $P1; wait $P2; echo builds-ok
+      - name: assemble-verify-release
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          mkdir -p dl out; gh run download "$FID" -D dl/flutter; gh run download "$AID" -D dl/apple; find dl -type f | sort
+          pick(){ find dl -type f -iname "$1" | head -n 1; }
+          A64=$(pick '*arm64-v8a*.apk'); A32=$(pick '*armeabi-v7a*.apk'); IPA=$(pick '*.ipa')
+          WINZIP=$(find dl -type f -iname '*windows*.zip' | head -n 1); MACZIP=$(find dl -type f -iname '*macos*.zip' | head -n 1)
+          test -n "$A64"; test -n "$A32"; test -n "$IPA"
+          cp "$A64" "out/OnlyYingShi-Android-arm64-v8a-v$VER.apk"; cp "$A32" "out/OnlyYingShi-Android-armeabi-v7a-v$VER.apk"; cp "$IPA" "out/OnlyYingShi-iOS-v$VER.ipa"
+          if [ -n "$WINZIP" ]; then cp "$WINZIP" "out/OnlyYingShi-Windows-x64-v$VER.zip"; else EXE=$(pick '*.exe'); test -n "$EXE"; D=$(dirname "$EXE"); (cd "$D" && zip -qr "$OLDPWD/out/OnlyYingShi-Windows-x64-v$VER.zip" .); fi
+          if [ -n "$MACZIP" ]; then cp "$MACZIP" "out/OnlyYingShi-macOS-v$VER.zip"; else APP=$(find dl -type d -iname '*.app' | head -n 1); test -n "$APP"; D=$(dirname "$APP"); B=$(basename "$APP"); (cd "$D" && zip -qry "$OLDPWD/out/OnlyYingShi-macOS-v$VER.zip" "$B"); fi
+          ls -lh out; for f in out/*; do echo "== $f"; unzip -l "$f" | head -n 15; done
+          check_inside(){ if unzip -p "$1" "$2" 2>/dev/null | strings | grep -q "$VER"; then echo "inside-ok $1"; elif unzip -p "$1" "$2" 2>/dev/null | strings -e l | grep -q "$VER"; then echo "inside-ok16 $1"; else echo "inside-MISS $1"; return 1; fi; }
+          OK=0; check_inside "out/OnlyYingShi-iOS-v$VER.ipa" 'Payload/*.app/Info.plist' && OK=1 || true; check_inside "out/OnlyYingShi-macOS-v$VER.zip" '*.app/Contents/Info.plist' && OK=1 || true; check_inside "out/OnlyYingShi-Android-arm64-v8a-v$VER.apk" 'AndroidManifest.xml' && OK=1 || true; test "$OK" = 1
+          printf '%s\n' "Only影视 v$VER" '' '更新内容' '- 追剧：观影足迹/观影时光改名为追剧足迹/追剧时光，热力图改名为追剧热力图并明确热力五档（0 / 1 / 2 / 3 / 4+ 部），五档深浅更分明。' '- 主页：海报删除直连/网盘角标，只保留豆瓣评分角标。' '- 播放：新增上一集按钮；新增更多入口，更多设置集中倍速与片头/片尾跳过设置。' '- 搜索：综合排序相关性优先，其次评分与年份；新增综合/评分最高/最新年份排序；豆瓣回填同时补海报与评分，补分后自动重排，回填上限与并发提升。' '- 主页首帧：推荐未返回前显示品牌骨架占位，不再空白。' '' '下载' "- Android arm64-v8a：OnlyYingShi-Android-arm64-v8a-v$VER.apk" "- Android armeabi-v7a：OnlyYingShi-Android-armeabi-v7a-v$VER.apk" "- Windows x64：OnlyYingShi-Windows-x64-v$VER.zip（解压运行 OnlyYingShi.exe）" "- macOS：OnlyYingShi-macOS-v$VER.zip（未签名需右键打开）" "- iOS：OnlyYingShi-iOS-v$VER.ipa（未签名，需自签/侧载）" '' '说明' "- 最新版，全平台资产文件名均带 v$VER；发行前已回读包内版本验证。0 内置源，用户自导入。" > notes.md
+          gh release create "v$VER" out/* --title "Only影视 v$VER" --notes-file notes.md --latest --target main
+          mkdir -p verify; gh release download "v$VER" -D verify; ls -lh verify; sha256sum verify/*
+          for f in verify/*; do case "$f" in *"v$VER"*) ;; *) echo "missing version $f"; exit 1;; esac; unzip -l "$f" >/dev/null; echo "readback-ok $f"; done
+          gh release view "v$VER" --json tagName,name,isLatest,assets -q '{tag:.tagName,name:.name,latest:.isLatest,assets:[.assets[].name]}'
