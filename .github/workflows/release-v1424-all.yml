@@ -3,12 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: android = Android+Windows first; all = add macOS+iOS and finalize
+        description: android first or all platforms
         type: choice
         options: [android, all]
         default: all
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: release-v1424
   cancel-in-progress: false
@@ -29,12 +30,12 @@ jobs:
         run: |
           set -eux
           gh run view $RUN_AW --json status,conclusion,headSha
-          gh run download $RUN_AW -n OnlyYingShi-android -D aw/android
-          gh run download $RUN_AW -n OnlyYingShi-windows -D aw/windows
+          gh run download $RUN_AW -n OnlyYingShi-Android -D aw/android
+          gh run download $RUN_AW -n OnlyYingShi-Windows -D aw/windows
           if [ "$MODE" = all ]; then
             gh run view $RUN_MI --json status,conclusion,headSha
-            gh run download $RUN_MI -n OnlyYingShi-macos -D mi/macos
-            gh run download $RUN_MI -n OnlyYingShi-ios -D mi/ios
+            gh run download $RUN_MI -n OnlyYingShi-Mac-arm64 -D mi/macos
+            gh run download $RUN_MI -n OnlyYingShi-iOS-Unsigned -D mi/ios
           fi
           find aw mi -type f | head -n 100 || true
       - name: Package with versioned names and verify inside packages
@@ -44,43 +45,32 @@ jobs:
           mode=os.environ['MODE']; out=pathlib.Path('dist'); out.mkdir(exist_ok=True)
           def find(root, pat):
               xs=sorted(pathlib.Path(root).rglob(pat)); assert xs, (root,pat); return xs
-          def zipdir(src, dst, arcroot=None):
+          def zipdir(src, dst):
               src=pathlib.Path(src)
               with zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED) as z:
                   for f in sorted(src.rglob('*')):
-                      if f.is_file():
-                          arc=(pathlib.Path(arcroot)/f.relative_to(src)) if arcroot else f.relative_to(src)
-                          z.write(f,arc)
+                      if f.is_file(): z.write(f,f.relative_to(src))
           def contains(path, needle=b'1.4.24'):
               data=pathlib.Path(path).read_bytes()
               return needle in data or needle.decode().encode('utf-16le') in data
-          apks=find('aw/android','*.apk'); print('apks',apks)
-          for apk in apks:
-              name=apk.name
-              if 'arm64' in name: dst=out/'OnlyYingShi-Android-arm64-v8a-v1.4.24.apk'
-              elif 'armeabi' in name or 'v7a' in name: dst=out/'OnlyYingShi-Android-armeabi-v7a-v1.4.24.apk'
+          for apk in find('aw/android','*.apk'):
+              if 'arm64' in apk.name: dst=out/'OnlyYingShi-Android-arm64-v8a-v1.4.24.apk'
+              elif 'armeabi' in apk.name or 'v7a' in apk.name: dst=out/'OnlyYingShi-Android-armeabi-v7a-v1.4.24.apk'
               else: continue
-              shutil.copy(apk,dst); assert contains(dst), f'version not inside {dst}'
-              print('verified inside',dst,hashlib.sha256(dst.read_bytes()).hexdigest())
+              shutil.copy(apk,dst); assert contains(dst), f'version not inside {dst}'; print('verified inside',dst)
           assert len(list(out.glob('*.apk')))==2
           exe=find('aw/windows','only_yingshi.exe')[0]; win=out/'OnlyYingShi-Windows-x64-v1.4.24.zip'; zipdir(exe.parent,win)
-          assert contains(win) or any(contains(f) for f in exe.parent.rglob('*') if f.is_file()), 'windows version not found'
+          assert any(contains(f) for f in exe.parent.rglob('*') if f.is_file()), 'windows version not found'
           print('verified inside',win)
           if mode=='all':
-              apps=[p for p in pathlib.Path('mi/macos').rglob('*.app') if p.is_dir()]; assert apps, 'mac app missing'
-              mac=out/'OnlyYingShi-Mac-arm64-v1.4.24.zip'; zipdir(apps[0],mac,arcroot=apps[0].name)
+              macsrc=find('mi/macos','*.zip')[0]; mac=out/'OnlyYingShi-Mac-arm64-v1.4.24.zip'; shutil.copy(macsrc,mac)
               with zipfile.ZipFile(mac) as z:
                   pl=[n for n in z.namelist() if n.endswith('.app/Contents/Info.plist')][0]; info=plistlib.loads(z.read(pl))
-              print('mac plist',info.get('CFBundleShortVersionString'),info.get('CFBundleVersion'))
-              assert info.get('CFBundleShortVersionString')=='1.4.24'
-              iapps=[p for p in pathlib.Path('mi/ios').rglob('*.app') if p.is_dir()]; assert iapps, 'ios app missing'
-              stage=pathlib.Path('ipa-stage/Payload'); stage.mkdir(parents=True,exist_ok=True)
-              shutil.copytree(iapps[0],stage/iapps[0].name)
-              ipa=out/'OnlyYingShi-iOS-unsigned-v1.4.24.ipa'; zipdir(pathlib.Path('ipa-stage'),ipa)
+              print('mac plist',info.get('CFBundleShortVersionString'),info.get('CFBundleVersion')); assert info.get('CFBundleShortVersionString')=='1.4.24'
+              ipasrc=find('mi/ios','*.ipa')[0]; ipa=out/'OnlyYingShi-iOS-unsigned-v1.4.24.ipa'; shutil.copy(ipasrc,ipa)
               with zipfile.ZipFile(ipa) as z:
                   pl=[n for n in z.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist')][0]; info=plistlib.loads(z.read(pl))
-              print('ios plist',info.get('CFBundleShortVersionString'),info.get('CFBundleVersion'))
-              assert info.get('CFBundleShortVersionString')=='1.4.24'
+              print('ios plist',info.get('CFBundleShortVersionString'),info.get('CFBundleVersion')); assert info.get('CFBundleShortVersionString')=='1.4.24'
           for f in sorted(out.iterdir()): print(f.name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
           PY
       - name: Publish Latest release with full notes
