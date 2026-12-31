@@ -141,7 +141,7 @@ more=r'''  Widget _moreRow({
           onTap: () {
             final sec = _position.inSeconds;
             if (sec <= 0) { _showHint('播放后可设置片头'); return; }
-            _saveSkipSeconds(intro: sec);
+            storage.setSkipIntro(vodKey, sec); _introSkipSec = sec;
             Navigator.of(ctx).pop();
             _showHint('片头跳过 ${_formatSkipSec(sec)}');
           },
@@ -153,7 +153,7 @@ more=r'''  Widget _moreRow({
           onTap: () {
             final remain = _duration.inSeconds - _position.inSeconds;
             if (remain <= 0) { _showHint('播放后可设置片尾'); return; }
-            _saveSkipSeconds(outro: remain);
+            storage.setSkipOutro(vodKey, remain); _outroSkipSec = remain;
             Navigator.of(ctx).pop();
             _showHint('片尾剩 ${_formatSkipSec(remain)} 跳过');
           },
@@ -164,7 +164,7 @@ more=r'''  Widget _moreRow({
             label: '清除片头片尾',
             value: '',
             onTap: () {
-              _saveSkipSeconds(intro: 0, outro: 0);
+              storage.clearSkip(vodKey); _introSkipSec = 0; _outroSkipSec = 0;
               Navigator.of(ctx).pop();
               _showHint('已清除片头片尾');
             },
@@ -173,16 +173,16 @@ more=r'''  Widget _moreRow({
     );
   }
 
-  void _showMoreSheet() {
-    _cancelHideTimer();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1A1A1A),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
+  Future<void> _showMoreSheet() async {
+    try {
+    await _showPlayerPanel<void>(
+
+
+
+      builder: (ctx) =>
+        
+          
+            SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 child: SingleChildScrollView(
@@ -190,7 +190,7 @@ more=r'''  Widget _moreRow({
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _skipControls(sheetContext),
+                      _skipControls(ctx),
                       const SizedBox(height: 12),
                       const Divider(color: Colors.white12, height: 1),
                       const SizedBox(height: 12),
@@ -201,28 +201,28 @@ more=r'''  Widget _moreRow({
                         icon: Icons.hdr_on_rounded,
                         label: '杜比视界',
                         value: _doviPillLabel,
-                        onTap: () => setSheetState(() => _toggleDovi()),
+                        onTap: () { Navigator.of(ctx).pop(); _toggleDovi(); },
                       ),
                       _moreRow(
                         rowKey: const ValueKey('more_kernel_chip'),
                         icon: Icons.play_circle_outline_rounded,
                         label: '播放内核',
                         value: _kernel == 'exoplayer' ? 'ExoPlayer' : _kernel == 'ae' ? 'AetherEngine' : 'MPV',
-                        onTap: () => setSheetState(() => _toggleKernel()),
+                        onTap: () { Navigator.of(ctx).pop(); _toggleKernel(); },
                       ),
                       _moreRow(
                         rowKey: const ValueKey('more_hwdec_chip'),
                         icon: Icons.memory_rounded,
                         label: '解码方式',
                         value: _settings.hardwareDecode ? '硬解' : '软解',
-                        onTap: () => setSheetState(() => _toggleHwdec()),
+                        onTap: () { Navigator.of(ctx).pop(); _toggleHwdec(); },
                       ),
                       _moreRow(
                         rowKey: const ValueKey('more_aspect_chip'),
                         icon: Icons.aspect_ratio_rounded,
                         label: '画面比例',
                         value: _aspectLabel,
-                        onTap: () => setSheetState(() => _cycleAspect()),
+                        onTap: () { Navigator.of(ctx).pop(); _cycleAspectRatio(); },
                       ),
                       _moreRow(
                         rowKey: const ValueKey('more_pip_chip'),
@@ -230,7 +230,7 @@ more=r'''  Widget _moreRow({
                         label: '画中画',
                         value: _desktopPipActive ? '小窗中 · 点击恢复' : '进入',
                         onTap: () {
-                          Navigator.of(sheetContext).pop();
+                          Navigator.of(ctx).pop();
                           _enterPictureInPicture();
                         },
                       ),
@@ -245,7 +245,11 @@ more=r'''  Widget _moreRow({
     ).whenComplete(() { if (mounted && _playing) _startHideTimer(); });
   }
 '''
-s=sub(s,r"  Widget _skipControls\(BuildContext ctx\) \{.*?\n  void _showSubtitleSheet\(\) \{",lambda m:more+"\n  void _showSubtitleSheet() {",'moreSheet',flags=re.S)
+s=sub(s,r"Widget _skipControls\(BuildContext \w+\) \{.*?
+Future<void> _showSpeedSheet",lambda m:more+"
+Future<void> _showSpeedSheet",'skipControls',flags=re.S)
+s=sub(s,r"Future<void> _showMoreSheet\(\) async \{.*?
+bool get _canSwitchQualityOrRoute",lambda m:"bool get _canSwitchQualityOrRoute",'moreSheet',flags=re.S)
 # PiP dispatch with url/headers/position, desktop toggle state
 pip=r'''  Future<void> _enterPictureInPicture() async {
     try {
