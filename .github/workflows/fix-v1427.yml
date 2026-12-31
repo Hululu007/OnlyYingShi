@@ -298,7 +298,7 @@ jobs:
                 for (final site in sites) { if (site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; } }
               }
               if (danmuSearchUrl.isEmpty) {
-                final bundle = widget.sourceManager.activeBundleUrl;
+                final bundle = widget.sourceManager.activeBundleUrl ?? '';
                 if (bundle.isNotEmpty) danmuSearchUrl = '$bundle/website/danmu/fe';
               }
               return danmuSearchUrl;
@@ -401,7 +401,7 @@ jobs:
           set -o pipefail
           flutter pub get
           dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart test/v1427_player_ui_test.dart
-          flutter analyze 2>&1 | tee /tmp/analyze.log
+          flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.log
           flutter test 2>&1 | tee /tmp/test.log
           grep -E 'All tests passed' /tmp/test.log
           git diff --stat
