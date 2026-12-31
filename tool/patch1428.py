@@ -60,7 +60,7 @@ write(p,s)
 p='lib/ui/pages/player_page.dart'; s=read(p)
 s=rep(s,'  bool _isDesktopFullscreen = false;','  bool _isDesktopFullscreen = false;\n  bool _desktopPipActive = false;','pipField')
 # danmu sheet: remove inline manual-search locals
-for line in ["    var searching = false;\n","    String? searchError;\n","    List<DanmakuCandidate> candidates = const [];\n","    String? platformFilter;\n"]:
+for line in ["    var searching = false;\n","    String? searchError;\n","    var candidates = <DanmakuCandidate>[];\n","    var platformFilter = '';\n"]:
     s=rep(s,line,'','rmLocal')
 # danmu sheet: manual block -> button into independent page
 btn=r'''                  const SizedBox(height: 16),
