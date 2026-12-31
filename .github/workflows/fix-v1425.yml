@@ -26,7 +26,7 @@ jobs:
               s=p.read_text(encoding='utf-8')
               if '1.4.24' in s: p.write_text(s.replace('1.4.24','1.4.25'),encoding='utf-8'); print('ver',p)
           pc='lib/ui/widgets/poster_card.dart'
-          rep_re(pc,r"return (?:const )?_SourceBadge\([^;]*?直连[^;]*?\);","return null;")
+          rep(pc,"return (text: '直连', isPan: false);","return null;"); rep(pc,'直连','')
           rep_re(pc,r"return _SourceBadge\(label: '直连'[^)]*\);","return null;")
           print('poster 直连 left',read(pc).count('直连'))
           rep(pc,'parsedScore.toStringAsFixed(1),',"'豆瓣 ${parsedScore.toStringAsFixed(1)}',")
@@ -69,9 +69,9 @@ jobs:
           print('removed',removed)
           if removed and '更多功能' not in s:
               chips="ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),ActionChip(label: Text('音轨字幕'), onPressed: () { Navigator.of(context).pop(); _showTracksDialog(); }),"
-              inject="_sectionTitle('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: ["+chips+"] ), "
-              idx=s.find('更多设置')
-              pos=s.find('_sectionTitle(',idx if idx>=0 else 0); print('chips pos',idx,pos,s[idx:idx+400] if idx>=0 else '')
+              inject="Text('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: ["+chips+"] ), "
+              idx=s.find('Future<void> _showSpeedSheet')
+              pos=s.find('children: [',idx if idx>=0 else 0)+11; print('chips pos',idx,pos)
               if pos>=0: s=s[:pos]+inject+s[pos:]; print('chips injected')
           write(pl,s)
           br='lib/ui/pages/browse_page.dart'
@@ -79,7 +79,7 @@ jobs:
           if '_doubanRatings' not in s:
               s,n=re.subn(r"(final List<VodItem> _items =[^;]*;)",r"\1"+NL+"  final Map<String,String> _doubanRatings = {};"+NL+"  final Set<String> _doubanPending = {};",s,count=1)
               print('field',n)
-              lines=["  Future<void> _backfillDoubanRatings(List<VodItem> items) async {","    final targets = items.where((e) => e.score.trim().isEmpty && e.title.trim().isNotEmpty).take(30).toList();","    for (var i = 0; i < targets.length; i += 4) {","      await Future.wait(targets.skip(i).take(4).map((e) async {","        final key = '${e.title}|${e.year}';","        if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;","        try {","          final meta = await widget.sourceManager.mediaMeta.fetchMeta(title: e.title, year: e.year);","          final r = (meta?.rating ?? '').toString().trim();","          if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {","            setState(() => _doubanRatings[key] = r);","          }","        } catch (_) {}","      }));","      if (!mounted) return;","    }","  }"]
+              lines=["  Future<void> _backfillDoubanRatings(List<VodItem> items) async {","    final targets = items.where((e) => e.score.trim().isEmpty && e.title.trim().isNotEmpty).take(30).toList();","    for (var i = 0; i < targets.length; i += 4) {","      await Future.wait(targets.skip(i).take(4).map((e) async {","        final key = '${e.title}|${e.year}';","        if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;","        try {","          final meta = await widget.sourceManager.mediaMetaService.fetchMeta(e.title, rawYear: e.year);","          final r = meta?.rating?.toStringAsFixed(1) ?? '';","          if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {","            setState(() => _doubanRatings[key] = r);","          }","        } catch (_) {}","      }));","      if (!mounted) return;","    }","  }"]
               mm=''.join(p.read_text(encoding='utf-8',errors='ignore') for p in pathlib.Path('lib').rglob('*.dart') if 'class MediaMeta' in p.read_text(encoding='utf-8',errors='ignore'))
               print('rating field',bool(re.search(r'String\?? rating',mm)))
               if not re.search(r'String\?? rating',mm) and re.search(r'String\?? score',mm):
