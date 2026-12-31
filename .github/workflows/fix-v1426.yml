@@ -48,7 +48,7 @@ jobs:
               assert n==1,'more title not found'; s=s2
               j=s.index('播放倍速'); seg2,n=re.subn(r"(?:\.\.\.\[[^\]]*?)?_skipControls\(ctx\)\]?,?",'...[const SizedBox(height: 0)],',s[j:],count=1); s2=s[:j]+seg2
               s=s2; s=re.sub(r'(const SizedBox\(width: 8\),\s*){3,}','const SizedBox(width: 8), ',s); print('audit done',n)
-              wr(pp,s)
+              bp='lib/ui/pages/browse_page.dart'; wr(bp,rd(bp).replace('meta?.rating?.toStringAsFixed','meta?.rating.toStringAsFixed')); wr(pp,s)
               for f in glob.glob('lib/**/*.dart',recursive=True):
                   t=rd(f)
                   if '追剧时光热力' in t: wr(f,t.replace('追剧时光热力','追剧时光'))
