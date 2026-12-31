@@ -4080,6 +4080,79 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<String> _resolveDanmuSearchUrl() async {
+    final sites = widget.sourceManager.sites;
+    var danmuSearchUrl = '';
+    for (final site in sites) {
+      if (site.key == widget.vod.siteKey &&
+          site.danmuSearchUrl.trim().isNotEmpty) {
+        danmuSearchUrl = site.danmuSearchUrl.trim();
+        break;
+      }
+    }
+    if (danmuSearchUrl.isEmpty) {
+      for (final site in sites) {
+        if (site.danmuSearchUrl.trim().isNotEmpty) {
+          danmuSearchUrl = site.danmuSearchUrl.trim();
+          break;
+        }
+      }
+    }
+    if (danmuSearchUrl.isEmpty) {
+      final bundle = widget.sourceManager.activeBundleUrl ?? '';
+      if (bundle.isNotEmpty) danmuSearchUrl = '$bundle/website/danmu/fe';
+    }
+    return danmuSearchUrl;
+  }
+
+  Future<List<DanmakuCandidate>> _searchDanmakuCandidates(String title) async {
+    final stream = _activePlayableStream;
+    if (stream == null) return const [];
+    final settings = widget.sourceManager.storage.danmakuSettings;
+    if (!settings.enabled)
+      await widget.sourceManager.storage.setDanmakuSettings(
+        settings.copyWith(enabled: true),
+      );
+    return DanmakuLoader().searchCandidates(
+      context: DanmakuRequestContext.fromEpisodeIndex(
+        title: title,
+        episodeName: '',
+        episodeIndex: null,
+        id: widget.vod.id,
+        siteKey: widget.vod.siteKey,
+        flag: _currentSource?.name ?? '',
+      ),
+      settings: widget.sourceManager.storage.danmakuSettings,
+      danmuSearchUrl: await _resolveDanmuSearchUrl(),
+      baseUrl: widget.sourceManager.activeBundleUrl,
+      headers: stream.danmakuHeaders,
+    );
+  }
+
+  Future<int> _loadDanmakuCandidate(DanmakuCandidate candidate) async {
+    final result = await DanmakuLoader().loadCandidate(
+      candidate,
+      context: DanmakuRequestContext.fromEpisodeIndex(
+        title: candidate.title,
+        episodeName: candidate.episodeName,
+        episodeIndex: candidate.episodeNumber == null
+            ? null
+            : candidate.episodeNumber! - 1,
+        id: widget.vod.id,
+        siteKey: widget.vod.siteKey,
+        flag: _currentSource?.name ?? '',
+      ),
+      settings: widget.sourceManager.storage.danmakuSettings,
+    );
+    if (!mounted) return 0;
+    setState(() {
+      _danmakuItems = result.items;
+      _danmakuSearchPageUrl = '';
+    });
+    if (result.items.isNotEmpty) _showHudHint('弹幕已加载 ${result.items.length} 条');
+    return result.items.length;
+  }
+
   Future<void> _showDanmakuSettingsSheet() async {
     if (_isModalSheetOpen) return;
     _isModalSheetOpen = true;
@@ -4099,6 +4172,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final storage = widget.sourceManager.storage;
     var searching = false;
     String? searchError;
+    var candidates = <DanmakuCandidate>[];
+    var platformFilter = '';
     try {
       await _showPlayerPanel<void>(
         context: context,
@@ -4261,25 +4336,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           unawaited(apply(s.copyWith(maxOnScreen: v.round()))),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    sliderRow(
                       '显示区域',
-                      style: TextStyle(
-                        color: CupoColors.textPrimary,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final area in DanmakuArea.values)
-                          ChoiceChip(
-                            label: Text(area.label),
-                            selected: s.area == area,
-                            onSelected: (_) =>
-                                unawaited(apply(s.copyWith(area: area))),
-                          ),
-                      ],
+                      '${s.effectiveAreaPercent}%',
+                      s.effectiveAreaPercent.toDouble(),
+                      10,
+                      100,
+                      90,
+                      (v) => apply(s.copyWith(areaPercent: v.round())),
                     ),
                     const SizedBox(height: 16),
                     const Text(
@@ -4326,27 +4390,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     searching = true;
                                     searchError = null;
                                   });
-                                  final count = await _loadDanmakuForCurrent(
-                                    stream,
-                                    manual: true,
-                                    titleOverride:
-                                        _danmakuSearchTitleController.text,
-                                    // Single search box only: episode
-                                    // is taken from the current episode
-                                    // automatically.
-                                    episodeOverride: null,
+                                  final found = await _searchDanmakuCandidates(
+                                    _danmakuSearchTitleController.text,
                                   );
                                   if (!ctx.mounted) return;
-                                  if (count > 0) {
-                                    Navigator.of(ctx).pop();
-                                  } else {
-                                    setSheetState(() {
-                                      searching = false;
-                                      searchError = count == 0
-                                          ? '未搜到弹幕，换片名再试'
-                                          : '弹幕加载失败，请重试';
-                                    });
-                                  }
+                                  setSheetState(() {
+                                    searching = false;
+                                    candidates = found;
+                                    platformFilter = '';
+                                    searchError = found.isEmpty
+                                        ? '未搜到弹幕候选，可换个片名再试，或打开弹幕搜索页手动选择'
+                                        : null;
+                                  });
                                 },
                           icon: searching
                               ? const SizedBox(
@@ -4370,6 +4425,115 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           detail: '多源并发搜索中，请稍候',
                         ),
                       ),
+                    if (candidates.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Builder(
+                        builder: (context) {
+                          final platforms = <String>{
+                            for (final c in candidates)
+                              if (c.platform.isNotEmpty) c.platform,
+                          }.toList()..sort();
+                          final filtered = platformFilter.isEmpty
+                              ? candidates
+                              : candidates
+                                    .where((c) => c.platform == platformFilter)
+                                    .toList();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '弹幕候选 · 选集（${filtered.length}）',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              if (platforms.isEmpty)
+                                const Text(
+                                  '接口未提供平台字段，以下为全部候选（不推测平台）',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white70,
+                                  ),
+                                )
+                              else
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    ChoiceChip(
+                                      label: const Text('全部平台'),
+                                      selected: platformFilter.isEmpty,
+                                      onSelected: (_) => setSheetState(
+                                        () => platformFilter = '',
+                                      ),
+                                    ),
+                                    for (final p in platforms)
+                                      ChoiceChip(
+                                        label: Text(p),
+                                        selected: platformFilter == p,
+                                        onSelected: (_) => setSheetState(
+                                          () => platformFilter = p,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              const SizedBox(height: 8),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 280,
+                                ),
+                                child: ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: filtered.length,
+                                  itemBuilder: (context, index) {
+                                    final c = filtered[index];
+                                    final sub = [
+                                      if (c.platform.isNotEmpty) c.platform,
+                                      if (c.episodeName.isNotEmpty)
+                                        c.episodeName,
+                                    ].join(' · ');
+                                    return ListTile(
+                                      dense: true,
+                                      title: Text(
+                                        c.title.isEmpty ? '弹幕候选' : c.title,
+                                      ),
+                                      subtitle: sub.isEmpty ? null : Text(sub),
+                                      trailing: c.episodeNumber == null
+                                          ? null
+                                          : Text('第${c.episodeNumber}集'),
+                                      onTap: searching
+                                          ? null
+                                          : () async {
+                                              setSheetState(() {
+                                                searching = true;
+                                                searchError = '';
+                                              });
+                                              final count =
+                                                  await _loadDanmakuCandidate(
+                                                    c,
+                                                  );
+                                              if (!ctx.mounted) return;
+                                              setSheetState(
+                                                () => searching = false,
+                                              );
+                                              if (count > 0)
+                                                Navigator.of(ctx).pop();
+                                              else
+                                                setSheetState(
+                                                  () => searchError =
+                                                      '该候选未返回弹幕，换一个试试',
+                                                );
+                                            },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                     if (searchError != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -5714,6 +5878,61 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text(
+                  '播放倍速',
+                  style: TextStyle(
+                    color: CupoColors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final rate in _speedOptions)
+                      CupoFocusPill(
+                        label: '${rate}x',
+                        selected: (_speed - rate).abs() < 0.01,
+                        autofocus: (_speed - rate).abs() < 0.01,
+                        fontSize: 13,
+                        borderRadius: 10,
+                        backgroundColor: CupoColors.surfaceElevated,
+                        onSelect: () {
+                          if (!mounted) return;
+                          unawaited(_setPlaybackRate(rate));
+                          _showHudHint('倍速 ${rate}x');
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
+                  ],
+                ),
+                ...[const SizedBox(height: 0)],
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      _isModalSheetOpen = false;
+      _restoreFocusAfterModalClosed();
+    }
+  }
+
+  Future<void> _showMoreSheet() async {
+    if (_isModalSheetOpen) return;
+    _isModalSheetOpen = true;
+    try {
+      await _showPlayerPanel<void>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 _skipControls(ctx),
                 const SizedBox(height: 16),
                 Text('更多功能'),
@@ -5777,37 +5996,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
-                const Text(
-                  '播放倍速',
-                  style: TextStyle(
-                    color: CupoColors.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    for (final rate in _speedOptions)
-                      CupoFocusPill(
-                        label: '${rate}x',
-                        selected: (_speed - rate).abs() < 0.01,
-                        autofocus: (_speed - rate).abs() < 0.01,
-                        fontSize: 13,
-                        borderRadius: 10,
-                        backgroundColor: CupoColors.surfaceElevated,
-                        onSelect: () {
-                          if (!mounted) return;
-                          unawaited(_setPlaybackRate(rate));
-                          _showHudHint('倍速 ${rate}x');
-                          Navigator.of(ctx).pop();
-                        },
-                      ),
-                  ],
-                ),
-                ...[const SizedBox(height: 0)],
               ],
             ),
           ),
@@ -7233,23 +7421,33 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 label: '选集',
                                 onTap: () => unawaited(_showEpisodeDrawer()),
                               ),
+                              const SizedBox(width: 8),
                               _OsdPillButton(
                                 key: const ValueKey('player_osd_more_btn'),
                                 label: '更多',
-                                onTap: _showSpeedSheet,
+                                onTap: _showMoreSheet,
                               ),
                               if (_isDesktop && !isTv) ...[
-                                const SizedBox(width: 6),
-                                IconButton(
-                                  onPressed: _toggleDesktopFullscreen,
-                                  icon: Icon(
-                                    _isDesktopFullscreen
-                                        ? Icons.fullscreen_exit_rounded
-                                        : Icons.fullscreen_rounded,
-                                    color: Colors.white,
-                                    size: 23,
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints.tightFor(
+                                      width: 36,
+                                      height: 36,
+                                    ),
+                                    onPressed: _toggleDesktopFullscreen,
+                                    icon: Icon(
+                                      _isDesktopFullscreen
+                                          ? Icons.fullscreen_exit_rounded
+                                          : Icons.fullscreen_rounded,
+                                      color: Colors.white,
+                                      size: 23,
+                                    ),
+                                    tooltip: '全屏 (F)',
                                   ),
-                                  tooltip: '全屏 (F)',
                                 ),
                               ],
                             ],
@@ -7341,6 +7539,8 @@ class _OsdPillButton extends StatelessWidget {
         scale: focused ? 1.05 : 1.0,
         duration: const Duration(milliseconds: 120),
         child: AnimatedContainer(
+          height: 36,
+          alignment: Alignment.center,
           duration: const Duration(milliseconds: 140),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(

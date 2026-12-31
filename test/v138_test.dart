@@ -45,9 +45,9 @@ void main() {
   });
 
   test('v1.4.25 version sync', () {
-    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.26+67'), isTrue);
+    expect(File('pubspec.yaml').readAsStringSync().contains('version: 1.4.27+68'), isTrue);
     final upd = File('lib/core/update/update_service.dart').readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.26'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 67'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.27'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 68'), isTrue);
   });
 }

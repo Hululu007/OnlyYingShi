@@ -19,7 +19,7 @@ void main() {
     expect(moreStart, greaterThanOrEqualTo(0));
     final moreSeg = player.substring(moreStart, moreStart + 4500);
     expect(moreSeg.indexOf('_skipControls') < moreSeg.indexOf('更多功能'), isTrue);
-    expect(moreSeg.indexOf('更多功能') < moreSeg.indexOf('播放倍速'), isTrue);
+    expect(moreSeg, isNot(contains('播放倍速')));
     for (final h in [
       '_cycleDoviMode()',
       '_showKernelSheet()',
@@ -46,6 +46,6 @@ void main() {
     expect(lib, isNot(contains('追剧时光热力')));
     expect(dev, contains('maxMemoryBytes'));
     expect(dev, contains('1024'));
-    expect(File('pubspec.yaml').readAsStringSync(), contains('1.4.26+67'));
+    expect(File('pubspec.yaml').readAsStringSync(), contains('1.4.27+68'));
   });
 }

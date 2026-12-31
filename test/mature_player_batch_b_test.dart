@@ -469,7 +469,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.pump();
       expect(find.text('字幕延迟 -0.5s'), findsOneWidget);
-      await tester.tap(find.text('1.25x'));
+      await tester.tap(find.byKey(const ValueKey('player_osd_more_btn')));
       await tester.pumpAndSettle();
       expect(find.text('片头 01:00'), findsOneWidget);
       await tester.tap(find.text('清除'));
@@ -494,7 +494,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pump();
       expect(find.text('无可用字幕轨'), findsOneWidget);
-      await tester.tap(find.text('1.0x'));
+      await tester.tap(find.byKey(const ValueKey('player_osd_more_btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设片尾'));
       await tester.pumpAndSettle();
@@ -505,7 +505,7 @@ void main() {
         duration: const Duration(minutes: 2),
         position: const Duration(seconds: 89),
       );
-      await tester.tap(find.text('1.0x'));
+      await tester.tap(find.byKey(const ValueKey('player_osd_more_btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('设片尾'));
       await tester.pumpAndSettle();

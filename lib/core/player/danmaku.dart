@@ -237,6 +237,7 @@ class DanmakuSettings {
     this.speed = 1.0,
     this.blockedWords = const [],
     this.area = DanmakuArea.half,
+    this.areaPercent,
     this.maxOnScreen = 30,
     this.maxLines = 0,
     this.topMargin = 0,
@@ -296,6 +297,10 @@ class DanmakuSettings {
   final List<String> blockedWords;
 
   final DanmakuArea area;
+  final int? areaPercent;
+  int get effectiveAreaPercent =>
+      (areaPercent ?? (area.fraction * 100).round()).clamp(10, 100);
+  double get effectiveAreaFraction => effectiveAreaPercent / 100;
 
   /// Hard cap on simultaneously rendered items (performance guard).
   final int maxOnScreen;
@@ -459,6 +464,7 @@ class DanmakuSettings {
       speed: clampOr(speed, 0.5, 2.5, 1.0),
       blockedWords: List.unmodifiable(words),
       area: area,
+      areaPercent: effectiveAreaPercent,
       maxOnScreen: maxOnScreen.clamp(0, 40),
       maxLines: maxLines.clamp(0, 40),
       topMargin: clampOr(topMargin, 0, 240, 0),
@@ -491,6 +497,7 @@ class DanmakuSettings {
     double? speed,
     List<String>? blockedWords,
     DanmakuArea? area,
+    int? areaPercent,
     int? maxOnScreen,
     int? maxLines,
     double? topMargin,
@@ -519,6 +526,9 @@ class DanmakuSettings {
       speed: speed ?? this.speed,
       blockedWords: blockedWords ?? this.blockedWords,
       area: area ?? this.area,
+      areaPercent:
+          areaPercent ??
+          (area == null ? this.areaPercent : (area.fraction * 100).round()),
       maxOnScreen: maxOnScreen ?? this.maxOnScreen,
       maxLines: maxLines ?? this.maxLines,
       topMargin: topMargin ?? this.topMargin,
@@ -575,6 +585,7 @@ class DanmakuSettings {
       'speed': s.speed,
       'blockedWords': s.blockedWords,
       'area': s.area.name,
+      'areaPercent': s.effectiveAreaPercent,
       'maxOnScreen': s.maxOnScreen,
       'maxLines': s.maxLines,
       'topMargin': s.topMargin,
@@ -648,6 +659,9 @@ class DanmakuSettings {
       fontSize: asDouble(pick(['fontSize', 'size', 'font'])) ?? 15,
       speed: asDouble(pick(['speed', 'speedRate', 'rate'])) ?? 1.0,
       blockedWords: words,
+      areaPercent:
+          (pick(['areaPercent', 'area_percent']) as num?)?.round() ??
+          int.tryParse('${pick(['areaPercent', 'area_percent']) ?? ''}'),
       area: DanmakuArea.fromValue(pick(['area', 'displayArea', 'region'])),
       maxOnScreen:
           (pick(['maxOnScreen', 'maxVisible', 'limit']) as num?)?.toInt() ??
@@ -711,6 +725,7 @@ class DanmakuSettings {
       other.fontSize == fontSize &&
       other.speed == speed &&
       other.area == area &&
+      other.effectiveAreaPercent == effectiveAreaPercent &&
       other.maxOnScreen == maxOnScreen &&
       other.maxLines == maxLines &&
       other.topMargin == topMargin &&
@@ -1932,6 +1947,7 @@ class DanmakuCandidate {
     required this.kind,
     this.headers = const {},
     this.title = '',
+    this.platform = '',
     this.episodeName = '',
     this.episodeNumber,
     this.score,
@@ -1941,6 +1957,7 @@ class DanmakuCandidate {
   final DanmakuSourceKind kind;
   final Map<String, String> headers;
   final String title;
+  final String platform;
   final String episodeName;
   final int? episodeNumber;
 
@@ -1958,6 +1975,7 @@ class DanmakuCandidate {
       episodeName: episodeName,
       episodeNumber: episodeNumber,
       score: score ?? this.score,
+      platform: platform,
     );
   }
 
@@ -2412,6 +2430,25 @@ abstract final class DanmakuSources {
   /// `{title, list:[...]}`, plain `{title, url}` rows, etc. Each
   /// candidate carries its [DanmakuMatcher.score] for [context];
   /// wrong-episode/unrelated rows are dropped. Sorted best-first.
+  static String platformOf(Map<dynamic, dynamic> map) {
+    for (final k in const [
+      'platform',
+      'platformName',
+      'sourceName',
+      'siteName',
+      'provider',
+      'channel',
+      'source',
+      'site',
+      'from',
+    ]) {
+      final v = map[k];
+      if ((v is String || v is num) && '$v'.trim().isNotEmpty)
+        return '$v'.trim();
+    }
+    return '';
+  }
+
   static List<DanmakuCandidate> parseSearchResults(
     Object? payload, {
     required DanmakuRequestContext context,
@@ -2426,6 +2463,7 @@ abstract final class DanmakuSources {
       String episodeName = '',
       int? episodeNumber,
       required String url,
+      String platform = '',
     }) {
       if (url.trim().isEmpty) return;
       final score = DanmakuMatcher.score(
@@ -2445,15 +2483,21 @@ abstract final class DanmakuSources {
           episodeNumber:
               episodeNumber ?? DanmakuMatcher.extractEpisodeNumber(episodeName),
           score: score,
+          platform: platform,
         ),
       );
     }
 
-    void visit(Object? node, String parentTitle, int depth) {
+    void visit(
+      Object? node,
+      String parentTitle,
+      int depth, [
+      String parentPlatform = '',
+    ]) {
       if (node == null || depth > 6) return;
       if (node is List) {
         for (final entry in node) {
-          visit(entry, parentTitle, depth + 1);
+          visit(entry, parentTitle, depth + 1, parentPlatform);
         }
         return;
       }
@@ -2469,6 +2513,8 @@ abstract final class DanmakuSources {
             'seriesTitle',
           ]) ??
           parentTitle;
+      final platformRaw = platformOf(map);
+      final platform = platformRaw.isNotEmpty ? platformRaw : parentPlatform;
       final episodeName =
           _firstString(map, const [
             'episodeTitle',
@@ -2516,10 +2562,10 @@ abstract final class DanmakuSources {
           // loader tries danmaku parsing before search parsing, and
           // comment rows have no title/url so they add nothing here.
           hasNested = true;
-          visit(child, title, depth + 1);
+          visit(child, title, depth + 1, platform);
         } else if (child is Map) {
           hasNested = true;
-          visit(child, title, depth + 1);
+          visit(child, title, depth + 1, platform);
         }
       }
       if (hasNested && episodeId == null && directUrl == null) return;
@@ -2530,6 +2576,7 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: directUrl,
+          platform: platform,
         );
       } else if (episodeId != null) {
         addCandidate(
@@ -2537,6 +2584,7 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: _commentUrlForId(episodeId, baseUrl),
+          platform: platform,
         );
       } else if (animeId != null && !hasNested) {
         // Title-level hit: fetch its episode list next round.
@@ -2545,6 +2593,7 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: _bangumiUrlForId(animeId, baseUrl),
+          platform: platform,
         );
       }
     }
@@ -2894,6 +2943,187 @@ class DanmakuLoader {
   /// Loads danmaku for one playback. Never throws: failures are
   /// collected in [DanmakuLoadResult.errors] and the next candidate
   /// is tried. Returns empty when disabled or nothing matched.
+  Future<List<DanmakuCandidate>> searchCandidates({
+    required DanmakuRequestContext context,
+    DanmakuSettings settings = DanmakuSettings.defaults,
+    String danmuSearchUrl = '',
+    String? baseUrl,
+    Map<String, String> headers = const {},
+  }) async {
+    final out = <DanmakuCandidate>[];
+    final seen = <String>{};
+    void addAll(Iterable<DanmakuCandidate> list) {
+      for (final c in list) {
+        final key = '${c.url}|${c.platform}|${c.episodeName}';
+        if (c.url.isNotEmpty && seen.add(key)) out.add(c);
+      }
+    }
+
+    final candidates = DanmakuSources.resolveCandidates(
+      context: context,
+      settings: settings,
+      danmuSearchUrl: danmuSearchUrl,
+      baseUrl: baseUrl,
+      headers: headers,
+      manual: true,
+    );
+    for (final candidate in candidates) {
+      if (candidate.kind == DanmakuSourceKind.bundleDanmuApi) {
+        addAll(await _bundleCandidates(candidate, context));
+      } else if (candidate.kind == DanmakuSourceKind.configSearch ||
+          candidate.kind == DanmakuSourceKind.customApi) {
+        try {
+          final body = await _fetch(
+            Uri.parse(candidate.url),
+            candidate.headers,
+          );
+          addAll(
+            DanmakuSources.parseSearchResults(
+              body,
+              context: context,
+              baseUrl: candidate.url,
+              headers: candidate.headers,
+            ),
+          );
+        } catch (_) {}
+      }
+    }
+    out.sort((a, b) {
+      final p = a.platform.compareTo(b.platform);
+      if (p != 0) return p;
+      final t = a.title.compareTo(b.title);
+      if (t != 0) return t;
+      return (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0);
+    });
+    return out.take(300).toList();
+  }
+
+  Future<List<DanmakuCandidate>> _bundleCandidates(
+    DanmakuCandidate candidate,
+    DanmakuRequestContext context,
+  ) async {
+    final base = candidate.url.replaceAll(RegExp(r'/+$'), '');
+    final out = <DanmakuCandidate>[];
+    try {
+      final settingBody = await _fetch(
+        Uri.parse('$base/setting'),
+        candidate.headers,
+        timeout: const Duration(seconds: 20),
+      );
+      final decoded = jsonDecode(settingBody);
+      final data = decoded is Map ? decoded['data'] : null;
+      final holder = data is Map ? data : (decoded is Map ? decoded : null);
+      final format = (holder?['format'] ?? 'xml').toString();
+      final urls =
+          holder?['urls'] ??
+          holder?['danmuUrls'] ??
+          holder?['sources'] ??
+          (data is List ? data : null);
+      final sources = <(String, String)>[];
+      bool isEnabled(Object? v) =>
+          v == null ||
+          v == true ||
+          v == 1 ||
+          v.toString() == 'true' ||
+          v.toString() == '1';
+      if (urls is List) {
+        for (final u in urls) {
+          if (u is Map && isEnabled(u['enabled'])) {
+            final address = (u['address'] ?? u['url'] ?? u['api'] ?? '')
+                .toString()
+                .trim();
+            // platform = setting entry name only when the interface provides it; never invented
+            final name = (u['name'] ?? '').toString().trim();
+            if (address.isNotEmpty) sources.add((name, address));
+          } else if (u is String && u.trim().isNotEmpty)
+            sources.add(('', u.trim()));
+        }
+      }
+      Future<void> searchSource((String, String) src) async {
+        final (name, address) = src;
+        try {
+          final searchUrl = Uri.parse('$base/search')
+              .replace(
+                queryParameters: {'source': address, 'anime': context.title},
+              )
+              .toString();
+          final body = await _fetch(
+            Uri.parse(searchUrl),
+            candidate.headers,
+            timeout: const Duration(seconds: 20),
+          );
+          final dec = jsonDecode(body);
+          final d2 = dec is Map ? dec['data'] : null;
+          final animes = dec is Map
+              ? (dec['animes'] ??
+                    dec['results'] ??
+                    (d2 is Map ? (d2['animes'] ?? d2['results']) : d2))
+              : dec;
+          if (animes is! List) return;
+          for (final anime in animes) {
+            if (anime is! Map) continue;
+            final animeTitle =
+                (anime['animeTitle'] ?? anime['title'] ?? anime['name'] ?? '')
+                    .toString();
+            // platform field on anime/episode only if present, else setting name, else empty
+            var platform = DanmakuSources.platformOf(anime);
+            if (platform.isEmpty) platform = name;
+            final episodes =
+                anime['episodes'] ?? anime['episode'] ?? anime['list'];
+            if (episodes is! List) continue;
+            for (final ep in episodes) {
+              if (ep is! Map) continue;
+              final episodeId = (ep['episodeId'] ?? ep['id'] ?? '').toString();
+              if (episodeId.isEmpty) continue;
+              final epName =
+                  (ep['episodeTitle'] ?? ep['title'] ?? ep['name'] ?? '')
+                      .toString();
+              var epPlatform = DanmakuSources.platformOf(ep);
+              if (epPlatform.isEmpty) epPlatform = platform;
+              final score = DanmakuMatcher.score(
+                candidateTitle: animeTitle,
+                candidateEpisodeName: epName,
+                context: context,
+              );
+              if (score < 0) continue;
+              final commentUrl = Uri.parse('$base/comment')
+                  .replace(
+                    queryParameters: {
+                      'source': address,
+                      'episodeId': episodeId,
+                      'format': format,
+                    },
+                  )
+                  .toString();
+              out.add(
+                DanmakuCandidate(
+                  url: commentUrl,
+                  kind: DanmakuSourceKind.searchResult,
+                  headers: candidate.headers,
+                  title: animeTitle,
+                  episodeName: epName,
+                  episodeNumber: DanmakuMatcher.extractEpisodeNumber(epName),
+                  score: score,
+                  platform: epPlatform,
+                ),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+
+      await Future.wait([
+        for (final src in sources.take(12)) searchSource(src),
+      ]);
+    } catch (_) {}
+    return out;
+  }
+
+  Future<DanmakuLoadResult> loadCandidate(
+    DanmakuCandidate candidate, {
+    required DanmakuRequestContext context,
+    DanmakuSettings settings = DanmakuSettings.defaults,
+  }) => loadFromCandidates([candidate], context: context, settings: settings);
   Future<DanmakuLoadResult> loadForPlayback({
     required DanmakuRequestContext context,
     DanmakuSettings settings = DanmakuSettings.defaults,
@@ -3238,7 +3468,7 @@ class DanmakuLaneAllocator {
     final laneHeight = s.laneHeight;
     final areaHeight = math.max(
       0.0,
-      viewportHeight * s.area.fraction - s.topMargin,
+      viewportHeight * s.effectiveAreaFraction - s.topMargin,
     );
     var laneCount = math.max(
       1,
