@@ -6892,7 +6892,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ],
     ];
     final compact =
-        _managesPhoneOrientation && MediaQuery.sizeOf(context).width < 600;
+        MediaQuery.sizeOf(context).width < 600;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
