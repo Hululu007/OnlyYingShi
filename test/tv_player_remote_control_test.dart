@@ -209,13 +209,14 @@ void main() {
         'next_ep',
         'quality',
         'speed',
-        
-        
-        'danmaku', 'kernel',
+
+        'danmaku',
+        'kernel',
         'dovi',
         'tracks',
         'aspect',
-        'drawer', 'more',
+        'drawer',
+        'more',
       ]) {
         await _press(t, right);
         _focused(id);
@@ -223,8 +224,9 @@ void main() {
         expect(button.hitTestable(), findsOneWidget, reason: id);
         expect(find.text('+10s'), findsNothing);
       }
-      // drawer -> aspect -> tracks (danmaku pill is before tracks, so the
-      // leftward count from drawer is unchanged).
+      // more -> drawer -> aspect -> tracks (danmaku pill is before tracks, so the
+      // leftward count from more is three).
+      await _press(t, left);
       await _press(t, left);
       await _press(t, left);
       _focused('tracks');
@@ -234,7 +236,8 @@ void main() {
       await t.pumpAndSettle();
       await _press(t, LogicalKeyboardKey.contextMenu);
       _focused('play_pause');
-      for (var i = 0; i < 10; i++) {
+      // Nine steps reach drawer; more is now after drawer.
+      for (var i = 0; i < 9; i++) {
         await _press(t, right);
       }
       await _press(t, ok);
