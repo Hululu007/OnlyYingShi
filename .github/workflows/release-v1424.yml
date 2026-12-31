@@ -70,7 +70,7 @@ jobs:
             s=s[:k]+more+s[k:]; write(pl,s); print('more pill')
           s=read(pl); s=s.replace("Text('倍速'","Text('更多设置'",1); write(pl,s); print('more title')
           se='lib/ui/pages/search_page.dart'
-          sub(se,r'int _searchSeq = 0;',"int _searchSeq = 0;\n  int _sortMode = 0;",marker='_sortMode')
+          sub(se,r'int _searchSeq = 0;',"int _searchSeq = 0;\n  int _sortMode = 0;\n  final Map<String, double> _doubanRatings = {};",marker='_sortMode')
           lines=["void _applySort() {","  double ratingOf(_SearchCard c) => _doubanRatings[TitleCleaner.normalizeTitle(c.representative.title)] ?? double.tryParse(c.representative.score) ?? 0;","  int yearOf(_SearchCard c) => int.tryParse(c.representative.year) ?? 0;","  _cards.sort((a,b) {","    if (_sortMode==1) { final c=ratingOf(b).compareTo(ratingOf(a)); if(c!=0) return c; }","    else if (_sortMode==2) { final c=yearOf(b).compareTo(yearOf(a)); if(c!=0) return c; }","    final r=b.score.compareTo(a.score); if(r!=0) return r;","    final sc=ratingOf(b).compareTo(ratingOf(a)); if(sc!=0) return sc;","    return yearOf(b).compareTo(yearOf(a)); });","  _visibleCardsCache=null; _visibleCardsCacheKey=null;","}",""]
           sort_method='\n'.join(lines)+'\n  '
           sub(se,r'void _scheduleDoubanPosterBackfills',sort_method+'void _scheduleDoubanPosterBackfills',marker='_applySort')
