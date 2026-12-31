@@ -26,10 +26,10 @@ jobs:
               s=p.read_text(encoding='utf-8')
               if '1.4.24' in s: p.write_text(s.replace('1.4.24','1.4.25'),encoding='utf-8'); print('ver',p)
           pc='lib/ui/widgets/poster_card.dart'
-          rep_re(pc,r"return const _SourceBadge\(label: '直连'[^)]*\);","return null;")
+          rep_re(pc,r"return (?:const )?_SourceBadge\([^;]*?直连[^;]*?\);","return null;")
           rep_re(pc,r"return _SourceBadge\(label: '直连'[^)]*\);","return null;")
           print('poster 直连 left',read(pc).count('直连'))
-          rep_re(pc,r"Text\(\s*scoreText\s*,","Text('豆瓣 $scoreText',")
+          rep(pc,'parsedScore.toStringAsFixed(1),',"'豆瓣 ${parsedScore.toStringAsFixed(1)}',")
           lb='lib/ui/pages/library_page.dart'
           rep(lb,'_WatchTimeCard','_WatchFootprintCard')
           s=read(lb).replace("'追剧热力图'","'追剧时光热力'")
@@ -44,7 +44,7 @@ jobs:
           def add_prev(m):
               blk=m.group(0)
               return blk if 'skip_previous' in blk else blk.replace("label: '上一集'","icon: Icons.skip_previous, label: '上一集'",1)
-          s,n=re.subn(r"_OsdPillButton\([^)]*label: '上一集'[^)]*\)",add_prev,s)
+          s=s.replace("label: '上一集'","icon: Icons.skip_previous, label: '上一集'",1); n=s.count('skip_previous')
           print('prev icon',n)
           removed=[]
           for lab in ['弹幕','内核','杜比','音轨','画面','字幕']:
@@ -71,7 +71,7 @@ jobs:
               chips="ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),ActionChip(label: Text('音轨字幕'), onPressed: () { Navigator.of(context).pop(); _showTracksDialog(); }),"
               inject="_sectionTitle('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: ["+chips+"] ), "
               idx=s.find('更多设置')
-              pos=s.find('_sectionTitle(',idx if idx>=0 else 0)
+              pos=s.find('_sectionTitle(',idx if idx>=0 else 0); print('chips pos',idx,pos,s[idx:idx+400] if idx>=0 else '')
               if pos>=0: s=s[:pos]+inject+s[pos:]; print('chips injected')
           write(pl,s)
           br='lib/ui/pages/browse_page.dart'
@@ -80,7 +80,7 @@ jobs:
               s,n=re.subn(r"(final List<VodItem> _items =[^;]*;)",r"\1"+NL+"  final Map<String,String> _doubanRatings = {};"+NL+"  final Set<String> _doubanPending = {};",s,count=1)
               print('field',n)
               lines=["  Future<void> _backfillDoubanRatings(List<VodItem> items) async {","    final targets = items.where((e) => e.score.trim().isEmpty && e.title.trim().isNotEmpty).take(30).toList();","    for (var i = 0; i < targets.length; i += 4) {","      await Future.wait(targets.skip(i).take(4).map((e) async {","        final key = '${e.title}|${e.year}';","        if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;","        try {","          final meta = await widget.sourceManager.mediaMeta.fetchMeta(title: e.title, year: e.year);","          final r = (meta?.rating ?? '').toString().trim();","          if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {","            setState(() => _doubanRatings[key] = r);","          }","        } catch (_) {}","      }));","      if (!mounted) return;","    }","  }"]
-              mm=read('lib/core/media_meta_service.dart')
+              mm=''.join(p.read_text(encoding='utf-8',errors='ignore') for p in pathlib.Path('lib').rglob('*.dart') if 'class MediaMeta' in p.read_text(encoding='utf-8',errors='ignore'))
               print('rating field',bool(re.search(r'String\?? rating',mm)))
               if not re.search(r'String\?? rating',mm) and re.search(r'String\?? score',mm):
                   lines=[x.replace('meta?.rating','meta?.score') for x in lines]
