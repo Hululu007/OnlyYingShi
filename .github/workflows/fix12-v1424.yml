@@ -28,7 +28,7 @@ jobs:
           s,n=re.subn(r"(_focused\('play_pause'\);\n)(\s*)for \(var i = 0; i < 10;", r"\g<1>\g<2>// Nine steps reach drawer; more is now after drawer.\n\g<2>for (var i = 0; i < 9;", s, count=1)
           assert n==1, 'right loop not patched'
           assert s!=orig; p.write_text(s)
-          for fp in ['lib/ui/pages/player/player_page.dart','test/tv_player_remote_control_test.dart']:
+          for fp in ['lib/ui/pages/player_page.dart','test/tv_player_remote_control_test.dart']:
               q=pathlib.Path(fp); t=q.read_text(); t2=re.sub(r'\n{3,}','\n\n',t); q.write_text(t2); print(fp,'blank residue cleaned',t!=t2)
           bare=0; shells=0; files=0; rows=[]
           for f in sorted(pathlib.Path('lib').rglob('*.dart')):
@@ -49,7 +49,7 @@ jobs:
       - name: Full test suite
         run: |
           flutter pub get
-          dart format test/tv_player_remote_control_test.dart lib/ui/pages/player/player_page.dart
+          dart format test/tv_player_remote_control_test.dart lib/ui/pages/player_page.dart
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
       - name: Commit fix and remove one-off workflow
@@ -57,7 +57,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -q .github/workflows/fix12-v1424.yml
-          git add test/tv_player_remote_control_test.dart lib/ui/pages/player/player_page.dart docs/DIALOG-AUDIT-v1.4.24.md
+          git add test/tv_player_remote_control_test.dart lib/ui/pages/player_page.dart docs/DIALOG-AUDIT-v1.4.24.md
           git status --short
           git diff --cached --stat
           git commit -m "v1.4.24 修复遥控焦点测试步数并清理电视残留 [skip ci]"
