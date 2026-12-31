@@ -23,14 +23,13 @@ jobs:
           s = p.read_text()
           orig = s
           reps = [
-            ("// Leftward count is from drawer, which is unchanged when more moves after", "// Leftward count is from more, the new last control after drawer:"),
-            ("// it, so it stays at two.", "// more -> drawer -> aspect -> tracks is three steps."),
             ("// drawer -> aspect -> tracks", "// more -> drawer -> aspect -> tracks"),
+            ("// leftward count from drawer is unchanged).", "// leftward count from more is three)."),
           ]
           for a,b in reps:
               assert a in s, a
               s = s.replace(a,b,1)
-          s2,n = re.subn(r"(// Leftward count is from more.*?for \(var i = 0; i < )2", r"\g<1>3", s, count=1, flags=re.S)
+          s2,n = re.subn(r"(// more -> drawer -> aspect -> tracks.*?for \(var i = 0; i < )2", r"\g<1>3", s, count=1, flags=re.S)
           assert n==1, 'left loop not patched'
           s=s2
           old = "_focused('play_pause');\n      for (var i = 0; i < 10; i++) {\n        await _press(t, right);"
@@ -39,10 +38,8 @@ jobs:
           s=s.replace(old,new,1)
           assert s!=orig
           p.write_text(s)
-          # Clean blank-line residue left where the more button was moved.
           for fp in ['lib/ui/pages/player/player_page.dart','test/tv_player_remote_control_test.dart']:
               q=pathlib.Path(fp); t=q.read_text(); t2=re.sub(r'\n{3,}','\n\n',t); q.write_text(t2); print(fp,'blank residue cleaned',t!=t2)
-          # Generate the dialog audit from the actual tree (same rule as v135_test).
           bare=0; shells=0; files=0; rows=[]
           for f in sorted(pathlib.Path('lib').rglob('*.dart')):
               t=f.read_text(errors='ignore'); files+=1
