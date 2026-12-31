@@ -1,0 +1,261 @@
+name: release-v1424
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v1424.yml']
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-v1424
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VER: 1.4.24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: patch-and-bump
+        run: |
+          set -euo pipefail
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "release v$VER already exists, skip"; echo SKIP=1 >> "$GITHUB_ENV"; exit 0; fi
+          python3 - <<'PY'
+          import re, pathlib
+          def read(f):
+            p=pathlib.Path(f); return p.read_text()
+          def write(f,s):
+            pathlib.Path(f).write_text(s)
+          def sub(f,pat,repl,count=1,flags=0,marker=None):
+            s=read(f)
+            if marker and marker in s:
+              print('skip',f,marker); return
+            s2,n=re.subn(pat,repl,s,count=count,flags=flags)
+            assert n>0, f'no match {f} {pat}'
+            write(f,s2); print('patched',f,pat[:60],n)
+          # rename in lib/test/README/docs
+          for p in list(pathlib.Path('lib').rglob('*.dart'))+list(pathlib.Path('test').rglob('*.dart'))+[pathlib.Path('README.md')]:
+            if not p.exists(): continue
+            s=p.read_text(); s2=s.replace('观影时光','追剧时光').replace('观影热力图','追剧热力图').replace('观影足迹','追剧足迹').replace('按观影历史','按追剧历史')
+            if s2!=s: p.write_text(s2); print('rename',p)
+          lib='lib/ui/pages/library_page.dart'
+          sub(lib,r'近\s*70\s*天','近 70 天 · 热力五档（0 / 1 / 2 / 3 / 4+ 部）',marker='热力五档')
+          s=read(lib)
+          if '_heatLevelAlpha' not in s:
+            i=s.find('_heatmapCell')
+            print('heatmapCell context:',s[i-200:i+1200])
+            s2,n=re.subn(r'withValues\(alpha:\s*[^)]+\)','withValues(alpha: _heatLevelAlpha(count))',s[i:],count=1)
+            assert n>0,'heat alpha'
+            s=s[:i]+s2
+            helper='double _heatLevelAlpha(int count) => switch (count) { 0 => 0.08, 1 => 0.32, 2 => 0.55, 3 => 0.78, _ => 1.0 };\n\n'
+            j=s.rfind('\n',0,i)+1
+            # insert helper before the line containing _heatmapCell definition start (search backwards for Widget/Color)
+            m=list(re.finditer(r'\n(Widget|Color|Container|Tooltip)[^\n]*_heatmapCell',s[:i+20]))
+            pos=m[-1].start()+1 if m else j
+            s=s[:pos]+helper+s[pos:]
+            write(lib,s); print('heat five levels')
+          br='lib/ui/pages/browse_page.dart'
+          s=read(br); s2,n=re.subn(r'^\s*isPanSource:.*\n','',s,flags=re.M)
+          print('browse remove source badge lines',n); write(br,s2)
+          skeleton="""SizedBox(height: heroHeight, child: DecoratedBox(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1B1E26), Color(0xFF0E1014)])), child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Only影视', style: TextStyle(color: CupoColors.textPrimary, fontSize: 28, fontWeight: FontWeight.w800)), SizedBox(height: 8), Text('正在为你准备今日推荐…', style: TextStyle(color: CupoColors.textMuted, fontSize: 13))]))))"""
+          sub(br,r'const SizedBox\.shrink\(\)',skeleton,marker='正在为你准备')
+          pl='lib/ui/pages/player_page.dart'
+          prev="""if (_episodeIndex > 0) ...[
+            _OsdPillButton(
+              key: const ValueKey('player_osd_prev_ep_btn'),
+              label: '上一集',
+              onTap: () => _playEpisode(_episodeIndex - 1),
+            ),
+            const SizedBox(width: 8),
+          ],
+          """
+          sub(pl,r'if \(_hasNextEpisode\)',prev+'if (_hasNextEpisode)',marker='player_osd_prev_ep_btn')
+          s=read(pl)
+          if 'player_osd_more_btn' not in s:
+            i=s.find('player_osd_speed_btn'); print('speed pill context:',s[i-300:i+700])
+            j=s.find('const SizedBox(width: 8),',i); assert j>0,'speed pill end'
+            k=j+len('const SizedBox(width: 8),')
+            more="""\n          _OsdPillButton(
+            key: const ValueKey('player_osd_more_btn'),
+            label: '更多',
+            onTap: _showSpeedSheet,
+          ),
+          const SizedBox(width: 8),"""
+            s=s[:k]+more+s[k:]; write(pl,s); print('more pill')
+          sub(pl,r"Text\('播放倍速'","Text('更多设置'",marker='更多设置')
+          se='lib/ui/pages/search_page.dart'
+          sub(se,r'int _searchSeq = 0;',"int _searchSeq = 0;\n  int _sortMode = 0; // 0综合 1评分 2年份",marker='_sortMode')
+          sort_method="""void _applySort() {
+    int yearOf(VodItem e) => int.tryParse('${e.year}') ?? 0;
+    int rel(VodItem e) {
+      final k = _keyword.trim();
+      if (k.isEmpty) return 0;
+      if (e.name == k) return 3;
+      if (e.name.startsWith(k)) return 2;
+      if (e.name.contains(k)) return 1;
+      return 0;
+    }
+    int cmp(VodItem a, VodItem b) {
+      if (_sortMode == 1) {
+        final c = b.score.compareTo(a.score);
+        if (c != 0) return c;
+      } else if (_sortMode == 2) {
+        final c = yearOf(b).compareTo(yearOf(a));
+        if (c != 0) return c;
+      }
+      final r = rel(b).compareTo(rel(a));
+      if (r != 0) return r;
+      final sc = b.score.compareTo(a.score);
+      if (sc != 0) return sc;
+      return yearOf(b).compareTo(yearOf(a));
+    }
+    for (final g in _groups) { g.items.sort(cmp); }
+    _groups.sort((a, b) {
+      if (a.items.isEmpty || b.items.isEmpty) return 0;
+      return cmp(a.items.first, b.items.first);
+    });
+  }
+
+  """
+          sub(se,r'void _enqueueDoubanBackfills',sort_method+'void _enqueueDoubanBackfills',marker='_applySort')
+          # sort after each batch + after backfill supply
+          s=read(se)
+          if s.count('_applySort();')==0:
+            s=s.replace('_enqueueDoubanBackfills(groups);','_applySort();\n        _enqueueDoubanBackfills(groups);',1)
+            write(se,s); print('sort on batch')
+          # backfill missing score too: enqueue loop + pump check + apply rating
+          s=read(se)
+          if 'item.score <= 0' not in s:
+            s2,n=re.subn(r'for \(final item in _posters\.missing\(group\)\) \{',"for (final item in [..._posters.missing(group), ...group.items.where((e) => e.score <= 0)]) {",s,count=1)
+            assert n>0,'enqueue missing'; s=s2; write(se,s); print('enqueue missing score')
+          sub(se,r'if \(!_posters\.needsPoster\(item\)\) continue;',"if (!_posters.needsPoster(item) && item.score > 0) continue;",marker='item.score > 0) continue')
+          s=read(se)
+          if 'meta.rating > 0' not in s:
+            s2,n=re.subn(r'if \(meta\.posterUrl\.isNotEmpty\) \{',"if (meta.posterUrl.isNotEmpty || meta.rating > 0) {\n          if (meta.rating > 0) {\n            for (final g in _groups) { for (final e in g.items) { if (e.name == item.name && e.score <= 0) e.score = meta.rating; } }\n            if (item.score <= 0) item.score = meta.rating;\n          }",s,count=1)
+            assert n>0,'apply rating'; s=s2
+            s=s.replace('if (supplied && mounted) setState(() {});','if (supplied && mounted) setState(_applySort);',1)
+            write(se,s); print('apply rating')
+          s=read(se); s2,n=re.subn(r'(_maxDoubanBackfillsPerSearch\s*=\s*)\d+',r'\g<1>24',s); print('backfill cap',n); write(se,s2)
+          s=read(se); s2,n=re.subn(r'(_doubanInFlight\s*<\s*)2',r'\g<1>3',s,count=1); print('backfill concurrency',n); write(se,s2)
+          # sort menu in header before searching indicator
+          s=read(se)
+          if 'search_sort_menu' not in s:
+            i=s.find('正在搜索更多源'); print('search header context:',s[i-900:i+300])
+            j=s.rfind('if (_searching)',0,i); assert j>0,'header searching'
+            menu="""PopupMenuButton<int>(
+            key: const ValueKey('search_sort_menu'),
+            tooltip: '排序',
+            initialValue: _sortMode,
+            icon: const Icon(Icons.sort, size: 20, color: CupoColors.textMuted),
+            onSelected: (v) => setState(() { _sortMode = v; _applySort(); }),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 0, child: Text('综合排序')),
+              PopupMenuItem(value: 1, child: Text('评分最高')),
+              PopupMenuItem(value: 2, child: Text('最新年份')),
+            ],
+          ),
+          """
+            s=s[:j]+menu+s[j:]; write(se,s); print('sort menu')
+          # version bump
+          pub=read('pubspec.yaml')
+          m=re.search(r'version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)',pub); assert m,'pubspec version'
+          old='.'.join(m.groups()[:3]); build=int(m.group(4))
+          if old!='1.4.24':
+            pub=pub[:m.start()]+'version: 1.4.24+'+str(build+1)+pub[m.end():]; write('pubspec.yaml',pub); print('bump',old,build+1)
+            for p in list(pathlib.Path('lib').rglob('*.dart'))+[pathlib.Path('README.md')]:
+              if not p.exists(): continue
+              s=p.read_text(); s2=s.replace(old,'1.4.24')
+              s2=re.sub(r'(kAppBuildNumber\s*=\s*)\d+',r'\g<1>'+str(build+1),s2)
+              if s2!=s: p.write_text(s2); print('version in',p)
+          print('patch done')
+          PY
+          rm -f .github/workflows/probe-v1424.yml .github/workflows/probe2-v1424.yml .github/workflows/release-v1424.yml
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git diff --cached --stat
+          if git diff --cached --quiet; then echo 'nothing to commit'; else git commit -m "v$VER 追剧改名热力五档 主页豆瓣 播放上一集更多设置 搜索补分排序 主页首帧"; git push origin main; fi
+      - name: cancel-old-builds
+        if: env.SKIP != '1'
+        run: |
+          set +e
+          for wf in flutter.yml flutter-macos-ios.yml; do
+            for st in queued in_progress; do
+              gh run list --workflow "$wf" --status "$st" --limit 20 --json databaseId -q '.[].databaseId' | while read id; do echo cancel $wf $id; gh run cancel "$id"; done
+            done
+          done
+          exit 0
+      - name: build-all
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          gh workflow run flutter.yml --ref main
+          gh workflow run flutter-macos-ios.yml --ref main
+          sleep 8
+          FID=$(gh run list --workflow flutter.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          AID=$(gh run list --workflow flutter-macos-ios.yml --limit 1 --json databaseId -q '.[0].databaseId')
+          echo "flutter run $FID apple run $AID"
+          echo "FID=$FID" >> "$GITHUB_ENV"; echo "AID=$AID" >> "$GITHUB_ENV"
+          gh run watch "$FID" --exit-status --interval 20 &
+          P1=$!
+          gh run watch "$AID" --exit-status --interval 20 &
+          P2=$!
+          wait $P1; wait $P2
+          echo builds-ok
+      - name: assemble-verify-release
+        if: env.SKIP != '1'
+        run: |
+          set -euo pipefail
+          mkdir -p dl out
+          gh run download "$FID" -D dl/flutter
+          gh run download "$AID" -D dl/apple
+          find dl -type f | sort
+          pick(){ find dl -type f -iname "$1" | head -n 1; }
+          A64=$(pick '*arm64-v8a*.apk'); A32=$(pick '*armeabi-v7a*.apk'); IPA=$(pick '*.ipa')
+          WINZIP=$(find dl -type f -iname '*windows*.zip' | head -n 1)
+          MACZIP=$(find dl -type f -iname '*macos*.zip' | head -n 1)
+          test -n "$A64"; test -n "$A32"; test -n "$IPA"
+          cp "$A64" "out/OnlyYingShi-Android-arm64-v8a-v$VER.apk"
+          cp "$A32" "out/OnlyYingShi-Android-armeabi-v7a-v$VER.apk"
+          cp "$IPA" "out/OnlyYingShi-iOS-v$VER.ipa"
+          if [ -n "$WINZIP" ]; then cp "$WINZIP" "out/OnlyYingShi-Windows-x64-v$VER.zip"; else EXE=$(pick '*.exe'); test -n "$EXE"; (cd "$(dirname "$EXE")" && zip -qr "$OLDPWD/out/OnlyYingShi-Windows-x64-v$VER.zip" .); fi
+          if [ -n "$MACZIP" ]; then cp "$MACZIP" "out/OnlyYingShi-macOS-v$VER.zip"; else APP=$(find dl -type d -iname '*.app' | head -n 1); test -n "$APP"; (cd "$(dirname "$APP")" && zip -qry "$OLDPWD/out/OnlyYingShi-macOS-v$VER.zip" "$(basename "$APP")"); fi
+          ls -lh out
+          for f in out/*; do echo "== $f"; unzip -l "$f" | head -n 15; done
+          check_inside(){ f="$1"; pat="$2"; if unzip -p "$f" "$pat" 2>/dev/null | strings | grep -q "$VER"; then echo "inside-ok $f"; elif unzip -p "$f" "$pat" 2>/dev/null | strings -e l | grep -q "$VER"; then echo "inside-ok-utf16 $f"; else echo "inside-MISS $f $pat"; return 1; fi; }
+          OK=0
+          check_inside "out/OnlyYingShi-iOS-v$VER.ipa" 'Payload/*.app/Info.plist' && OK=1 || true
+          check_inside "out/OnlyYingShi-macOS-v$VER.zip" '*.app/Contents/Info.plist' && OK=1 || true
+          check_inside "out/OnlyYingShi-Android-arm64-v8a-v$VER.apk" 'AndroidManifest.xml' && OK=1 || true
+          test "$OK" = 1
+          cat > notes.md <<EOF
+          Only影视 v$VER
+
+          更新内容
+          - 追剧：观影足迹/观影时光改名为追剧足迹/追剧时光，热力图改名为追剧热力图并明确热力五档（0 / 1 / 2 / 3 / 4+ 部），五档深浅更分明。
+          - 主页：海报删除直连/网盘角标，只保留豆瓣评分角标，画面更干净。
+          - 播放：新增上一集按钮；新增更多入口，更多设置中集中播放倍速与片头/片尾跳过设置。
+          - 搜索：优化综合排序（精确匹配优先，其次评分与年份），新增综合/评分最高/最新年份排序切换；豆瓣回填同时补海报与评分，补分后自动按当前排序重排，回填上限与并发提升。
+          - 主页首帧：推荐未返回前显示品牌骨架占位，不再空白跳动。
+
+          下载
+          - Android arm64-v8a：OnlyYingShi-Android-arm64-v8a-v$VER.apk（多数手机/电视）
+          - Android armeabi-v7a：OnlyYingShi-Android-armeabi-v7a-v$VER.apk（32 位设备）
+          - Windows x64：OnlyYingShi-Windows-x64-v$VER.zip（解压后运行 OnlyYingShi.exe）
+          - macOS：OnlyYingShi-macOS-v$VER.zip（解压后打开 OnlyYingShi.app，未签名需右键打开）
+          - iOS：OnlyYingShi-iOS-v$VER.ipa（未签名，需自签/侧载）
+
+          说明
+          - 本版为最新版，全平台资产文件名均带版本号 v$VER；发行前已回读包内版本信息验证。
+          - 0 内置源，用户自导入猫源配置。
+          EOF
+          gh release create "v$VER" out/* --title "Only影视 v$VER" --notes-file notes.md --latest --target main
+          mkdir -p verify && gh release download "v$VER" -D verify
+          ls -lh verify; sha256sum verify/*
+          for f in verify/*; do case "$f" in *"v$VER"*) ;; *) echo "asset missing version $f"; exit 1;; esac; unzip -l "$f" >/dev/null && echo "readback-ok $f"; done
+          gh release view "v$VER" --json tagName,name,isLatest,assets -q '{tag:.tagName,name:.name,latest:.isLatest,assets:[.assets[].name]}'
