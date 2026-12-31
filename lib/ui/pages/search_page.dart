@@ -538,17 +538,8 @@ class SearchPageState extends State<SearchPage> {
     _scheduleDoubanPosterBackfills(_searchSeq);
   }
 
-  void _applySort() {
-  double ratingOf(({SearchChunk chunk, int offset, int score, int seq}) c) => _doubanRatings[c.chunk.items[c.offset].title] ?? double.tryParse(c.chunk.items[c.offset].score) ?? 0;
-  int yearOf(({SearchChunk chunk, int offset, int score, int seq}) c) => int.tryParse(c.chunk.items[c.offset].year) ?? 0;
-  _cards.sort((a,b) {
-    if (_sortMode==1) { final c=ratingOf(b).compareTo(ratingOf(a)); if(c!=0) return c; }
-    else if (_sortMode==2) { final c=yearOf(b).compareTo(yearOf(a)); if(c!=0) return c; }
-    final r=b.score.compareTo(a.score); if(r!=0) return r;
-    final sc=ratingOf(b).compareTo(ratingOf(a)); if(sc!=0) return sc;
-    return yearOf(b).compareTo(yearOf(a)); });
-  _visibleCardsCache=null; _visibleCardsCacheKey='';
-}
+  double _ratingOf(({SearchChunk chunk, int offset, double score, int seq}) c) => _doubanRatings[TitleCleaner.cleanTitle(c.chunk.items[c.offset].title)] ?? double.tryParse(c.chunk.items[c.offset].score) ?? 0;
+  void _applySort() { _visibleCardsCache = null; _visibleCardsCacheKey = ''; if (mounted) setState(() {}); }
 
   void _scheduleDoubanPosterBackfills(int seq) {
     if (!mounted || seq != _searchSeq) return;
