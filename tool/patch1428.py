@@ -526,8 +526,8 @@ if 'enterPictureInPicture' not in s:
     if 'import AVKit' not in s:
         s=sub(s,r'(import Flutter\n)',lambda m:m.group(1)+'import AVKit\nimport AVFoundation\n','iosImport')
     ios=r'''
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let pipChannel = FlutterMethodChannel(name: "com.cupo.x/device", binaryMessenger: controller.binaryMessenger)
+    if let pipRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "OnlyPipPlugin") {
+      let pipChannel = FlutterMethodChannel(name: "com.cupo.x/device", binaryMessenger: pipRegistrar.messenger())
       pipChannel.setMethodCallHandler { [weak self] call, result in
         guard call.method == "enterPictureInPicture" else { result(FlutterMethodNotImplemented); return }
         guard AVPictureInPictureController.isPictureInPictureSupported(),
@@ -544,7 +544,7 @@ if 'enterPictureInPicture' not in s:
         let player = AVPlayer(playerItem: item)
         let layer = AVPlayerLayer(player: player)
         layer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
-        if let view = self?.window?.rootViewController?.view {
+        if let view = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController?.view {
           layer.frame.origin = CGPoint(x: view.bounds.width - 336, y: view.bounds.height - 196)
           view.layer.addSublayer(layer)
         }
