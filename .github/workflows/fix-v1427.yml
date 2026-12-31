@@ -447,7 +447,7 @@ jobs:
       - name: Build Windows + readback
         shell: pwsh
         run: |
-          flutter build windows --release
+          flutter build windows --release && bash tool/bundle_desktop_node.sh windows x64 build/windows/x64/runner/Release
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Only-v1.4.27-windows-x64.zip -Force
           Get-ChildItem dist; Get-FileHash dist/* -Algorithm SHA256
@@ -465,7 +465,7 @@ jobs:
       - name: Build macOS iOS + readback
         run: |
           set -e
-          flutter build macos --release
+          flutter build macos --release && APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1) && bash tool/bundle_desktop_node.sh macos arm64 "$APP/Contents/MacOS" && codesign --force --sign - "$APP/Contents/MacOS/node/node" && codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP" && codesign --verify --deep --strict "$APP"
           bash tool/fetch_ios_node.sh && flutter build ios --release --no-codesign
           mkdir -p dist/Payload
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "mac=$APP"; test -n "$APP"
