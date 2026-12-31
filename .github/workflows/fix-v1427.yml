@@ -322,7 +322,7 @@ jobs:
           if anchor2 not in s: print('danmaku sheet anchor missing'); sys.exit(1)
           s=s.replace(anchor2,methods+anchor2,1)
           # speed/more split
-          start=s.index('  void _showSpeedSheet() {'); end=s.index('\n  bool get _canSwitchQualityOrRoute',start); seg=s[start:end]; print(seg[:3500])
+          start=s.index('  Future<void> _showSpeedSheet() async {'); end=s.index('\n  bool get _canSwitchQualityOrRoute',start); seg=s[start:end]; print(seg[:3500])
           m_title=re.search(r"const Text\(\s*'播放倍速'",seg); m_skip=seg.find('_skipControls(ctx)')
           if not m_title or m_skip<0: print('speed markers missing'); sys.exit(1)
           title_ls=seg.rfind('\n',0,m_title.start())+1; skip_ls=seg.rfind('\n',0,m_skip)+1
@@ -331,7 +331,7 @@ jobs:
           more_seg=re.sub(r"\s*const Text\(\s*'播放倍速'.*?\.\.\.\[const SizedBox\(height: 0\)\],",'',seg,count=1,flags=re.S)
           if '播放倍速' in more_seg or '_kPlaybackRates' in more_seg: print('more still speed'); print(more_seg[-2500:]); sys.exit(1)
           assert '更多功能' in more_seg
-          more_seg=more_seg.replace('void _showSpeedSheet()','void _showMoreSheet()',1)
+          more_seg=more_seg.replace('Future<void> _showSpeedSheet() async','Future<void> _showMoreSheet() async',1)
           s=s[:start]+speed_seg.rstrip()+'\n\n'+more_seg.strip()+'\n'+s[end:]
           s2,n=re.subn(r"(player_osd_more.*?onTap:\s*)_showSpeedSheet",r"\1_showMoreSheet",s,count=1,flags=re.S)
           if n==0: print('more button missing'); sys.exit(1)
@@ -383,7 +383,7 @@ jobs:
             });
             test('v1427 speed only speed more only more slider height', () {
               final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
-              final a = src.indexOf('void _showSpeedSheet()'); final b = src.indexOf('void _showMoreSheet()');
+              final a = src.indexOf('Future<void> _showSpeedSheet() async'); final b = src.indexOf('Future<void> _showMoreSheet() async');
               expect(a, greaterThanOrEqualTo(0)); expect(b, greaterThan(a));
               expect(src.substring(a,b).contains('更多功能'), isFalse);
               final more = src.substring(b, src.indexOf('_canSwitchQualityOrRoute', b));
