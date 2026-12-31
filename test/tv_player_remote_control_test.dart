@@ -209,6 +209,7 @@ void main() {
         'next_ep',
         'quality',
         'speed',
+        'more',
         'danmaku',
         'kernel',
         'dovi',
