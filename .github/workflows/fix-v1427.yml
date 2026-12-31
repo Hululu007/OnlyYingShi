@@ -318,7 +318,7 @@ jobs:
               return result.items.length;
             }
           '''
-          anchor2='  void _showDanmakuSettingsSheet() {'
+          anchor2='  Future<void> _showDanmakuSettingsSheet()'
           if anchor2 not in s: print('danmaku sheet anchor missing'); sys.exit(1)
           s=s.replace(anchor2,methods+anchor2,1)
           # speed/more split
