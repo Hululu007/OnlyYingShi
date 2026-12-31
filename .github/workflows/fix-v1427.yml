@@ -292,7 +292,7 @@ jobs:
               final sites = widget.sourceManager.sites;
               var danmuSearchUrl = '';
               for (final site in sites) {
-                if (site.key == _siteKey && site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; }
+                if (site.key == widget.vod.siteKey && site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; }
               }
               if (danmuSearchUrl.isEmpty) {
                 for (final site in sites) { if (site.danmuSearchUrl.trim().isNotEmpty) { danmuSearchUrl = site.danmuSearchUrl.trim(); break; } }
