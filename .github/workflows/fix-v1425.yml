@@ -97,7 +97,7 @@ jobs:
                   if not found: break
           print('removed secondary',removed)
           if removed and '更多功能' not in s:
-              chips=''
+              chips="ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),ActionChip(label: Text('音轨字幕'), onPressed: () { Navigator.of(context).pop(); _showTracksDialog(); }),"
               for lab,ontap in removed:
                   if not ontap: continue
                   call=ontap
@@ -124,14 +124,14 @@ jobs:
               # 方法:插入到类中第一个 @override 前
               method='''
                 Future<void> _backfillDoubanRatings(List<VodItem> items) async {
-                  final targets = items.where((e) => e.score.trim().isEmpty && e.name.trim().isNotEmpty).take(30).toList();
+                  final targets = items.where((e) => e.score.trim().isEmpty && e.title.trim().isNotEmpty).take(30).toList();
                   for (var i = 0; i < targets.length; i += 4) {
                     final batch = targets.skip(i).take(4);
                     await Future.wait(batch.map((e) async {
-                      final key = '${e.name}|${e.year}';
+                      final key = '${e.title}|${e.year}';
                       if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;
                       try {
-                        final meta = await widget.sourceManager.mediaMeta.fetchMeta(title: e.name, year: e.year);
+                        final meta = await widget.sourceManager.mediaMeta.fetchMeta(title: e.title, year: e.year);
                         final r = (meta?.rating ?? '').toString().trim();
                         if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {
                           setState(() => _doubanRatings[key] = r);
@@ -152,13 +152,14 @@ jobs:
                   if m: method=method.replace('widget.sourceManager.mediaMeta',m.group(1))
               if not re.search(r'String\?? rating',mm) and re.search(r'String\?? score',mm):
                   method=method.replace('meta?.rating','meta?.score')
-              idx=s.find('@override')
+              idx=s.find('
+',s.find('_doubanPending'))+1
               if idx>=0: s=s[:idx]+method+'\n  '+s[idx:]
               # 调用:每次 _items.addAll(x) 后回填
               s,n=re.subn(r"(_items\.addAll\(([^)]+)\);)",r"\1 _backfillDoubanRatings(List<VodItem>.from(\2));",s)
               print('backfill calls',n)
               # PosterCard score 优先豆瓣回填
-              s,n=re.subn(r"score: item\.score,","score: item.score.trim().isNotEmpty ? item.score : (_doubanRatings['${item.name}|${item.year}'] ?? ''),",s)
+              s,n=re.subn(r"score: item\.score,","score: item.score.trim().isNotEmpty ? item.score : (_doubanRatings['${item.title}|${item.year}'] ?? ''),",s)
               print('poster score bind',n)
               write(br,s)
           # 测试更新:旧文案
