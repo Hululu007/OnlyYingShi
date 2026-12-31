@@ -116,7 +116,7 @@ class BrowsePageState extends State<BrowsePage>
         if (_doubanRatings.containsKey(key) || !_doubanPending.add(key)) return;
         try {
           final meta = await widget.sourceManager.mediaMetaService.fetchMeta(e.title, rawYear: e.year);
-          final r = meta?.rating?.toStringAsFixed(1) ?? '';
+          final r = meta?.rating.toStringAsFixed(1) ?? '';
           if (r.isNotEmpty && r != '0' && r != '0.0' && mounted) {
             setState(() => _doubanRatings[key] = r);
           }

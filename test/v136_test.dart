@@ -135,13 +135,13 @@ const FALLBACK = { url: 'https://cdn.example/real.jpg', md5: 'cc4b77c11395a37ce2
 
   test('v1.4.25 version sync', () {
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.25+66'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.26+67'),
       isTrue,
     );
     final upd = File(
       'lib/core/update/update_service.dart',
     ).readAsStringSync();
-    expect(upd.contains("kAppVersion = '1.4.25'"), isTrue);
-    expect(upd.contains('kAppBuildNumber = 66'), isTrue);
+    expect(upd.contains("kAppVersion = '1.4.26'"), isTrue);
+    expect(upd.contains('kAppBuildNumber = 67'), isTrue);
   });
 }

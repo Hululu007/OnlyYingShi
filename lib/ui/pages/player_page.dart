@@ -5713,7 +5713,70 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [Text('更多功能'), Wrap(spacing: 8, runSpacing: 8, children: [ActionChip(label: Text('内核'), onPressed: () { Navigator.of(context).pop(); _showKernelSheet(); }),ActionChip(label: Text('弹幕'), onPressed: () { Navigator.of(context).pop(); _showDanmakuSettingsSheet(); }),] ), 
+              children: [
+                _skipControls(ctx),
+                const SizedBox(height: 16),
+                Text('更多功能'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ActionChip(
+                      key: const ValueKey('more_dovi_chip'),
+                      label: Text(_doviPillLabel),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _cycleDoviMode();
+                      },
+                    ),
+                    ActionChip(
+                      key: const ValueKey('more_kernel_chip'),
+                      label: const Text('内核'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        Future<void>.delayed(
+                          const Duration(milliseconds: 400),
+                          () {
+                            if (mounted) unawaited(_showKernelSheet());
+                          },
+                        );
+                      },
+                    ),
+                    ActionChip(
+                      key: const ValueKey('more_hwdec_chip'),
+                      label: Text(
+                        widget.sourceManager.storage.hardwareDecode
+                            ? '硬解'
+                            : '软解',
+                      ),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        Future<void>.delayed(
+                          const Duration(milliseconds: 400),
+                          () {
+                            if (mounted) unawaited(_showHwdecSheet());
+                          },
+                        );
+                      },
+                    ),
+                    ActionChip(
+                      key: const ValueKey('more_aspect_chip'),
+                      label: Text('画幅·$_aspectLabel'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        _cycleAspectRatio();
+                      },
+                    ),
+                    ActionChip(
+                      key: const ValueKey('more_pip_chip'),
+                      label: const Text('画中画'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        unawaited(_enterPictureInPicture());
+                      },
+                    ),
+                  ],
+                ),
                 const Text(
                   '播放倍速',
                   style: TextStyle(
@@ -5744,7 +5807,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       ),
                   ],
                 ),
-                ...[const SizedBox(height: 12), _skipControls(ctx)],
+                ...[const SizedBox(height: 0)],
               ],
             ),
           ),
@@ -6891,8 +6954,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         // v1.2.8: top 直链 chip removed; bottom 线路 is the only entry.
       ],
     ];
-    final compact =
-        MediaQuery.sizeOf(context).width < 600;
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -7019,34 +7081,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   children: [
                     ValueListenableBuilder(
                       valueListenable: _playing,
-                      builder: (_, playing, _) => _OsdPillButton(
-                        key: const ValueKey('player_osd_play_pause_btn'),
-                        focusNode: _osdPrimaryFocusNode,
-                        onTap: () {
-                          unawaited(_togglePlayOrPause());
-                          _wakeOsd();
-                        },
-                        icon: playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        label: playing ? '暂停' : '播放',
+                      builder: (_, playing, _) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _OsdPillButton(
+                            key: const ValueKey('player_osd_prev_ep_btn'),
+                            label: MediaQuery.sizeOf(context).width < 360
+                                ? ''
+                                : '上一集',
+                            icon: Icons.skip_previous,
+                            enabled: _episodeIndex > 0,
+                            onTap: () => _playEpisode(_episodeIndex - 1),
+                          ),
+                          const SizedBox(width: 8),
+                          _OsdPillButton(
+                            key: const ValueKey('player_osd_play_pause_btn'),
+                            focusNode: _osdPrimaryFocusNode,
+                            label: playing ? '暂停' : '播放',
+                            icon: playing ? Icons.pause : Icons.play_arrow,
+                            onTap: () => unawaited(_togglePlayOrPause()),
+                          ),
+                          const SizedBox(width: 8),
+                          _OsdPillButton(
+                            key: const ValueKey('player_osd_next_ep_btn'),
+                            label: MediaQuery.sizeOf(context).width < 360
+                                ? ''
+                                : '下一集',
+                            icon: Icons.skip_next,
+                            enabled: _hasNextEpisode,
+                            onTap: () => _playEpisode(_episodeIndex + 1),
+                          ),
+                        ],
                       ),
                     ),
-                    if (_episodeIndex > 0) ...[
-                      _OsdPillButton(
-                        key: const ValueKey('player_osd_prev_ep_btn'),
-                        icon: Icons.skip_previous, label: '上一集',
-                        onTap: () => _playEpisode(_episodeIndex - 1),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (_hasNextEpisode)
-                      _OsdPillButton(
-                        key: const ValueKey('player_osd_next_ep_btn'),
-                        onTap: () => _playEpisode(_episodeIndex + 1),
-                        icon: Icons.skip_next_rounded,
-                        label: '下一集',
-                      ),
+                    const SizedBox(width: 8),
                     if (_isDesktop && !isTv) ...[
                       IconButton(
                         onPressed: _toggleMute,
@@ -7135,19 +7203,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   onTap: _showSpeedSheet,
                                 ),
                                 const SizedBox(width: 8),
-
-                                const SizedBox(width: 8),
-                                
-                                const SizedBox(width: 8),
-                                
-                                const SizedBox(width: 8),
                                 _OsdPillButton(
-                                  key: const ValueKey('player_osd_dovi_btn'),
-                                  label: _doviPillLabel,
-                                  highlighted:
-                                      _activeDoviEngine !=
-                                      ActiveDoviEngine.none,
-                                  onTap: _cycleDoviMode,
+                                  key: const ValueKey('player_osd_danmaku_btn'),
+                                  label: '弹幕',
+                                  icon: Icons.chat_bubble_outline,
+                                  onTap: _showDanmakuSettingsSheet,
                                 ),
                                 const SizedBox(width: 8),
                                 _OsdPillButton(
@@ -7260,6 +7320,7 @@ class _OsdPillButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.highlighted = false,
+    this.enabled = true,
     this.focusNode,
   });
 
@@ -7267,6 +7328,7 @@ class _OsdPillButton extends StatelessWidget {
   final IconData? icon;
   final VoidCallback onTap;
   final bool highlighted;
+  final bool enabled;
   final FocusNode? focusNode;
 
   @override
@@ -7274,7 +7336,7 @@ class _OsdPillButton extends StatelessWidget {
     return CupoFocusableBox(
       focusNode: focusNode,
       ensureVisibleOnFocus: true,
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       builder: (_, focused, hovered) => AnimatedScale(
         scale: focused ? 1.05 : 1.0,
         duration: const Duration(milliseconds: 120),
@@ -7285,19 +7347,24 @@ class _OsdPillButton extends StatelessWidget {
             color: highlighted
                 ? CupoColors.red.withValues(alpha: focused ? 0.96 : 0.82)
                 : (focused || hovered
-                      ? Colors.white.withValues(alpha: 0.24)
-                      : Colors.white.withValues(alpha: 0.12)),
+                      ? (enabled ? Colors.white : Colors.white38).withValues(
+                          alpha: 0.24,
+                        )
+                      : (enabled ? Colors.white : Colors.white38).withValues(
+                          alpha: 0.12,
+                        )),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: focused
-                  ? Colors.white
+                  ? (enabled ? Colors.white : Colors.white38)
                   : (highlighted ? CupoColors.red : CupoColors.hairline),
               width: focused ? 2.2 : 1.0,
             ),
             boxShadow: focused
                 ? [
                     BoxShadow(
-                      color: Colors.white.withValues(alpha: 0.28),
+                      color: (enabled ? Colors.white : Colors.white38)
+                          .withValues(alpha: 0.28),
                       blurRadius: 10,
                     ),
                   ]
@@ -7306,12 +7373,16 @@ class _OsdPillButton extends StatelessWidget {
           child: icon != null
               ? Tooltip(
                   message: label,
-                  child: Icon(icon, color: Colors.white, size: 26),
+                  child: Icon(
+                    icon,
+                    color: (enabled ? Colors.white : Colors.white38),
+                    size: 26,
+                  ),
                 )
               : Text(
                   label,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: (enabled ? Colors.white : Colors.white38),
                     fontSize: 12,
                     fontWeight: focused || highlighted
                         ? FontWeight.w700

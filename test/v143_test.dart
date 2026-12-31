@@ -10,11 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('v143 version sync', () {
-    expect(kAppVersion, '1.4.25');
-    expect(kAppBuildNumber, 66);
+    expect(kAppVersion, '1.4.26');
+    expect(kAppBuildNumber, 67);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.25+66'),
+      contains('version: 1.4.26+67'),
     );
   });
 

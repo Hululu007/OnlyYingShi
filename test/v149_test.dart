@@ -9,10 +9,10 @@ import 'package:only_yingshi/ui/theme/cupo_theme.dart';
 
 void main() {
   test('v1.4.25 version sync', () {
-    expect(kAppVersion, '1.4.25');
-    expect(kAppBuildNumber, 66);
+    expect(kAppVersion, '1.4.26');
+    expect(kAppBuildNumber, 67);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.25+66'));
+        contains('version: 1.4.26+67'));
   });
   test('v1.4.25 watch time + heatmap row/column wiring', () {
     final s = File('lib/ui/pages/library_page.dart').readAsStringSync();
@@ -77,7 +77,7 @@ void main() {
     expect(find.byKey(const ValueKey('library_watch_heatmap_row')),
         findsOneWidget);
     final watch = tester.getTopLeft(find.text('追剧足迹'));
-    final heat = tester.getTopLeft(find.text('追剧时光热力'));
+    final heat = tester.getTopLeft(find.text('追剧时光'));
     expect((watch.dy - heat.dy).abs(), lessThan(2));
     expect(heat.dx, greaterThan(watch.dx + 200));
     expect(tester.takeException(), isNull);
@@ -88,7 +88,7 @@ void main() {
     expect(find.byKey(const ValueKey('library_watch_heatmap_column')),
         findsOneWidget);
     final watch = tester.getTopLeft(find.text('追剧足迹'));
-    final heat = tester.getTopLeft(find.text('追剧时光热力'));
+    final heat = tester.getTopLeft(find.text('追剧时光'));
     expect(heat.dy, greaterThan(watch.dy + 100));
     expect((watch.dx - heat.dx).abs(), lessThan(2));
     expect(tester.takeException(), isNull);
