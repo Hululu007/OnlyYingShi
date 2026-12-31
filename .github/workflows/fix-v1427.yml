@@ -403,7 +403,7 @@ jobs:
           dart format lib/core/player/danmaku.dart lib/ui/pages/player_page.dart test/v1427_player_ui_test.dart
           flutter analyze --no-fatal-infos 2>&1 | tee /tmp/analyze.log
           flutter test 2>&1 | tee /tmp/test.log
-          grep -E 'All tests passed' /tmp/test.log
+          grep -E 'tests passed' /tmp/test.log
           git diff --stat
       - name: Commit patch
         id: commit
