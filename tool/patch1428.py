@@ -40,7 +40,7 @@ plat=r'''  static String normalizePlatformName(String raw) {
     return t.isEmpty ? title.trim() : t;
   }
 
-  static String platformOf(DanmakuCandidate c) {
+  static String candidatePlatformOf(DanmakuCandidate c) {
     final p = c.platform.trim();
     if (p.isNotEmpty) return normalizePlatformName(p);
     final m = RegExp(r'(?:from|来源|平台)\s*[:：]?\s*([A-Za-z0-9_.+-]+)', caseSensitive: false).firstMatch(c.title);
@@ -52,7 +52,7 @@ plat=r'''  static String normalizePlatformName(String raw) {
     return '其他';
   }
 '''
-s=sub(s,r"  static String platformOf\(DanmakuCandidate c\) \{.*?\n  \}\n",lambda m:plat,'platformOf',flags=re.S)
+s=rep(s,'static String platformOf(Map',plat+'static String platformOf(Map','platformOf') #\(DanmakuCandidate c\) \{.*?\n  \}\n",lambda m:plat,'platformOf',flags=re.S)
 s=s.replace('title: title,','title: cleanCandidateTitle(title),')
 write(p,s)
 
@@ -306,7 +306,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
       if (!mounted) return;
       final platforms = <String>[];
       for (final c in list) {
-        final p = DanmakuLoader.platformOf(c);
+        final p = DanmakuCandidate.candidatePlatformOf(c);
         if (!platforms.contains(p)) platforms.add(p);
       }
       setState(() {
@@ -327,10 +327,10 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
   Widget build(BuildContext context) {
     final platforms = <String>[];
     for (final c in _candidates) {
-      final p = DanmakuLoader.platformOf(c);
+      final p = DanmakuCandidate.candidatePlatformOf(c);
       if (!platforms.contains(p)) platforms.add(p);
     }
-    final shown = _candidates.where((c) => DanmakuLoader.platformOf(c) == _platform).toList();
+    final shown = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform).toList();
     final byTitle = <String, List<DanmakuCandidate>>{};
     for (final c in shown) {
       byTitle.putIfAbsent(c.title, () => []).add(c);
@@ -371,7 +371,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
                     final p = platforms[i];
-                    final count = _candidates.where((c) => DanmakuLoader.platformOf(c) == p).length;
+                    final count = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == p).length;
                     return ChoiceChip(
                       label: Text('$p · $count'),
                       selected: _platform == p,
@@ -576,11 +576,11 @@ import 'package:only_yingshi/core/player/danmaku.dart';
 
 void main() {
   test('platform from iqiyi/migu parsed to names', () {
-    expect(DanmakuLoader.normalizePlatformName('iqiyi'), '爱奇艺');
-    expect(DanmakuLoader.normalizePlatformName('migu'), '咪咕视频');
-    expect(DanmakuLoader.cleanCandidateTitle('长安的荔枝 from iqiyi'), '长安的荔枝');
+    expect(DanmakuCandidate.normalizePlatformName('iqiyi'), '爱奇艺');
+    expect(DanmakuCandidate.normalizePlatformName('migu'), '咪咕视频');
+    expect(DanmakuCandidate.cleanCandidateTitle('长安的荔枝 from iqiyi'), '长安的荔枝');
     const c = DanmakuCandidate(id: '1', title: '长安的荔枝 from migu', episodeName: '第1集', episodeNumber: 1);
-    expect(DanmakuLoader.platformOf(c), '咪咕视频');
+    expect(DanmakuCandidate.candidatePlatformOf(c), '咪咕视频');
   });
 }
 ''')
