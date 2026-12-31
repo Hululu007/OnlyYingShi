@@ -78,7 +78,7 @@ btn=r'''                  const SizedBox(height: 16),
                     },
                   ),
 '''
-s=sub(s,r"                  const SizedBox\(height: 16\),\n                  const Text\(\n                    '手动搜弹幕',.*?\n                \],\n              \),\n            \),\n          \);\n        \},\n      \);\n    \} finally",lambda m:btn+"                ],\n              ),\n            ),\n          );\n        },\n      );\n    } finally",'danmuSheetManual',flags=re.S)
+s=sub(s,r"[ ]*const SizedBox\(height: 16\),\n[ ]*const Text\(\n[ ]*'手动搜弹幕',.*?\n[ ]*\],\n[ ]*\),\n[ ]*\),\n[ ]*\);\n[ ]*\},\n[ ]*\);\n[ ]*\} finally",lambda m:btn+"                ],\n              ),\n            ),\n          );\n        },\n      );\n    } finally",'danmuSheetManual',flags=re.S)
 # open-page method before settings sheet
 openpage=r'''  Future<void> _openDanmuSearchPage() async {
     final kw = _danmakuSearchTitleController.text.trim();
