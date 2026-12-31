@@ -427,7 +427,7 @@ jobs:
       - run: bash tool/decode_binary_assets.sh && flutter pub get
       - name: Build split APKs + readback
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
+          bash tool/fetch_android_node.sh && flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/Only-v1.4.27-android-armeabi-v7a.apk
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/Only-v1.4.27-android-arm64-v8a.apk
