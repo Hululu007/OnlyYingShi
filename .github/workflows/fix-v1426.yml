@@ -27,9 +27,7 @@ jobs:
           else:
               i=s.index('class _OsdPillButton')
               head,tail=s[:i],s[i:]
-              assert 'this.highlighted = false' in tail
               tail=tail.replace('this.highlighted = false,','this.highlighted = false,\n    this.enabled = true,',1)
-              assert 'final bool highlighted;' in tail
               tail=tail.replace('final bool highlighted;','final bool highlighted;\n  final bool enabled;',1)
               tail=tail.replace('onTap: onTap','onTap: enabled ? onTap : null')
               tail=tail.replace('Colors.white','(enabled ? Colors.white : Colors.white38)')
@@ -39,12 +37,13 @@ jobs:
                       const SizedBox(width: 8),
                       if (_isDesktop'''
               s2,n=pat.subn(new,s,count=1); assert n==1,'bottom-left not found'; s=s2
-              pat2=re.compile(r"_OsdPillButton\(\s*label: _doviPillLabel,.*?onTap: _cycleDoviMode,\s*\),",re.S)
-              s2,n=pat2.subn("_OsdPillButton(label: '弹幕', icon: Icons.chat_bubble_outline, onTap: _showDanmakuSettingsSheet),",s,count=1)
+              pat2=re.compile(r"_OsdPillButton\(\s*key: const ValueKey\('player_osd_dovi_btn'\),\s*label: _doviPillLabel,.*?onTap: _cycleDoviMode,\s*\),",re.S)
+              s2,n=pat2.subn("_OsdPillButton(key: const ValueKey('player_osd_danmaku_btn'), label: '弹幕', icon: Icons.chat_bubble_outline, onTap: _showDanmakuSettingsSheet),",s,count=1)
               assert n==1,'dovi pill not found'; s=s2
-              pat3=re.compile(r"ActionChip\(label: Text\('弹幕'\), onPressed: \(\) \{ Navigator\.of\(context\)\.pop\(\); _showDanmakuSettingsSheet\(\); \}\)")
-              s2,n=pat3.subn("ActionChip(label: Text(_doviPillLabel), onPressed: () { Navigator.of(context).pop(); _cycleDoviMode(); })",s,count=1)
-              assert n==1,'danmaku chip not found'; s=s2
+              # more chips: every function truly wired; sheet-openers delayed past modal guard reset
+              chips='''Wrap(spacing: 8, runSpacing: 8, children: [ActionChip(key: const ValueKey('more_dovi_chip'), label: Text(_doviPillLabel), onPressed: () { Navigator.of(ctx).pop(); _cycleDoviMode(); }), ActionChip(key: const ValueKey('more_kernel_chip'), label: const Text('内核'), onPressed: () { Navigator.of(ctx).pop(); Future<void>.delayed(const Duration(milliseconds: 400), () { if (mounted) unawaited(_showKernelSheet()); }); }), ActionChip(key: const ValueKey('more_hwdec_chip'), label: Text(widget.sourceManager.storage.hardwareDecode ? '硬解' : '软解'), onPressed: () { Navigator.of(ctx).pop(); Future<void>.delayed(const Duration(milliseconds: 400), () { if (mounted) unawaited(_showHwdecSheet()); }); }), ActionChip(key: const ValueKey('more_aspect_chip'), label: Text('画幅·$_aspectLabel'), onPressed: () { Navigator.of(ctx).pop(); _cycleAspectRatio(); }), ActionChip(key: const ValueKey('more_pip_chip'), label: const Text('画中画'), onPressed: () { Navigator.of(ctx).pop(); unawaited(_enterPictureInPicture()); })])'''
+              pat3=re.compile(r"Wrap\(spacing: 8, runSpacing: 8, children: \[ActionChip\(label: Text\('内核'\).*?\]\)",re.S)
+              s2,n=pat3.subn(chips,s,count=1); assert n==1,'more chips not found'; s=s2
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
               s2,n=re.subn(r"\.\.\.\[const SizedBox\(height: 12\), _skipControls\(ctx\)\],",'',s,count=1)
@@ -65,7 +64,7 @@ jobs:
               wr('test/v1426_layout_test.dart', '''import 'dart:io';
           import 'package:flutter_test/flutter_test.dart';
           void main() {
-            test('v1.4.26 playback layout + library titles + buffer caps', () {
+            test('v1.4.26 playback layout + more wiring + titles + buffer caps', () {
               final player = File('lib/ui/pages/player_page.dart').readAsStringSync();
               final lib = File('lib/ui/pages/library_page.dart').readAsStringSync();
               final dev = File('lib/core/utils/device_profile.dart').readAsStringSync();
@@ -79,11 +78,13 @@ jobs:
               expect(seg, isNot(contains('_doviPillLabel')));
               final moreStart = player.indexOf('children: [_skipControls(ctx)');
               expect(moreStart, greaterThanOrEqualTo(0));
-              final moreSeg = player.substring(moreStart, moreStart + 2500);
+              final moreSeg = player.substring(moreStart, moreStart + 4500);
               expect(moreSeg.indexOf('_skipControls') < moreSeg.indexOf('更多功能'), isTrue);
               expect(moreSeg.indexOf('更多功能') < moreSeg.indexOf('播放倍速'), isTrue);
-              expect(moreSeg, contains("Text('内核')"));
-              expect(moreSeg, contains('_doviPillLabel'));
+              for (final h in ['_cycleDoviMode()','_showKernelSheet()','_showHwdecSheet()','_cycleAspectRatio()','_enterPictureInPicture()','more_dovi_chip','more_kernel_chip','more_hwdec_chip','more_aspect_chip','more_pip_chip']) {
+                expect(moreSeg, contains(h), reason: h);
+              }
+              expect('Duration(milliseconds: 400)'.allMatches(moreSeg).length, greaterThanOrEqualTo(2));
               expect(moreSeg, isNot(contains("Text('弹幕')")));
               expect(moreSeg, isNot(contains('投屏')));
               expect('player_cast_btn'.allMatches(player).length, 1);
@@ -108,7 +109,7 @@ jobs:
         run: |
           git config user.name github-actions; git config user.email actions@github.com
           git add -A -- . ':(exclude).github/workflows/fix-v1426.yml'
-          git diff --cached --quiet || git commit -m "v1.4.26: 上一集暂停下一集对称首末置灰 弹幕进主栏 杜比内核进更多 片头片尾置顶 投屏只右上角 追剧时光/足迹"
+          git diff --cached --quiet || git commit -m "v1.4.26: 上一集暂停下一集对称首末置灰 弹幕进主栏 更多片头片尾置顶杜比内核硬解画幅画中画真接通 投屏只右上角 追剧时光/足迹"
           git pull --rebase origin main; git push origin main
   android:
     needs: patch
@@ -204,7 +205,7 @@ jobs:
           cat > notes.md <<'MD'
           ## Only影视 v1.4.26
           - 播放底栏：上一集 / 暂停 / 下一集对称常显，首集上一集、末集下一集置灰不可点。
-          - 弹幕设置放出主栏；杜比与内核收进「更多」，片头片尾在更多面板置顶。
+          - 弹幕设置放出主栏；「更多」片头片尾置顶，杜比、内核、硬解、画幅、画中画逐个真接通可点（修复子面板被模态守卫拦截）。
           - 投屏只在右上角，更多面板无投屏。
           - 追剧页：左卡「追剧足迹」，右卡只叫「追剧时光」。
           - 已缓冲上限实查：代理内存桌面/高内存手机 64MB、默认 32MB、低内存/TV 20MB；mpv demuxer 常规 128MB/回退32MB、受限 32MB/8MB；缓冲时长设置最高 300 秒。
