@@ -245,11 +245,8 @@ more=r'''  Widget _moreRow({
     ).whenComplete(() { if (mounted && _playing) _startHideTimer(); });
   }
 '''
-s=sub(s,r"Widget _skipControls\(BuildContext \w+\) \{.*?
-Future<void> _showSpeedSheet",lambda m:more+"
-Future<void> _showSpeedSheet",'skipControls',flags=re.S)
-s=sub(s,r"Future<void> _showMoreSheet\(\) async \{.*?
-bool get _canSwitchQualityOrRoute",lambda m:"bool get _canSwitchQualityOrRoute",'moreSheet',flags=re.S)
+s=sub(s,r"Widget _skipControls\(BuildContext \w+\) \{.*?\nFuture<void> _showSpeedSheet",lambda m:more+"\nFuture<void> _showSpeedSheet",'skipControls',flags=re.S)
+s=sub(s,r"Future<void> _showMoreSheet\(\) async \{.*?\nbool get _canSwitchQualityOrRoute",lambda m:"bool get _canSwitchQualityOrRoute",'moreSheet',flags=re.S)
 # PiP dispatch with url/headers/position, desktop toggle state
 pip=r'''  Future<void> _enterPictureInPicture() async {
     try {
