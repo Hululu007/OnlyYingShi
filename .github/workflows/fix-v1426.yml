@@ -42,11 +42,11 @@ jobs:
               assert n==1,'dovi pill not found'; s=s2
               # more chips: every function truly wired; sheet-openers delayed past modal guard reset
               chips='''Wrap(spacing: 8, runSpacing: 8, children: [ActionChip(key: const ValueKey('more_dovi_chip'), label: Text(_doviPillLabel), onPressed: () { Navigator.of(ctx).pop(); _cycleDoviMode(); }), ActionChip(key: const ValueKey('more_kernel_chip'), label: const Text('内核'), onPressed: () { Navigator.of(ctx).pop(); Future<void>.delayed(const Duration(milliseconds: 400), () { if (mounted) unawaited(_showKernelSheet()); }); }), ActionChip(key: const ValueKey('more_hwdec_chip'), label: Text(widget.sourceManager.storage.hardwareDecode ? '硬解' : '软解'), onPressed: () { Navigator.of(ctx).pop(); Future<void>.delayed(const Duration(milliseconds: 400), () { if (mounted) unawaited(_showHwdecSheet()); }); }), ActionChip(key: const ValueKey('more_aspect_chip'), label: Text('画幅·$_aspectLabel'), onPressed: () { Navigator.of(ctx).pop(); _cycleAspectRatio(); }), ActionChip(key: const ValueKey('more_pip_chip'), label: const Text('画中画'), onPressed: () { Navigator.of(ctx).pop(); unawaited(_enterPictureInPicture()); })])'''
-              pat3=re.compile(r"Wrap\(spacing: 8, runSpacing: 8, children: \[ActionChip\(label: Text\('内核'\).*?\]\)",re.S)
+              pat3=re.compile(r"Wrap\(spacing: 8, runSpacing: 8, children: \[ActionChip\(label: Text\('内核'\).*?\]\s*\),",re.S)
               s2,n=pat3.subn(chips,s,count=1); assert n==1,'more chips not found'; s=s2
               s2,n=re.subn(r"(children: \[)(Text\('更多功能'\))",r"\1_skipControls(ctx), const SizedBox(height: 16), \2",s,count=1)
               assert n==1,'more title not found'; s=s2
-              j=s.index('更多功能'); seg2,n=re.subn(r"(?:\.\.\.\[)?\s*const SizedBox\(height: \d+\),\s*_skipControls\(\w+\)\]?,?",'',s[j:],count=1); s2=s[:j]+seg2
+              j=s.index('播放倍速'); seg2,n=re.subn(r"(?:\.\.\.\[[^\]]*?)?_skipControls\(ctx\)\]?,?",'...[const SizedBox(height: 0)],',s[j:],count=1); s2=s[:j]+seg2
               s=s2; s=re.sub(r'(const SizedBox\(width: 8\),\s*){3,}','const SizedBox(width: 8), ',s); print('audit done',n)
               wr(pp,s)
               for f in glob.glob('lib/**/*.dart',recursive=True):
