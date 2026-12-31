@@ -97,7 +97,7 @@ jobs:
             });
           }
           ''')
-              print('patched')
+              print('patched',len(s.splitlines())); k=s.index('更多功能'); print(s[k-300:k+2500])
           for f in ['lib/core/utils/device_profile.dart','lib/core/player/player_settings.dart','lib/ui/pages/player_page.dart']:
               for ln in rd(f).splitlines():
                   if any(k in ln for k in ['maxMemoryBytes','cache-secs','demuxer-max','bufferLimit','1024 * 1024']):
