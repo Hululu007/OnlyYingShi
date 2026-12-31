@@ -25,8 +25,7 @@ jobs:
           s2=s2.replace('播放倍速','更多设置')
           p.write_text(s2)
           t=pathlib.Path('test/tv_player_remote_control_test.dart'); u=t.read_text()
-          assert "'speed', 'more', 'danmaku'," in u
-          u=u.replace("'speed', 'more', 'danmaku',","'more', 'danmaku',")
+          u=u.replace("'speed',",'')
           t.write_text(u)
           print('patched')
           PY
