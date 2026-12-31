@@ -125,11 +125,11 @@ jobs:
         env:
           ONLY_SIGNING_PASSWORD: ${{ secrets.ONLY_SIGNING_PASSWORD }}
           ONLY_KEY_ALIAS: ${{ secrets.ONLY_KEY_ALIAS }}
-          ONLY_KEYSTORE_PATH: ${{ github.workspace }}/android/only-release.jks
+          ONLY_KEYSTORE_PATH: ${{ github.workspace }}/android/only.p12
           # signing env above
         run: |
           bash tool/decode_binary_assets.sh
-          openssl enc -d -aes-256-cbc -pbkdf2 -in android/only-release.jks.enc -out android/only-release.jks -pass pass:"$ONLY_SIGNING_PASSWORD"; bash tool/fetch_android_node.sh
+          export ONLY_KEYSTORE_PASSWORD="$ONLY_SIGNING_PASSWORD" ONLY_KEY_PASSWORD="$ONLY_SIGNING_PASSWORD"; base64 -d assets/keystore.enc.b64 > /tmp/keystore.enc; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in /tmp/keystore.enc -out android/only.p12 -pass pass:"$ONLY_SIGNING_PASSWORD"; bash tool/fetch_android_node.sh
           flutter pub get
           flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
           mkdir -p dist
@@ -158,7 +158,7 @@ jobs:
         run: |
           bash tool/decode_binary_assets.sh
           flutter pub get
-          bash tool/bundle_desktop_node.sh windows x64; flutter build windows --release
+          flutter build windows --release; bash tool/bundle_desktop_node.sh windows x64 build/windows/x64/runner/Release
           mkdir -p dist
           cd build/windows/x64/runner/Release && python -m zipfile -c "$GITHUB_WORKSPACE/dist/OnlyYingShi-v1.4.26-windows-x64.zip" . >/dev/null && cd "$GITHUB_WORKSPACE"
           python -c "import zipfile; z=zipfile.ZipFile('dist/OnlyYingShi-v1.4.26-windows-x64.zip'); print(z.namelist()[:10]); assert any(n.lower().endswith('.exe') for n in z.namelist())"
@@ -176,11 +176,11 @@ jobs:
         run: |
           bash tool/decode_binary_assets.sh
           flutter pub get
-          bash tool/bundle_desktop_node.sh macos arm64; flutter build macos --release
+          flutter build macos --release; APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); bash tool/bundle_desktop_node.sh macos arm64 "$APP/Contents/MacOS"; codesign --force --sign - "$APP/Contents/MacOS/node/node"; codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP"
           mkdir -p dist
           APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1); echo "$APP"
           ditto -c -k --keepParent "$APP" dist/OnlyYingShi-v1.4.26-macos.zip
-          bash tool/bundle_desktop_node.sh ios arm64; flutter build ios --release --no-codesign
+          bash tool/fetch_ios_node.sh; flutter build ios --release --no-codesign
           mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry dist/OnlyYingShi-v1.4.26-ios.ipa Payload
           python3 - <<'PY'
