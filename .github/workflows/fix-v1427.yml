@@ -8,7 +8,8 @@ concurrency: {group: fix-v1427, cancel-in-progress: false}
 jobs:
   patch:
     runs-on: ubuntu-latest
-    outputs: {sha: "${{ steps.commit.outputs.sha }}"}
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with: {token: "${{ secrets.GITHUB_TOKEN }}", fetch-depth: 0}
