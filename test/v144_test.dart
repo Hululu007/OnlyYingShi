@@ -18,11 +18,11 @@ Color? _pillFill(WidgetTester tester, String label) {
 
 void main() {
   test('v144 version sync', () {
-    expect(kAppVersion, '1.4.29');
-    expect(kAppBuildNumber, 70);
+    expect(kAppVersion, '1.4.30');
+    expect(kAppBuildNumber, 71);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.29+70'),
+      contains('version: 1.4.30+71'),
     );
   });
 

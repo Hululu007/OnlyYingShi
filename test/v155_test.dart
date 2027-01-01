@@ -3,26 +3,31 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('v1.4.29 danmaku grid speed outro', () {
+  test('v1.4.30 danmaku grid speed outro', () {
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(src.contains('_preview'), isTrue);
     expect(src.contains('onLongPress'), isTrue);
     expect(src.contains('Colors.redAccent'), isTrue);
-    expect(src.contains('Orientation.landscape ? 10 : 5'), isTrue);
+    expect(src.contains('danmakuGridCrossAxisCount'), isTrue);
     expect(src.contains('_isMovieGroup'), isTrue);
-    expect(src.contains('width: 168'), isTrue);
+    expect(src.contains('width: 72'), isTrue);
     expect(src.contains('片尾 未设置'), isTrue);
     expect(src.contains('距结尾'), isTrue);
     final poster = File('lib/ui/widgets/poster_card.dart').readAsStringSync();
     expect(poster.contains('_isValidImage != true'), isTrue);
     final browse = File('lib/ui/pages/browse_page.dart').readAsStringSync();
     expect(browse.contains('_precachePosters'), isTrue);
-    expect(browse.contains('scrollCacheExtent: const ScrollCacheExtent.pixels(1600)'), isTrue);
+    expect(
+      browse.contains(
+        'scrollCacheExtent: const ScrollCacheExtent.pixels(1600)',
+      ),
+      isTrue,
+    );
     final settings = File('lib/core/player/player_settings.dart')
         .readAsStringSync();
     expect(settings.contains('512 * mb'), isTrue);
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(pub.contains('version: 1.4.29+70'), isTrue);
+    expect(pub.contains('version: 1.4.30+71'), isTrue);
   });
 }
 // poster first-frame + buffer 300s assertions in v155b

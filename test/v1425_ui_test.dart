@@ -14,6 +14,6 @@ void main() {
     expect(player.contains('Icons.skip_next'), isTrue);
     expect(player.contains('更多功能'), isTrue);
     expect(File('lib/ui/pages/browse_page.dart').readAsStringSync().contains('_backfillDoubanRatings'), isTrue);
-    expect(File('pubspec.yaml').readAsStringSync().contains('1.4.29+70'), isTrue);
+    expect(File('pubspec.yaml').readAsStringSync().contains('1.4.30+71'), isTrue);
   });
 }

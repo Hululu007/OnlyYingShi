@@ -5748,11 +5748,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Column(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     for (final rate in _speedOptions)
                       SizedBox(
-                        width: 168,
+                        width: 72,
                         height: 44,
                         child: CupoFocusPill(
                           label: '${rate}x',
@@ -7591,12 +7593,14 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
     final shown = _candidates
         .where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform)
         .toList();
-    final byTitle = <String, List<DanmakuCandidate>>{};
     final mq = MediaQuery.of(context);
     final isPhone = mq.size.shortestSide < 600;
     final gridDelegate = isPhone
         ? SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: mq.orientation == Orientation.landscape ? 10 : 5,
+            crossAxisCount: danmakuGridCrossAxisCount(
+              mq.size.width,
+              mq.size.height,
+            ),
             mainAxisSpacing: 8,
             crossAxisSpacing: 8,
             mainAxisExtent: 44,
@@ -7607,14 +7611,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
             crossAxisSpacing: 8,
             mainAxisExtent: 44,
           );
-    for (final c in shown) {
-      byTitle.putIfAbsent(c.title, () => []).add(c);
-    }
-    for (final list in byTitle.values) {
-      list.sort(
-        (a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0),
-      );
-    }
+    final byTitle = groupDanmakuCandidates(shown);
     return Scaffold(
       backgroundColor: const Color(0xFF111111),
       appBar: AppBar(
