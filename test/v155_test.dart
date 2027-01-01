@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('v1.4.32 danmaku grid speed outro', () {
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
-    expect(src.contains('_preview'), isTrue);
-    expect(src.contains('onLongPress'), isTrue);
-    expect(src.contains('Colors.redAccent'), isTrue);
-    expect(src.contains('danmakuGridCrossAxisCount'), isTrue);
-    expect(src.contains('_isMovieGroup'), isTrue);
-    expect(src.contains('width: 72'), isTrue);
-    expect(src.contains('片尾 未设置'), isTrue);
+    expect(src.contains('_openKey'), isTrue);
+    expect(src.contains('danmu-current-dot'), isTrue);
+    expect(src.contains('Colors.red'), isTrue);
+    expect(src.contains('danmakuEpisodeRowsOf'), isTrue);
+    expect(src.contains('danmakuSourceLabelOf'), isTrue);
+    expect(src.contains('width: 52'), isTrue);
+    expect(src.contains('弹幕 · 选剧'), isTrue);
     expect(src.contains('距结尾'), isTrue);
     final poster = File('lib/ui/widgets/poster_card.dart').readAsStringSync();
     expect(poster.contains('_isValidImage != true'), isTrue);
@@ -27,7 +27,7 @@ void main() {
         .readAsStringSync();
     expect(settings.contains('512 * mb'), isTrue);
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(pub.contains('version: 1.4.33+74'), isTrue);
+    expect(pub.contains('version: 1.4.34+75'), isTrue);
   });
 }
 // poster first-frame + buffer 300s assertions in v155b

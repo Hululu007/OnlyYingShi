@@ -3359,6 +3359,7 @@ class DanmakuLoader {
     DanmakuSettings settings = DanmakuSettings.defaults,
   }) async {
     if (!settings.enabled) return const DanmakuLoadResult(items: []);
+    candidates = danmakuSortBySourcePriority(candidates);
     final attempted = <String>[];
     final errors = <String>[];
     var searchPageUrl = '';
@@ -3928,7 +3929,7 @@ Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
   final groups = <String, List<DanmakuCandidate>>{};
   final displayKeys = <String, String>{};
   final seen = <String, int>{};
-  for (final c in candidates) {
+  for (final c in danmakuSortBySourcePriority(candidates)) {
     var series = danmakuSeriesTitle(c.title);
     if (series.isEmpty) series = danmakuSeriesTitle(c.episodeName);
     final platform = DanmakuCandidate.candidatePlatformOf(c);
@@ -3979,3 +3980,71 @@ int _danmakuPartOrder(String label) => label.endsWith('上')
     : label.endsWith('下')
     ? 2
     : 0;
+
+/// v1.4.34 多源顺序：猫源自带第一，自己部署其后，同级保持原序。
+/// 选剧标签与自动匹配共用此序。
+int danmakuSourceRankOf(DanmakuCandidate c) => switch (c.kind) {
+  DanmakuSourceKind.bundleDanmuApi => 0,
+  DanmakuSourceKind.customApi => 1,
+  _ => 2,
+};
+
+String danmakuSourceLabelOf(DanmakuCandidate c) => switch (c.kind) {
+  DanmakuSourceKind.bundleDanmuApi => '猫源自带',
+  DanmakuSourceKind.customApi => '自己部署',
+  _ => '',
+};
+
+List<DanmakuCandidate> danmakuSortBySourcePriority(
+  List<DanmakuCandidate> list,
+) {
+  final indexed = <(int, DanmakuCandidate)>[
+    for (var i = 0; i < list.length; i++) (i, list[i]),
+  ];
+  indexed.sort((a, b) {
+    final r = danmakuSourceRankOf(a.$2).compareTo(danmakuSourceRankOf(b.$2));
+    return r != 0 ? r : a.$1.compareTo(b.$1);
+  });
+  return [for (final e in indexed) e.$2];
+}
+
+/// 分集列表行：集号升序、同集去重（保留优先源首条），无集号排最后。
+List<DanmakuCandidate> danmakuEpisodeRowsOf(List<DanmakuCandidate> list) {
+  final seen = <int>{};
+  final rows = <DanmakuCandidate>[];
+  for (final c in danmakuSortBySourcePriority(list)) {
+    final n = c.episodeNumber ?? 0;
+    if (n > 0 && !seen.add(n)) continue;
+    rows.add(c);
+  }
+  rows.sort((a, b) {
+    final x = a.episodeNumber ?? 0, y = b.episodeNumber ?? 0;
+    if (x == 0) return y == 0 ? 0 : 1;
+    if (y == 0) return -1;
+    return x.compareTo(y);
+  });
+  return rows;
+}
+
+String danmakuEpisodeNumberLabelOf(DanmakuCandidate c) {
+  final n = c.episodeNumber ?? 0;
+  return n > 0 ? n.toString().padLeft(2, '0') : '--';
+}
+
+/// 集名：剥 [平台]、《剧名》/剧名、第N集前缀；剥空回落 第N集。
+String danmakuEpisodeNameOf(DanmakuCandidate c) {
+  var name = c.episodeName.trim();
+  name = name.replaceFirst(RegExp(r'^\[[^\]]*\]\s*'), '');
+  final series = danmakuSeriesTitle(c.title)
+      .replaceAll(RegExp(r'\(\d{4}\)'), '')
+      .replaceAll(RegExp(r'【[^】]*】'), '')
+      .replaceAll(RegExp(r'(国产剧|电视剧|电影|动漫|综艺)$'), '')
+      .trim();
+  if (series.isNotEmpty) {
+    name = name.replaceAll('《$series》', '').replaceAll(series, '');
+  }
+  name = name.replaceFirst(RegExp(r'^第\s*0*\d+\s*[集话期]\s*[:：、\-—]?\s*'), '');
+  name = name.trim().replaceAll(RegExp(r'^[：:、\-—\s]+'), '').trim();
+  if (name.isEmpty) return '第${c.episodeNumber ?? 0}集';
+  return name;
+}

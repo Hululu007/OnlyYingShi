@@ -47,16 +47,16 @@ void main() {
     expect(danmakuEpisodeLabelOf(c('综艺 20260731期上')), contains('07-31'));
     final player = File('lib/ui/pages/player_page.dart').readAsStringSync();
     final cell = player.substring(
-      player.indexOf('String _cellLabel'),
-      player.indexOf('String _cellLabel') + 160,
+      player.indexOf('Widget _body'),
+      player.indexOf('Widget _body') + 4000,
     );
     expect(cell, isNot(contains('加载')));
-    expect(cell, contains('danmakuEpisodeLabelOf'));
+    expect(cell, contains('danmakuEpisodeNameOf'));
     final grid = player.indexOf(
-      'GridView.builder',
+      'ListView.separated',
       player.indexOf('groupDanmakuCandidates'),
     );
-    expect(player.lastIndexOf('entry.key', grid), greaterThan(0));
+    expect(player.lastIndexOf('g.key', grid), greaterThan(0));
   });
   test('phone portrait landscape grid columns by width', () {
     expect(danmakuGridCrossAxisCount(390, 844), 5);
@@ -67,7 +67,7 @@ void main() {
   test('version 1.4.32', () {
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.33+74'),
+      contains('version: 1.4.34+75'),
     );
   });
 

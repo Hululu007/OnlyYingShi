@@ -52,19 +52,19 @@ void main() {
     expect(danmakuGridCrossAxisCount(390, 844), 5);
     expect(danmakuGridCrossAxisCount(844, 390), 10);
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
-    expect(src.contains('groupDanmakuCandidates(shown)'), isTrue);
-    expect(src.contains('onLongPress'), isTrue);
-    expect(src.contains('_preview = c'), isTrue);
+    expect(src.contains('groupDanmakuCandidates(_candidates)'), isTrue);
+    expect(src.contains('danmu-current-dot'), isTrue);
+    expect(src.contains('_openKey = g.key'), isTrue);
     expect(
-      src.indexOf('_preview!.title'),
-      lessThan(src.lastIndexOf('GridView.builder')),
+      src.indexOf('danmakuSeriesTitle(first.title)'),
+      lessThan(src.lastIndexOf('ListView.separated')),
     );
-    expect(src.contains('width: 72'), isTrue);
+    expect(src.contains('width: 52'), isTrue);
     expect(src.contains('width: 168'), isFalse);
-    expect(src.contains('spacing: 8'), isTrue);
-    expect(src.contains('runSpacing: 8'), isTrue);
+    expect(src.contains('ListView.separated'), isTrue);
+    expect(src.contains('danmakuEpisodeRowsOf'), isTrue);
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.33+74'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.34+75'),
       isTrue,
     );
   });

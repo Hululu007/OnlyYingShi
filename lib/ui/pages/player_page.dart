@@ -4108,7 +4108,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final kw = _danmakuSearchTitleController.text.trim();
     final picked = await Navigator.of(context).push<DanmakuCandidate>(
       MaterialPageRoute(
-        builder: (_) => _DanmuSearchPage(
+        builder: (_) => DanmuSearchPage(
           initialKeyword: kw.isEmpty ? widget.vod.title : kw,
           currentEpisode: _episodeIndex + 1,
           onSearch: _searchDanmakuCandidates,
@@ -7471,8 +7471,9 @@ class _OsdPillButton extends StatelessWidget {
   }
 }
 
-class _DanmuSearchPage extends StatefulWidget {
-  const _DanmuSearchPage({
+class DanmuSearchPage extends StatefulWidget {
+  const DanmuSearchPage({
+    super.key,
     required this.initialKeyword,
     required this.currentEpisode,
     required this.onSearch,
@@ -7481,10 +7482,10 @@ class _DanmuSearchPage extends StatefulWidget {
   final int currentEpisode;
   final Future<List<DanmakuCandidate>> Function(String keyword) onSearch;
   @override
-  State<_DanmuSearchPage> createState() => _DanmuSearchPageState();
+  State<DanmuSearchPage> createState() => DanmuSearchPageState();
 }
 
-class _DanmuSearchPageState extends State<_DanmuSearchPage> {
+class DanmuSearchPageState extends State<DanmuSearchPage> {
   late final TextEditingController _ctrl = TextEditingController(
     text: widget.initialKeyword,
   );
@@ -7492,8 +7493,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
   bool _searched = false;
   String? _error;
   List<DanmakuCandidate> _candidates = const [];
-  String? _platform;
-  DanmakuCandidate? _preview;
+  String? _openKey;
 
   @override
   void initState() {
@@ -7517,31 +7517,11 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
     try {
       final list = await widget.onSearch(kw);
       if (!mounted) return;
-      final platforms = <String>[];
-      for (final c in list) {
-        final p = DanmakuCandidate.candidatePlatformOf(c);
-        if (!platforms.contains(p)) platforms.add(p);
-      }
       setState(() {
         _candidates = list;
         _searched = true;
         _loading = false;
-        if (_platform == null || !platforms.contains(_platform)) {
-          _platform = platforms.isEmpty ? null : platforms.first;
-          _preview =
-              list
-                  .where(
-                    (c) =>
-                        DanmakuCandidate.candidatePlatformOf(c) == _platform &&
-                        c.episodeNumber == widget.currentEpisode,
-                  )
-                  .firstOrNull ??
-              list
-                  .where(
-                    (c) => DanmakuCandidate.candidatePlatformOf(c) == _platform,
-                  )
-                  .firstOrNull;
-        }
+        _openKey = null;
       });
     } catch (e) {
       if (!mounted) return;
@@ -7553,56 +7533,30 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
     }
   }
 
-  String _fullTitle(DanmakuCandidate c) => danmakuDisplayTitleOf(c);
-
-  bool _isMovieGroup(List<DanmakuCandidate> list) =>
-      list.length == 1 &&
-      (list.first.episodeNumber ?? 0) <= 0 &&
-      !RegExp(r'第\s*\d+\s*[集话期]')
-          .hasMatch('${list.first.episodeName} ${list.first.title}') &&
-      !list.first.episodeName.contains('期');
-
-  String _cellLabel(DanmakuCandidate c, bool movie) => danmakuEpisodeLabelOf(c);
-
   @override
   Widget build(BuildContext context) {
-    final platforms = <String>[];
-    for (final c in _candidates) {
-      final p = DanmakuCandidate.candidatePlatformOf(c);
-      if (!platforms.contains(p)) platforms.add(p);
+    final groups = groupDanmakuCandidates(_candidates).entries.toList();
+    MapEntry<String, List<DanmakuCandidate>>? open;
+    for (final g in groups) {
+      if (g.key == _openKey) open = g;
     }
-    final shown = _candidates
-        .where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform)
-        .toList();
-    final mq = MediaQuery.of(context);
-    final isPhone = mq.size.shortestSide < 600;
-    final gridDelegate = isPhone
-        ? SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: danmakuGridCrossAxisCount(
-              mq.size.width,
-              mq.size.height,
-            ),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            mainAxisExtent: 44,
-          )
-        : const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 92,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            mainAxisExtent: 44,
-          );
-    final byTitle = groupDanmakuCandidates(shown);
+    final openGroup = open;
     return Scaffold(
-      backgroundColor: const Color(0xFF111111),
+      backgroundColor: const Color(0xFF0B0B10),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF111111),
+        backgroundColor: const Color(0xFF0B0B10),
         foregroundColor: Colors.white,
-        title: const Text('弹幕搜索'),
+        leading: openGroup == null
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => _openKey = null),
+              ),
+        title: Text(openGroup == null ? '弹幕 · 选剧' : '弹幕 · 选集'),
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
+      body: Column(
+        children: [
+          if (openGroup == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Row(
@@ -7612,174 +7566,149 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
                       controller: _ctrl,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
-                        hintText: '输入剧名搜索弹幕',
+                        hintText: '剧名',
                         hintStyle: TextStyle(color: Colors.white38),
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          color: Colors.white54,
-                        ),
-                        filled: true,
-                        fillColor: Color(0xFF1E1E1E),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(12)),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
                       onSubmitted: (_) => _search(),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton(
+                  IconButton(
                     onPressed: _loading ? null : _search,
-                    child: const Text('搜索'),
+                    icon: const Icon(Icons.search, color: Colors.white),
                   ),
                 ],
               ),
             ),
-            if (platforms.isNotEmpty)
-              SizedBox(
-                height: 44,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: platforms.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, i) {
-                    final p = platforms[i];
-                    final count = _candidates
-                        .where(
-                          (c) => DanmakuCandidate.candidatePlatformOf(c) == p,
-                        )
-                        .length;
-                    return ChoiceChip(
-                      label: Text(
-                        p.isEmpty ? '其他（接口未提供平台字段） · $count' : '$p · $count',
-                      ),
-                      selected: _platform == p,
-                      onSelected: (_) => setState(() => _platform = p),
-                    );
-                  },
+          if ((_error ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.white54),
                 ),
               ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                  ? Center(
-                      child: Text(
-                        '搜索失败：$_error',
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    )
-                  : !_searched || shown.isEmpty
-                  ? const Center(
-                      child: Text(
-                        '未找到弹幕，换个剧名试试',
-                        style: TextStyle(color: Colors.white54),
-                      ),
-                    )
-                  : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            ),
+          Expanded(child: _body(groups, openGroup)),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(
+    List<MapEntry<String, List<DanmakuCandidate>>> groups,
+    MapEntry<String, List<DanmakuCandidate>>? openGroup,
+  ) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (openGroup != null) {
+      final rows = danmakuEpisodeRowsOf(openGroup.value);
+      final first = rows.first;
+      return Column(
+        children: [
+          ListTile(
+            title: Text(
+              danmakuSeriesTitle(first.title),
+              style: const TextStyle(color: Colors.white),
+            ),
+            subtitle: Text(
+              '${(DanmakuCandidate.candidatePlatformOf(first).isEmpty ? '接口未提供平台字段' : DanmakuCandidate.candidatePlatformOf(first))} · ${danmakuSourceLabelOf(first)} · ${rows.length}集',
+              style: const TextStyle(color: Colors.white54),
+            ),
+          ),
+          const Divider(color: Colors.white12, height: 1),
+          Expanded(
+            child: ListView.separated(
+              itemCount: rows.length,
+              separatorBuilder: (_, _) =>
+                  const Divider(color: Colors.white10, height: 1),
+              itemBuilder: (context, i) {
+                final c = rows[i];
+                final ep = (c.episodeNumber ?? 0);
+                final current = ep > 0 && ep == widget.currentEpisode;
+                return ListTile(
+                  key: Key('danmu-episode-$ep'),
+                  leading: SizedBox(
+                    width: 52,
+                    child: Row(
                       children: [
-                        for (final entry in byTitle.entries) ...[
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Text(
-                              entry.key,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                        Container(
+                          key: current ? const Key('danmu-current-dot') : null,
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: current ? Colors.red : Colors.transparent,
                           ),
-                          if (_preview != null &&
-                              entry.value.contains(_preview))
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: Colors.redAccent,
-                                  width: 1.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                _fullTitle(_preview!),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate: _isMovieGroup(entry.value)
-                                ? const SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: 1,
-                                    mainAxisExtent: 52,
-                                  )
-                                : gridDelegate,
-                            itemCount: entry.value.length,
-                            itemBuilder: (_, i) {
-                              final c = entry.value[i];
-                              final current =
-                                  c.episodeNumber == widget.currentEpisode;
-                              final movie = _isMovieGroup(entry.value);
-                              final label = _cellLabel(c, movie);
-                              final selected = identical(c, _preview);
-                              return GestureDetector(
-                                onLongPress: () => setState(() => _preview = c),
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: current
-                                        ? Colors.black
-                                        : Colors.white,
-                                    backgroundColor: current
-                                        ? Theme.of(context).colorScheme.primary
-                                        : const Color(0xFF1E1E1E),
-                                    side: BorderSide(
-                                      color: selected
-                                          ? Colors.redAccent
-                                          : current
-                                          ? Theme.of(context)
-                                                .colorScheme
-                                                .primary
-                                          : Colors.white24,
-                                      width: selected ? 1.5 : 1,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                  onPressed: () {
-                                    setState(() => _preview = c);
-                                    Navigator.of(context).pop(c);
-                                  },
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ),
-                              );
-                            },
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          danmakuEpisodeNumberLabelOf(c),
+                          style: TextStyle(
+                            color: current ? Colors.white : Colors.white70,
+                            fontWeight: current
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                           ),
-                        ],
+                        ),
                       ],
                     ),
+                  ),
+                  title: Text(
+                    danmakuEpisodeNameOf(c),
+                    style: TextStyle(
+                      color: current ? Colors.white : Colors.white70,
+                    ),
+                  ),
+                  onTap: () => Navigator.of(context).pop(c),
+                );
+              },
             ),
-          ],
+          ),
+        ],
+      );
+    }
+    if (groups.isEmpty) {
+      return Center(
+        child: Text(
+          _searched ? '未找到弹幕' : '输入剧名搜索',
+          style: const TextStyle(color: Colors.white54),
         ),
-      ),
+      );
+    }
+    return ListView.separated(
+      itemCount: groups.length,
+      separatorBuilder: (_, _) =>
+          const Divider(color: Colors.white10, height: 1),
+      itemBuilder: (context, i) {
+        final g = groups[i];
+        final first = g.value.first;
+        final count = danmakuEpisodeRowsOf(g.value).length;
+        final label = danmakuSourceLabelOf(first);
+        return ListTile(
+          key: Key('danmu-work-${g.key}'),
+          title: Text(
+            danmakuSeriesTitle(first.title),
+            style: const TextStyle(color: Colors.white),
+          ),
+          subtitle: Text(
+            label.isEmpty
+                ? (DanmakuCandidate.candidatePlatformOf(first).isEmpty
+                      ? '接口未提供平台字段'
+                      : DanmakuCandidate.candidatePlatformOf(first))
+                : '${(DanmakuCandidate.candidatePlatformOf(first).isEmpty ? '接口未提供平台字段' : DanmakuCandidate.candidatePlatformOf(first))} · $label',
+            style: const TextStyle(color: Colors.white54),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('$count集', style: const TextStyle(color: Colors.white70)),
+              const Icon(Icons.chevron_right, color: Colors.white38),
+            ],
+          ),
+          onTap: () => setState(() => _openKey = g.key),
+        );
+      },
     );
   }
 }

@@ -8,11 +8,11 @@ import 'package:only_yingshi/ui/widgets/player_touch_gesture_layer.dart';
 
 void main() {
   test('v1.4.25 version sync', () {
-    expect(kAppVersion, '1.4.33');
-    expect(kAppBuildNumber, 74);
+    expect(kAppVersion, '1.4.34');
+    expect(kAppBuildNumber, 75);
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.33+74'),
+      contains('version: 1.4.34+75'),
     );
   });
 
