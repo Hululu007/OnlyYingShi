@@ -145,8 +145,8 @@ void main() {
         backBufferSecs: 120,
       );
       expect(big.cacheSecs, 300);
-      expect(big.demuxerMaxBytes, 256 * mb); // capped, not 640MB
-      expect(big.demuxerBackBytes, 64 * mb);
+      expect(big.demuxerMaxBytes, 512 * mb);
+      expect(big.demuxerBackBytes, 120 * mb);
       final small = PlayerSettings.effectiveBuffers(
         profile: profile,
         bufferLimitSecs: 30,

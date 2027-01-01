@@ -1,3 +1,5 @@
+import '../../core/utils/poster_url_sanitizer.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -774,10 +776,10 @@ class BrowsePageState extends State<BrowsePage>
       final home = widget.sourceManager.homeData;
       final cached = _categoryCache[typeId];
       if (cached != null && cached.isNotEmpty) {
-        _items.addAll(cached); _backfillDoubanRatings(List<VodItem>.from(cached));
+        _items.addAll(cached); _precachePosters(_items); _backfillDoubanRatings(List<VodItem>.from(cached));
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
       } else if (_categories.isNotEmpty && _categories.first.typeId == typeId) {
-        _items.addAll(home.items); _backfillDoubanRatings(List<VodItem>.from(home.items));
+        _items.addAll(home.items); _precachePosters(_items); _backfillDoubanRatings(List<VodItem>.from(home.items));
         if (_items.isNotEmpty) _updatePreview(_items.first, notify: false);
       }
     });
@@ -1099,6 +1101,8 @@ class BrowsePageState extends State<BrowsePage>
       ),
     );
   }
+
+  void _precachePosters(List<dynamic> items) { if (!mounted) return; for (final item in items.take(36)) { final url = (item.posterUrl as String? ?? '').trim(); if (url.isEmpty) continue; precacheImage(CachedNetworkImageProvider(PosterUrlSanitizer.sanitize(url)), context, onError: (_, __) {}); } }
 
   @override
   Widget build(BuildContext context) {
@@ -1447,7 +1451,7 @@ class BrowsePageState extends State<BrowsePage>
                       key: const ValueKey('browse_current_opaque'),
                       color: CupoColors.canvas,
                       child: RepaintBoundary(
-                        child: CustomScrollView(
+                        child: CustomScrollView(cacheExtent: 1600,
                           key: const PageStorageKey('cupo_browse_scroll'),
                           controller: _scrollController,
                           slivers: [

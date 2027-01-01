@@ -203,7 +203,7 @@ abstract final class PlayerSettings {
     var playerBuffer = profile.playerBufferBytes;
     if (bufferLimitSecs != null && profile.cacheSecs > 0) {
       demuxerMax = (profile.demuxerMaxBytes * cacheSecs ~/ profile.cacheSecs)
-          .clamp(16 * mb, profile.demuxerMaxBytes * 2);
+          .clamp(16 * mb, 512 * mb);
       playerBuffer =
           (profile.playerBufferBytes * cacheSecs ~/ profile.cacheSecs).clamp(
             16 * mb,
@@ -212,7 +212,7 @@ abstract final class PlayerSettings {
     }
     final demuxerBack = backBufferSecs == null
         ? profile.demuxerBackBytes
-        : (backBufferSecs * mb).clamp(4 * mb, profile.demuxerBackBytes * 2);
+        : (backBufferSecs * mb).clamp(4 * mb, 256 * mb);
     return (
       cacheSecs: cacheSecs,
       demuxerMaxBytes: demuxerMax,

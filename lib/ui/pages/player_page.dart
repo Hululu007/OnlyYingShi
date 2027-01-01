@@ -3692,7 +3692,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await wait.future;
   }
 
-
   /// 硬解/软解选择 (v1.2.7): the top-bar 硬解 label used to be
   /// dead text. Selecting writes the same storage flag as the
   /// settings switch and applies mpv `hwdec` live.
@@ -4310,24 +4309,39 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       90,
                       (v) => apply(s.copyWith(areaPercent: v.round())),
                     ),
-                                      const SizedBox(height: 16),
-                  const Divider(color: Colors.white12, height: 1),
-                  ListTile(
-                    key: const ValueKey('danmaku_manual_search_entry'),
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.search_rounded, color: Colors.white70),
-                    title: const Text('手动搜弹幕', style: TextStyle(color: Colors.white, fontSize: 15)),
-                    subtitle: const Text('独立页按平台分组选集', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white54),
-                    onTap: () {
-                      Navigator.of(ctx).pop();                      _openDanmuSearchPage();
-                    },
-                  ),
-] ,
-)));
-},
-),
-    );
+                    const SizedBox(height: 16),
+                    const Divider(color: Colors.white12, height: 1),
+                    ListTile(
+                      key: const ValueKey('danmaku_manual_search_entry'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.search_rounded,
+                        color: Colors.white70,
+                      ),
+                      title: const Text(
+                        '手动搜弹幕',
+                        style: TextStyle(color: Colors.white, fontSize: 15),
+                      ),
+                      subtitle: const Text(
+                        '独立页按平台分组选集',
+                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Colors.white54,
+                      ),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _openDanmuSearchPage();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
     } finally {
       _isModalSheetOpen = false;
     }
@@ -5567,8 +5581,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-    dynamic get storage => widget.sourceManager.storage;
-  String _fmtSkip(int sec) => '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+  dynamic get storage => widget.sourceManager.storage;
+  String _fmtSkip(int sec) =>
+      '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
   Widget _moreRow({
     required IconData icon,
     required String label,
@@ -5581,20 +5596,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       leading: Icon(icon, color: Colors.white70, size: 22),
-      title: Text(label, style: const TextStyle(color: Colors.white, fontSize: 15)),
+      title: Text(
+        label,
+        style: const TextStyle(color: Colors.white, fontSize: 15),
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(value, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+          Text(
+            value,
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
           const SizedBox(width: 4),
-          const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 20),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: Colors.white38,
+            size: 20,
+          ),
         ],
       ),
       onTap: onTap,
     );
   }
 
-  Widget _moreChipRow({Key? key, required Widget label, required VoidCallback onPressed}) {
+  Widget _moreChipRow({
+    Key? key,
+    required Widget label,
+    required VoidCallback onPressed,
+  }) {
     final text = label is Text ? (label.data ?? '') : '';
     final parts = text.split(RegExp(r'[:：]'));
     final title = parts.first.trim();
@@ -5602,18 +5631,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     IconData icon = Icons.tune_rounded;
     if (title.contains('杜比')) icon = Icons.hdr_on_rounded;
     if (title.contains('内核')) icon = Icons.memory_rounded;
-    if (title.contains('硬解') || title.contains('软解') || title.contains('解码')) icon = Icons.developer_board_rounded;
-    if (title.contains('比例') || title.contains('画面')) icon = Icons.aspect_ratio_rounded;
+    if (title.contains('硬解') || title.contains('软解') || title.contains('解码'))
+      icon = Icons.developer_board_rounded;
+    if (title.contains('比例') || title.contains('画面'))
+      icon = Icons.aspect_ratio_rounded;
     if (title.contains('画中画')) icon = Icons.picture_in_picture_alt_rounded;
-    return ListTile(key: key, leading: Icon(icon), title: Text(title), trailing: Row(mainAxisSize: MainAxisSize.min, children: [if (value.isNotEmpty) Text(value), const Icon(Icons.chevron_right_rounded)]), onTap: onPressed);
+    return ListTile(
+      key: key,
+      leading: Icon(icon),
+      title: Text(title),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (value.isNotEmpty) Text(value),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+      onTap: onPressed,
+    );
   }
+
   Widget _skipControls(BuildContext ctx) {
     final storage = widget.sourceManager.storage;
     final key = widget.vod.vodKey;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('跳过片头片尾', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)),
+        const Text(
+          '跳过片头片尾',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 4),
         _moreRow(
           icon: Icons.skip_next_rounded,
@@ -5621,8 +5672,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           value: _introSkipSec <= 0 ? '未设置' : '片头 ${_fmtSkip(_introSkipSec)}',
           onTap: () {
             final sec = _position.inSeconds;
-            if (sec <= 0) { _showHudHint('播放后可设置片头'); return; }
-            storage.setVodSkipSettings(key, introSec: sec); _introSkipSec = sec;
+            if (sec <= 0) {
+              _showHudHint('播放后可设置片头');
+              return;
+            }
+            storage.setVodSkipSettings(key, introSec: sec);
+            _introSkipSec = sec;
             Navigator.of(ctx).pop();
             _showHudHint('设片头 ${'$sec秒'}');
           },
@@ -5630,11 +5685,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         _moreRow(
           icon: Icons.skip_previous_rounded,
           label: '设片尾',
-        value: '片尾 ${_fmtSkip(_outroSkipSec)}',
+          value: _outroSkipSec <= 0
+              ? '片尾 未设置'
+              : '片尾 ${_fmtSkip(_duration.inSeconds > _outroSkipSec ? _duration.inSeconds - _outroSkipSec : 0)} 距结尾${_fmtSkip(_outroSkipSec)}',
           onTap: () {
-            Navigator.of(ctx).pop(); if (_duration.inSeconds <= 0) { _showHudHint('请等待视频时长加载'); return; } final remain = _duration.inSeconds - _position.inSeconds;
-            if (remain <= 0) { _showHudHint('播放后可设置片尾'); return; }
-            storage.setVodSkipSettings(key, outroSec: remain); _outroSkipSec = remain;
+            Navigator.of(ctx).pop();
+            if (_duration.inSeconds <= 0) {
+              _showHudHint('请等待视频时长加载');
+              return;
+            }
+            final remain = _duration.inSeconds - _position.inSeconds;
+            if (remain <= 0) {
+              _showHudHint('播放后可设置片尾');
+              return;
+            }
+            storage.setVodSkipSettings(key, outroSec: remain);
+            _outroSkipSec = remain;
             Navigator.of(ctx).pop();
             _showHudHint('片尾剩 ${'$remain秒'} 跳过');
           },
@@ -5645,7 +5711,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             label: '清除',
             value: '',
             onTap: () {
-              storage.clearVodSkipSettings(key); _introSkipSec = 0; _outroSkipSec = 0;
+              storage.clearVodSkipSettings(key);
+              _introSkipSec = 0;
+              _outroSkipSec = 0;
               Navigator.of(ctx).pop();
               _showHudHint('已清除');
             },
@@ -5679,19 +5747,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 Column(
                   children: [
                     for (final rate in _speedOptions)
-                      CupoFocusPill(
-                        label: '${rate}x',
-                        selected: (_speed - rate).abs() < 0.01,
-                        autofocus: (_speed - rate).abs() < 0.01,
-                        fontSize: 13,
-                        borderRadius: 10,
-                        backgroundColor: CupoColors.surfaceElevated,
-                        onSelect: () {
-                          if (!mounted) return;
-                          unawaited(_setPlaybackRate(rate));
-                          _showHudHint('倍速 ${rate}x');
-                          Navigator.of(ctx).pop();
-                        },
+                      SizedBox(
+                        width: 168,
+                        height: 44,
+                        child: CupoFocusPill(
+                          label: '${rate}x',
+                          selected: (_speed - rate).abs() < 0.01,
+                          autofocus: (_speed - rate).abs() < 0.01,
+                          fontSize: 13,
+                          borderRadius: 10,
+                          backgroundColor: CupoColors.surfaceElevated,
+                          onSelect: () {
+                            if (!mounted) return;
+                            unawaited(_setPlaybackRate(rate));
+                            _showHudHint('倍速 ${rate}x');
+                            Navigator.of(ctx).pop();
+                          },
+                        ),
                       ),
                   ],
                 ),
@@ -6630,10 +6702,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       final result = await const MethodChannel('com.cupo.x/device')
           .invokeMethod<dynamic>('enterPictureInPicture', {
-        'url': _activeStreamUrl,
-        'headers': _activeStreamHeaders,
-        'positionMs': _position.inMilliseconds,
-      });
+            'url': _activeStreamUrl,
+            'headers': _activeStreamHeaders,
+            'positionMs': _position.inMilliseconds,
+          });
       if (!mounted) return;
       if (Platform.isMacOS || Platform.isWindows) {
         setState(() => _desktopPipActive = result == true);
@@ -7394,7 +7466,11 @@ class _OsdPillButton extends StatelessWidget {
 }
 
 class _DanmuSearchPage extends StatefulWidget {
-  const _DanmuSearchPage({required this.initialKeyword, required this.currentEpisode, required this.onSearch});
+  const _DanmuSearchPage({
+    required this.initialKeyword,
+    required this.currentEpisode,
+    required this.onSearch,
+  });
   final String initialKeyword;
   final int currentEpisode;
   final Future<List<DanmakuCandidate>> Function(String keyword) onSearch;
@@ -7403,12 +7479,15 @@ class _DanmuSearchPage extends StatefulWidget {
 }
 
 class _DanmuSearchPageState extends State<_DanmuSearchPage> {
-  late final TextEditingController _ctrl = TextEditingController(text: widget.initialKeyword);
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialKeyword,
+  );
   bool _loading = false;
   bool _searched = false;
   String? _error;
   List<DanmakuCandidate> _candidates = const [];
   String? _platform;
+  DanmakuCandidate? _preview;
 
   @override
   void initState() {
@@ -7417,12 +7496,18 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
   }
 
   @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   Future<void> _search() async {
     final kw = _ctrl.text.trim();
     if (kw.isEmpty || _loading) return;
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final list = await widget.onSearch(kw);
       if (!mounted) return;
@@ -7437,12 +7522,59 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
         _loading = false;
         if (_platform == null || !platforms.contains(_platform)) {
           _platform = platforms.isEmpty ? null : platforms.first;
+          _preview =
+              list
+                  .where(
+                    (c) =>
+                        DanmakuCandidate.candidatePlatformOf(c) == _platform &&
+                        c.episodeNumber == widget.currentEpisode,
+                  )
+                  .firstOrNull ??
+              list
+                  .where(
+                    (c) => DanmakuCandidate.candidatePlatformOf(c) == _platform,
+                  )
+                  .firstOrNull;
         }
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _searched = true; _error = '$e'; });
+      setState(() {
+        _loading = false;
+        _searched = true;
+        _error = '$e';
+      });
     }
+  }
+
+  String _fullTitle(DanmakuCandidate c) {
+    final name = c.episodeName.trim();
+    if (name.isEmpty || name == c.title) return c.title;
+    if ((c.episodeNumber ?? 0) > 0 && !name.startsWith('第${c.episodeNumber}')) {
+      return '第${c.episodeNumber}集 $name';
+    }
+    return name;
+  }
+
+  bool _isMovieGroup(List<DanmakuCandidate> list) =>
+      list.length == 1 &&
+      (list.first.episodeNumber ?? 0) <= 0 &&
+      !list.first.episodeName.contains('期');
+
+  String _cellLabel(DanmakuCandidate c, bool movie) {
+    if (movie) return '加载';
+    final name = c.episodeName.trim();
+    final variety = RegExp(r'(\d+)\s*期\s*(上|中|下)?').firstMatch(name);
+    if (variety != null) {
+      return '${variety.group(1)}期${variety.group(2) ?? ''}';
+    }
+    if (name.contains('上') || name.contains('中') || name.contains('下')) {
+      final part = RegExp(r'(上|中|下)').firstMatch(name)?.group(1) ?? '';
+      final num = RegExp(r'\d+').firstMatch(name)?.group(0) ?? '';
+      if (num.isNotEmpty) return '$num$part';
+    }
+    if ((c.episodeNumber ?? 0) > 0) return '${c.episodeNumber}';
+    return name.isEmpty ? '加载' : name;
   }
 
   @override
@@ -7452,17 +7584,40 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
       final p = DanmakuCandidate.candidatePlatformOf(c);
       if (!platforms.contains(p)) platforms.add(p);
     }
-    final shown = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform).toList();
+    final shown = _candidates
+        .where((c) => DanmakuCandidate.candidatePlatformOf(c) == _platform)
+        .toList();
     final byTitle = <String, List<DanmakuCandidate>>{};
+    final mq = MediaQuery.of(context);
+    final isPhone = mq.size.shortestSide < 600;
+    final gridDelegate = isPhone
+        ? SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: mq.orientation == Orientation.landscape ? 10 : 5,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            mainAxisExtent: 44,
+          )
+        : const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 92,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            mainAxisExtent: 44,
+          );
     for (final c in shown) {
       byTitle.putIfAbsent(c.title, () => []).add(c);
     }
     for (final list in byTitle.values) {
-      list.sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
+      list.sort(
+        (a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0),
+      );
     }
     return Scaffold(
       backgroundColor: const Color(0xFF111111),
-      appBar: AppBar(backgroundColor: const Color(0xFF111111), foregroundColor: Colors.white, title: const Text('弹幕搜索')),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF111111),
+        foregroundColor: Colors.white,
+        title: const Text('弹幕搜索'),
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -7474,12 +7629,28 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
                     child: TextField(
                       controller: _ctrl,
                       style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(hintText: '输入剧名搜索弹幕', hintStyle: TextStyle(color: Colors.white38), prefixIcon: Icon(Icons.search_rounded, color: Colors.white54), filled: true, fillColor: Color(0xFF1E1E1E), border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12)), borderSide: BorderSide.none)),
+                      decoration: const InputDecoration(
+                        hintText: '输入剧名搜索弹幕',
+                        hintStyle: TextStyle(color: Colors.white38),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          color: Colors.white54,
+                        ),
+                        filled: true,
+                        fillColor: Color(0xFF1E1E1E),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.all(Radius.circular(12)),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
                       onSubmitted: (_) => _search(),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  FilledButton(onPressed: _loading ? null : _search, child: const Text('搜索')),
+                  FilledButton(
+                    onPressed: _loading ? null : _search,
+                    child: const Text('搜索'),
+                  ),
                 ],
               ),
             ),
@@ -7493,9 +7664,15 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
                     final p = platforms[i];
-                    final count = _candidates.where((c) => DanmakuCandidate.candidatePlatformOf(c) == p).length;
+                    final count = _candidates
+                        .where(
+                          (c) => DanmakuCandidate.candidatePlatformOf(c) == p,
+                        )
+                        .length;
                     return ChoiceChip(
-                      label: Text(p.isEmpty ? '其他（接口未提供平台字段） · $count' : '$p · $count'),
+                      label: Text(
+                        p.isEmpty ? '其他（接口未提供平台字段） · $count' : '$p · $count',
+                      ),
                       selected: _platform == p,
                       onSelected: (_) => setState(() => _platform = p),
                     );
@@ -7506,41 +7683,117 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _error != null
-                      ? Center(child: Text('搜索失败：$_error', style: const TextStyle(color: Colors.white70)))
-                      : !_searched || shown.isEmpty
-                          ? const Center(child: Text('未找到弹幕，换个剧名试试', style: TextStyle(color: Colors.white54)))
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                              children: [
-                                for (final entry in byTitle.entries) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    child: Text(entry.key, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
-                                  ),
-                                  GridView.builder(
-                                    shrinkWrap: true,
-                                    physics: const NeverScrollableScrollPhysics(),
-                                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 92, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: 1.7),
-                                    itemCount: entry.value.length,
-                                    itemBuilder: (_, i) {
-                                      final c = entry.value[i];
-                                      final current = c.episodeNumber == widget.currentEpisode;
-                                      final label = c.episodeNumber != null ? '第${c.episodeNumber}集' : (c.episodeName.isEmpty ? '全集' : c.episodeName);
-                                      return OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: current ? Colors.black : Colors.white,
-                                          backgroundColor: current ? Theme.of(context).colorScheme.primary : const Color(0xFF1E1E1E),
-                                          side: BorderSide(color: current ? Theme.of(context).colorScheme.primary : Colors.white24),
-                                          padding: EdgeInsets.zero,
-                                        ),
-                                        onPressed: () => Navigator.of(context).pop(c),
-                                        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ],
+                  ? Center(
+                      child: Text(
+                        '搜索失败：$_error',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    )
+                  : !_searched || shown.isEmpty
+                  ? const Center(
+                      child: Text(
+                        '未找到弹幕，换个剧名试试',
+                        style: TextStyle(color: Colors.white54),
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      children: [
+                        for (final entry in byTitle.entries) ...[
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            child: Text(
+                              entry.key,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
+                          ),
+                          if (_preview != null &&
+                              entry.value.contains(_preview))
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: Colors.redAccent,
+                                  width: 1.5,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                _fullTitle(_preview!),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: _isMovieGroup(entry.value)
+                                ? const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 1,
+                                    mainAxisExtent: 52,
+                                  )
+                                : gridDelegate,
+                            itemCount: entry.value.length,
+                            itemBuilder: (_, i) {
+                              final c = entry.value[i];
+                              final current =
+                                  c.episodeNumber == widget.currentEpisode;
+                              final movie = _isMovieGroup(entry.value);
+                              final label = _cellLabel(c, movie);
+                              final selected = identical(c, _preview);
+                              return GestureDetector(
+                                onLongPress: () => setState(() => _preview = c),
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: current
+                                        ? Colors.black
+                                        : Colors.white,
+                                    backgroundColor: current
+                                        ? Theme.of(context).colorScheme.primary
+                                        : const Color(0xFF1E1E1E),
+                                    side: BorderSide(
+                                      color: selected
+                                          ? Colors.redAccent
+                                          : current
+                                          ? Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                          : Colors.white24,
+                                      width: selected ? 1.5 : 1,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                  ),
+                                  onPressed: () {
+                                    setState(() => _preview = c);
+                                    Navigator.of(context).pop(c);
+                                  },
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
             ),
           ],
         ),
