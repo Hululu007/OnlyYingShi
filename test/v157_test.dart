@@ -67,7 +67,7 @@ void main() {
   test('version 1.4.32', () {
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.32+73'),
+      contains('version: 1.4.33+74'),
     );
   });
 

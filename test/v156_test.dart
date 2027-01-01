@@ -64,7 +64,7 @@ void main() {
     expect(src.contains('spacing: 8'), isTrue);
     expect(src.contains('runSpacing: 8'), isTrue);
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.32+73'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.33+74'),
       isTrue,
     );
   });

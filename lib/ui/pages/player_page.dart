@@ -7558,6 +7558,8 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
   bool _isMovieGroup(List<DanmakuCandidate> list) =>
       list.length == 1 &&
       (list.first.episodeNumber ?? 0) <= 0 &&
+      !RegExp(r'第\s*\d+\s*[集话期]')
+          .hasMatch('${list.first.episodeName} ${list.first.title}') &&
       !list.first.episodeName.contains('期');
 
   String _cellLabel(DanmakuCandidate c, bool movie) => danmakuEpisodeLabelOf(c);

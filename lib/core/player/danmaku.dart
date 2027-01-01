@@ -1966,12 +1966,15 @@ class DanmakuCandidate {
     if (v.contains('iqiyi') || v.contains('qiyi') || v.contains('爱奇艺')) {
       return '爱奇艺';
     }
-    if (v.contains('migu') || v.contains('咪咕')) return '咪咕视频';
+    if (v.contains('migu') || v.contains('咪咕视频')) return '咪咕视频';
     if (v.contains('tencent') || v.contains('qq') || v.contains('腾讯')) {
       return '腾讯视频';
     }
     if (v.contains('youku') || v.contains('优酷')) return '优酷';
-    if (v.contains('bilibili') || v.contains('bili') || v.contains('哔哩')) {
+    if (v.contains('bilibili') ||
+        v.contains('bili') ||
+        v.contains('哔哩') ||
+        v.contains('哔站')) {
       return '哔哩哔哩';
     }
     if (v.contains('mango') || v.contains('mgtv') || v.contains('芒果')) {
@@ -2012,7 +2015,7 @@ class DanmakuCandidate {
         '优酷',
         '哔哩哔哩',
         '芒果TV',
-        '咪咕',
+        '咪咕视频',
         '搜狐视频',
         '360影视',
         'Netflix',
@@ -2041,45 +2044,102 @@ class DanmakuCandidate {
   }
 
   static String candidatePlatformOf(DanmakuCandidate c) {
-    final p = c.platform.trim();
-    if (p.isNotEmpty) return normalizePlatformName(p);
-    final m = RegExp(
-      r'(?:from|来源|平台)\s*[:：]?\s*([^\s\]】)）|]+)',
-      caseSensitive: false,
-    ).firstMatch(c.title);
-    if (m != null) return normalizePlatformName(m.group(1)!);
-    final lower = c.title.toLowerCase();
-    for (final k in [
+    String? norm(String raw) {
+      final v = raw.trim().toLowerCase();
+      if (v.isEmpty) return null;
+      const map = <String, String>{
+        'iqiyi': '爱奇艺',
+        'qiyi': '爱奇艺',
+        '爱奇艺': '爱奇艺',
+        'migu': '咪咕视频',
+        'miguvideo': '咪咕视频',
+        '咪咕视频': '咪咕视频',
+        'youku': '优酷',
+        '优酷': '优酷',
+        'tencent': '腾讯视频',
+        'qq': '腾讯视频',
+        '腾讯': '腾讯视频',
+        'bilibili': '哔哩哔哩',
+        'bili': '哔哩哔哩',
+        '哔站': '哔哩哔哩',
+        'mangguo': '芒果TV',
+        'mgtv': '芒果TV',
+        '芒果': '芒果TV',
+        'leshi': '乐视',
+        'le': '乐视',
+        '乐视': '乐视',
+        'sohu': '搜狐',
+        '搜狐': '搜狐',
+        'pptv': 'PPTV',
+        'xigua': '西瓜视频',
+        '西瓜': '西瓜视频',
+        'douyin': '抖音',
+        '抖音': '抖音',
+        '360': '360影视',
+      };
+      for (final e in map.entries) {
+        if (v == e.key || v.contains(e.key)) return e.value;
+      }
+      final n = normalizePlatformName(raw).toLowerCase().replaceAll('视频', '');
+      return n.isEmpty ? null : n;
+    }
+
+    final explicit = norm(c.platform);
+    if (explicit != null && explicit != '其他') return explicit;
+    for (final text in [c.title, c.episodeName]) {
+      final f = RegExp(
+        r'from\s*([A-Za-z0-9]+)',
+        caseSensitive: false,
+      ).firstMatch(text);
+      final rf = f == null ? null : norm(f.group(1)!);
+      if (rf != null) return rf;
+    }
+    for (final text in [c.episodeName, c.title]) {
+      final b = RegExp(r'^\s*[\[【]([^\]】]{1,24})[\]】]').firstMatch(text);
+      final r = b == null ? null : norm(b.group(1)!);
+      if (r != null) return r;
+      final f = RegExp(
+        r'from\s*([A-Za-z0-9]+)',
+        caseSensitive: false,
+      ).firstMatch(text);
+      final rf = f == null ? null : norm(f.group(1)!);
+      if (rf != null) return rf;
+    }
+    final hay = '${c.episodeName} ${c.title} ${c.url}'.toLowerCase();
+    for (final token in [
       'iqiyi',
+      'qiyi',
       'migu',
-      'tencent',
       'youku',
+      'tencent',
       'bilibili',
-      'mango',
+      'mangguo',
       'mgtv',
+      'leshi',
       'sohu',
       'pptv',
-      'acfun',
-      'netflix',
+      'xigua',
+      'douyin',
       '爱奇艺',
-      '咪咕',
-      '腾讯',
+      '咪咕视频',
       '优酷',
-      '哔哩哔哩',
+      '腾讯',
+      '哔站',
       '芒果',
+      '乐视',
       '搜狐',
-      '360',
+      '西瓜',
+      '抖音',
     ]) {
-      if (lower.contains(k)) return normalizePlatformName(k);
+      if (hay.contains(token)) return norm(token)!;
     }
-    final suf = RegExp(
-      r'(?:[\[【(（]|[-|·/])\s*([^\s\]】)）|/]{1,16})\s*[\]】)）]?\s*$',
-    ).firstMatch(c.title.trim());
-    if (suf != null) {
-      final norm = normalizePlatformName(suf.group(1)!);
-      if (norm.isNotEmpty && norm != '其他') return norm;
+    if (RegExp(r'(^|[^0-9])360([^0-9]|$)')
+            .hasMatch('${c.episodeName} ${c.title}') ||
+        c.url.contains('/360/') ||
+        c.url.contains('360kan')) {
+      return '360影视';
     }
-    return '其他';
+    return explicit ?? '其他';
   }
 
   const DanmakuCandidate({
@@ -3794,15 +3854,41 @@ String danmakuDisplayTitleOf(DanmakuCandidate c) {
 }
 
 String danmakuSeriesTitle(String raw) {
-  var t = DanmakuCandidate.cleanCandidateTitle(raw);
-  t = t.replaceAll(RegExp(r'第\s*\d+\s*[集期话回]'), ' ');
-  t = t.replaceAll(RegExp(r'\d{4}[-./年]?\d{1,2}[-./月]?\d{1,2}日?\s*期?'), ' ');
-  t = t.replaceAll(RegExp(r'\b(?:EP|E)\s*\d+\b', caseSensitive: false), ' ');
-  t = t.replaceAll(RegExp(r'\s*\d+\s*[集话]\s*$'), '');
-  t = t.replaceAll(RegExp(r'\s*(完整版|正片|全集|高清版|超清版|上|中|下)\s*$'), '');
-  t = t.replaceAll(RegExp(r'[\s\-_·|/：:]+$'), '');
-  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return t.isEmpty ? DanmakuCandidate.cleanCandidateTitle(raw) : t;
+  var t = raw.trim();
+  final fromIdx = t.toLowerCase().indexOf('from');
+  if (fromIdx > 0) {
+    t = t.substring(0, fromIdx).trim();
+  }
+  for (final suf in [
+    '[\u7231\u5947\u827a]',
+    '[\u54aa\u5495]',
+    '[\u54d4\u7ad9]',
+    '[360]',
+    '-\u7231\u5947\u827a\u89c6\u9891',
+    '-\u54aa\u5495\u89c6\u9891',
+  ]) {
+    if (t.endsWith(suf)) {
+      t = t.substring(0, t.length - suf.length).trim();
+    }
+  }
+  final datePart = RegExp(r'[0-9]{4}-[0-9]{2}-[0-9]{2}').firstMatch(t);
+  if (datePart != null && datePart.start > 0) {
+    t = t.substring(0, datePart.start).trim();
+  }
+  final dateEp = RegExp(r'[0-9]{6,8}\u671f').firstMatch(t);
+  if (dateEp != null && dateEp.start > 0) {
+    t = t.substring(0, dateEp.start).trim();
+  }
+  t = t.replaceFirst(RegExp(r'^\s*[\[【][^\]】]{1,24}[\]】]\s*'), '');
+  t = t.replaceAll(
+    RegExp(r'\s*from\s*[A-Za-z0-9]+\s*$', caseSensitive: false),
+    '',
+  );
+  final ep = RegExp(r'第\s*[0-9０-９一二三四五六七八九十百]+\s*[集话期]').firstMatch(t);
+  if (ep != null && ep.start > 0) t = t.substring(0, ep.start);
+  t = t.replaceAll('《', '').replaceAll('》', '').trim();
+  t = t.replaceAll(RegExp(r'[\s·・:：\-—_]+$'), '').trim();
+  return t.isEmpty ? raw.trim() : t;
 }
 
 int? danmakuEpisodeNumberOf(DanmakuCandidate c) {
@@ -3837,42 +3923,45 @@ String danmakuEpisodeLabelOf(DanmakuCandidate c) {
 }
 
 Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
-  Iterable<DanmakuCandidate> candidates,
+  List<DanmakuCandidate> candidates,
 ) {
   final groups = <String, List<DanmakuCandidate>>{};
   final displayKeys = <String, String>{};
+  final seen = <String, int>{};
   for (final c in candidates) {
-    final series = danmakuSeriesTitle(c.title);
+    var series = danmakuSeriesTitle(c.title);
+    if (series.isEmpty) series = danmakuSeriesTitle(c.episodeName);
     final platform = DanmakuCandidate.candidatePlatformOf(c);
-    final key = '$platform|${series.replaceAll(' ', '')}';
+    var platKey = platform;
+    final ep = danmakuEpisodeNumberOf(c);
+    if (platform == '其他' && ep != null && ep > 0) {
+      final occKey = '${series.replaceAll(' ', '')}|$ep';
+      final occ = seen[occKey] ?? 0;
+      seen[occKey] = occ + 1;
+      if (occ > 0) platKey = '其他${occ + 1}';
+    }
+    final key = '$platKey|${series.replaceAll(' ', '')}';
     var display = displayKeys[key];
     if (display == null) {
       display = series;
-      if (groups.containsKey(display)) {
-        display = platform.isEmpty ? series : '$series ($platform)';
-      }
+      if (groups.containsKey(display)) display = '$series ($platKey)';
       displayKeys[key] = display;
       groups[display] = [];
     }
     final list = groups[display]!;
     final label = danmakuEpisodeLabelOf(c);
-    if (!list.any((e) => danmakuEpisodeLabelOf(e) == label)) {
-      list.add(c);
-    }
+    if (!list.any((e) => danmakuEpisodeLabelOf(e) == label)) list.add(c);
   }
   for (final list in groups.values) {
     list.sort((a, b) {
-      final ea = danmakuEpisodeNumberOf(a);
-      final eb = danmakuEpisodeNumberOf(b);
-      if (ea != null && eb != null && ea != eb) return ea.compareTo(eb);
-      if ((ea == null) != (eb == null)) return ea == null ? 1 : -1;
-      final la = danmakuEpisodeLabelOf(a);
-      final lb = danmakuEpisodeLabelOf(b);
-      final byLabel = la
-          .replaceAll(RegExp(r'[上中下]$'), '')
-          .compareTo(lb.replaceAll(RegExp(r'[上中下]$'), ''));
-      if (byLabel != 0) return byLabel;
-      return _danmakuPartOrder(la).compareTo(_danmakuPartOrder(lb));
+      final ea = danmakuEpisodeNumberOf(a) ?? 1 << 30;
+      final eb = danmakuEpisodeNumberOf(b) ?? 1 << 30;
+      if (ea != eb) return ea.compareTo(eb);
+
+      final pa = _danmakuPartOrder(danmakuEpisodeLabelOf(a));
+      final pb = _danmakuPartOrder(danmakuEpisodeLabelOf(b));
+      if (pa != pb) return pa.compareTo(pb);
+      return danmakuEpisodeLabelOf(a).compareTo(danmakuEpisodeLabelOf(b));
     });
   }
   return groups;
