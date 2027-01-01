@@ -2006,8 +2006,9 @@ class DanmakuCandidate {
               !RegExp(
                 r'(视频|影视|影院|tv|360)',
                 caseSensitive: false,
-              ).hasMatch(inner)))
+              ).hasMatch(inner))) {
         break;
+      }
       t = t.substring(0, m.start).trim();
     }
     final sep = RegExp(r'\s*[-|·/]\s*([^\s-|·/]{1,16})\s*$').firstMatch(t);
@@ -3797,8 +3798,9 @@ String danmakuEpisodeLabelOf(DanmakuCandidate c) {
   final name = DanmakuCandidate.cleanCandidateTitle(c.episodeName);
   if (name.isNotEmpty &&
       name.length <= 12 &&
-      name != danmakuSeriesTitle(c.title))
+      name != danmakuSeriesTitle(c.title)) {
     return name;
+  }
   return '正片';
 }
 

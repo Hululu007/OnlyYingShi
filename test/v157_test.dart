@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/player/danmaku.dart';
 
@@ -10,7 +10,7 @@ DanmakuCandidate c(
   int? n,
   String platform = '',
 }) => DanmakuCandidate(
-  url: 'https://e.com/' + title + ep + platform,
+  url: 'https://e.com/$title$ep$platform',
   kind: DanmakuSourceKind.direct,
   title: title,
   episodeName: ep,
