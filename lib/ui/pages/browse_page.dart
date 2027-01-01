@@ -1102,7 +1102,7 @@ class BrowsePageState extends State<BrowsePage>
     );
   }
 
-  void _precachePosters(List<dynamic> items) { if (!mounted) return; for (final item in items.take(36)) { final url = (item.posterUrl as String? ?? '').trim(); if (url.isEmpty) continue; precacheImage(CachedNetworkImageProvider(PosterUrlSanitizer.sanitize(url)), context, onError: (_, __) {}); } }
+  void _precachePosters(List<dynamic> items) { if (!mounted) return; for (final item in items.take(36)) { final url = (item.posterUrl as String? ?? '').trim(); if (url.isEmpty) continue; precacheImage(CachedNetworkImageProvider(PosterUrlSanitizer.sanitize(url)), context, onError: (_, _) {}); } }
 
   @override
   Widget build(BuildContext context) {
@@ -1451,7 +1451,7 @@ class BrowsePageState extends State<BrowsePage>
                       key: const ValueKey('browse_current_opaque'),
                       color: CupoColors.canvas,
                       child: RepaintBoundary(
-                        child: CustomScrollView(cacheExtent: 1600,
+                        child: CustomScrollView(scrollCacheExtent: const ScrollCacheExtent.pixels(1600),
                           key: const PageStorageKey('cupo_browse_scroll'),
                           controller: _scrollController,
                           slivers: [

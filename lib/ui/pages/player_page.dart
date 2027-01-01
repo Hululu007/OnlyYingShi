@@ -5633,9 +5633,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (title.contains('内核')) icon = Icons.memory_rounded;
     if (title.contains('硬解') || title.contains('软解') || title.contains('解码'))
       icon = Icons.developer_board_rounded;
-    if (title.contains('比例') || title.contains('画面'))
+    if (title.contains('比例') || title.contains('画面')) {
       icon = Icons.aspect_ratio_rounded;
-    if (title.contains('画中画')) icon = Icons.picture_in_picture_alt_rounded;
+    }
+    if (title.contains('画中画')) {
+      icon = Icons.picture_in_picture_alt_rounded;
+    }
     return ListTile(
       key: key,
       leading: Icon(icon),

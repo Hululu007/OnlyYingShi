@@ -17,7 +17,7 @@ void main() {
     expect(poster.contains('_isValidImage != true'), isTrue);
     final browse = File('lib/ui/pages/browse_page.dart').readAsStringSync();
     expect(browse.contains('_precachePosters'), isTrue);
-    expect(browse.contains('cacheExtent: 1600'), isTrue);
+    expect(browse.contains('scrollCacheExtent: const ScrollCacheExtent.pixels(1600)'), isTrue);
     final settings = File('lib/core/player/player_settings.dart')
         .readAsStringSync();
     expect(settings.contains('512 * mb'), isTrue);
