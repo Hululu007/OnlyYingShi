@@ -1966,37 +1966,66 @@ class DanmakuCandidate {
     if (v.contains('acfun') || v.contains('a站')) return 'AcFun';
     if (v.contains('netflix')) return 'Netflix';
     if (v.contains('disney')) return 'Disney+';
-    return raw.trim();
+    if (v.contains('360')) return '360影视';
+    var g = v.replaceAll(RegExp(r'https?://|www\.'), '');
+    g = g.split('/').first.split('.').first;
+    g = g.replaceAll(RegExp(r'(视频|影视|影院|电视台|tv|video|com|cn)+$'), '');
+    g = g.replaceAll(RegExp(r'[\s\-_·|/\\]+'), '');
+    return g.isEmpty ? raw.trim() : g;
   }
 
   static String cleanCandidateTitle(String title) {
     var t = title.trim();
-    t = t
-        .replaceAll(
-          RegExp(
-            r'\s*(from|来源|平台)\s*[:：]?\s*[A-Za-z0-9_.+-]+\s*$',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .trim();
-    t = t
-        .replaceAll(
-          RegExp(
-            r'[\(\[【]\s*(iqiyi|migu|tencent|youku|bilibili|mango|mgtv|sohu|pptv)\s*[\)\]】]\s*$',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .trim();
-    return t.isEmpty ? title.trim() : t;
+    // 来源标记可出现在任意位置："剧名 from iqiyi 第10集" / "剧名 第10集 from migu"
+    t = t.replaceAll(
+      RegExp(r'\s*\b(from|来源|平台)\s*[:：]?\s*[^\s\]】)）|]+', caseSensitive: false),
+      ' ',
+    );
+    // 通用剥离尾部平台括号/分隔后缀，不写死平台名单（归一后非空且非年份）
+    for (var i = 0; i < 3; i++) {
+      final m = RegExp(r'\s*[\[【(（]([^\]】)）]{1,24})[\]】)）]\s*$').firstMatch(t);
+      if (m == null) break;
+      final inner = m.group(1)!.trim();
+      if (RegExp(r'^\d{4}$').hasMatch(inner)) break;
+      final norm = normalizePlatformName(inner);
+      const known = {
+        '爱奇艺',
+        '腾讯视频',
+        '优酷',
+        '哔哩哔哩',
+        '芒果TV',
+        '咪咕',
+        '搜狐视频',
+        '360影视',
+        'Netflix',
+        'Disney+',
+      };
+      if (norm.isEmpty ||
+          (norm == inner.toLowerCase() &&
+              !known.contains(norm) &&
+              !RegExp(
+                r'(视频|影视|影院|tv|360)',
+                caseSensitive: false,
+              ).hasMatch(inner)))
+        break;
+      t = t.substring(0, m.start).trim();
+    }
+    final sep = RegExp(r'\s*[-|·/]\s*([^\s-|·/]{1,16})\s*$').firstMatch(t);
+    if (sep != null) {
+      final inner = sep.group(1)!.trim();
+      final norm = normalizePlatformName(inner);
+      if (norm.isNotEmpty && norm != inner.toLowerCase()) {
+        t = t.substring(0, sep.start).trim();
+      }
+    }
+    return t.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   static String candidatePlatformOf(DanmakuCandidate c) {
     final p = c.platform.trim();
     if (p.isNotEmpty) return normalizePlatformName(p);
     final m = RegExp(
-      r'(?:from|来源|平台)\s*[:：]?\s*([A-Za-z0-9_.+-]+)',
+      r'(?:from|来源|平台)\s*[:：]?\s*([^\s\]】)）|]+)',
       caseSensitive: false,
     ).firstMatch(c.title);
     if (m != null) return normalizePlatformName(m.group(1)!);
@@ -2013,8 +2042,23 @@ class DanmakuCandidate {
       'pptv',
       'acfun',
       'netflix',
+      '爱奇艺',
+      '咪咕',
+      '腾讯',
+      '优酷',
+      '哔哩哔哩',
+      '芒果',
+      '搜狐',
+      '360',
     ]) {
       if (lower.contains(k)) return normalizePlatformName(k);
+    }
+    final suf = RegExp(
+      r'(?:[\[【(（]|[-|·/])\s*([^\s\]】)）|/]{1,16})\s*[\]】)）]?\s*$',
+    ).firstMatch(c.title.trim());
+    if (suf != null) {
+      final norm = normalizePlatformName(suf.group(1)!);
+      if (norm.isNotEmpty && norm != '其他') return norm;
     }
     return '其他';
   }
@@ -3717,33 +3761,19 @@ class DanmakuLaneAllocator {
 /// while keeping year and category, e.g.
 /// "心诉(2026)国产剧 from iqiyi 第10集" -> "心诉(2026)国产剧".
 String danmakuSeriesTitle(String raw) {
-  var title = raw.trim();
-  title = title.replaceAll(
-    RegExp(r'\s+from\s+[A-Za-z0-9_-]+', caseSensitive: false),
-    ' ',
-  );
-  final suffixes = <RegExp>[
-    RegExp(r'[\s\-_:：·|/\\]*第\s*\d+\s*[集期话回](?:\s*[上中下])?\s*$'),
-    RegExp(r'[\s\-_:：·|/\\]*第\s*[一二三四五六七八九十百零〇]+\s*[集期话回](?:\s*[上中下])?\s*$'),
-    RegExp(r'[\s\-_:：·|/\\]*\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\s*[上中下]?\s*$'),
-    RegExp(r'[\s\-_:：·|/\\]*(?:EP|E)\s*\d+\s*$', caseSensitive: false),
-    RegExp(r'[\s\-_:：·|/\\]*[上中下]集\s*$'),
-  ];
-  var changed = true;
-  while (changed) {
-    changed = false;
-    for (final re in suffixes) {
-      final next = title.replaceAll(re, '').trim();
-      if (next.isNotEmpty && next != title) {
-        title = next;
-        changed = true;
-      }
-    }
-  }
-  return title.replaceAll(RegExp(r'\s+'), ' ').trim();
+  var t = DanmakuCandidate.cleanCandidateTitle(raw);
+  t = t.replaceAll(RegExp(r'第\s*\d+\s*[集期话回]'), ' ');
+  t = t.replaceAll(RegExp(r'\d{4}[-./年]?\d{1,2}[-./月]?\d{1,2}日?\s*期?'), ' ');
+  t = t.replaceAll(RegExp(r'\b(?:EP|E)\s*\d+\b', caseSensitive: false), ' ');
+  t = t.replaceAll(RegExp(r'\s*\d+\s*[集话]\s*$'), '');
+  t = t.replaceAll(RegExp(r'\s*(完整版|正片|全集|高清版|超清版|上|中|下)\s*$'), '');
+  t = t.replaceAll(RegExp(r'[\s\-_·|/：:]+$'), '');
+  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return t.isEmpty ? DanmakuCandidate.cleanCandidateTitle(raw) : t;
 }
 
 int? danmakuEpisodeNumberOf(DanmakuCandidate c) {
+  if (c.episodeNumber != null && c.episodeNumber! > 0) return c.episodeNumber;
   if (c.episodeNumber != null) return c.episodeNumber;
   for (final text in [c.episodeName, c.title]) {
     final m =
@@ -3755,35 +3785,23 @@ int? danmakuEpisodeNumberOf(DanmakuCandidate c) {
 }
 
 String danmakuEpisodeLabelOf(DanmakuCandidate c) {
-  final ep = danmakuEpisodeNumberOf(c);
-  if (ep != null) return '$ep';
-  final text = '${c.episodeName} ${c.title}';
-  final date = RegExp(r'(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})\s*([上中下])?')
-      .firstMatch(text);
-  if (date != null) return '${date.group(1)}${date.group(2) ?? ''}';
-  final part = RegExp(r'([上中下])集?\s*$').firstMatch(text.trim());
-  if (part != null) {
-    return part.group(1)!;
+  final n = danmakuEpisodeNumberOf(c);
+  if (n != null) return '$n';
+  final text = '${c.title} ${c.episodeName}';
+  final date = RegExp(r'(\d{4})[-./年]?(\d{2})[-./月]?(\d{2})').firstMatch(text);
+  if (date != null) {
+    final rest = text.substring(date.end);
+    final part = RegExp(r'^\s*期?\s*([上中下])').firstMatch(rest)?.group(1) ?? '';
+    return '${date.group(1)}-${date.group(2)}-${date.group(3)}$part';
   }
-  return c.episodeName.trim().isNotEmpty ? c.episodeName.trim() : '正片';
+  final name = DanmakuCandidate.cleanCandidateTitle(c.episodeName);
+  if (name.isNotEmpty &&
+      name.length <= 12 &&
+      name != danmakuSeriesTitle(c.title))
+    return name;
+  return '正片';
 }
 
-int _danmakuPartOrder(String text) {
-  if (text.contains('上')) {
-    return 0;
-  }
-  if (text.contains('中')) {
-    return 1;
-  }
-  if (text.contains('下')) {
-    return 2;
-  }
-  return 3;
-}
-
-/// Truly merge candidates of the same series + platform into one group,
-/// de-duplicated by episode label and sorted ascending (1..30, variety
-/// by date then 上/中/下, movie as a single card).
 Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
   Iterable<DanmakuCandidate> candidates,
 ) {
@@ -3791,7 +3809,7 @@ Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
   final displayKeys = <String, String>{};
   for (final c in candidates) {
     final series = danmakuSeriesTitle(c.title);
-    final platform = c.platform.trim().toLowerCase();
+    final platform = DanmakuCandidate.candidatePlatformOf(c);
     final key = '$platform|${series.replaceAll(' ', '')}';
     var display = displayKeys[key];
     if (display == null) {
@@ -3826,6 +3844,17 @@ Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
   return groups;
 }
 
-/// Phone portrait 5 columns, landscape 10 columns.
-int danmakuGridCrossAxisCount(double width, double height) =>
-    width > height ? 10 : 5;
+int danmakuGridCrossAxisCount(double width, double height) {
+  if (width < 360) return 4;
+  if (width < 600) return 5;
+  if (width < 700) return 8;
+  return 10;
+}
+
+int _danmakuPartOrder(String label) => label.endsWith('上')
+    ? 0
+    : label.endsWith('中')
+    ? 1
+    : label.endsWith('下')
+    ? 2
+    : 0;

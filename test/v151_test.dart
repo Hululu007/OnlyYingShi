@@ -6,10 +6,10 @@ import 'package:only_yingshi/host/bundle_host_graft.dart';
 
 void main() {
   test('v1.4.25 version sync', () {
-    expect(kAppVersion, '1.4.30');
-    expect(kAppBuildNumber, 71);
+    expect(kAppVersion, '1.4.31');
+    expect(kAppBuildNumber, 72);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 1.4.30+71'));
+        contains('version: 1.4.31+72'));
   });
 
   test('v1.4.25 config center original page detection', () {

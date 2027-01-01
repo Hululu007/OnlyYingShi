@@ -7567,21 +7567,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
       (list.first.episodeNumber ?? 0) <= 0 &&
       !list.first.episodeName.contains('期');
 
-  String _cellLabel(DanmakuCandidate c, bool movie) {
-    if (movie) return '加载';
-    final name = c.episodeName.trim();
-    final variety = RegExp(r'(\d+)\s*期\s*(上|中|下)?').firstMatch(name);
-    if (variety != null) {
-      return '${variety.group(1)}期${variety.group(2) ?? ''}';
-    }
-    if (name.contains('上') || name.contains('中') || name.contains('下')) {
-      final part = RegExp(r'(上|中|下)').firstMatch(name)?.group(1) ?? '';
-      final num = RegExp(r'\d+').firstMatch(name)?.group(0) ?? '';
-      if (num.isNotEmpty) return '$num$part';
-    }
-    if ((c.episodeNumber ?? 0) > 0) return '${c.episodeNumber}';
-    return name.isEmpty ? '加载' : name;
-  }
+  String _cellLabel(DanmakuCandidate c, bool movie) => danmakuEpisodeLabelOf(c);
 
   @override
   Widget build(BuildContext context) {

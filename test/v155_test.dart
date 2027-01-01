@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('v1.4.30 danmaku grid speed outro', () {
+  test('v1.4.31 danmaku grid speed outro', () {
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
     expect(src.contains('_preview'), isTrue);
     expect(src.contains('onLongPress'), isTrue);
@@ -27,7 +27,7 @@ void main() {
         .readAsStringSync();
     expect(settings.contains('512 * mb'), isTrue);
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(pub.contains('version: 1.4.30+71'), isTrue);
+    expect(pub.contains('version: 1.4.31+72'), isTrue);
   });
 }
 // poster first-frame + buffer 300s assertions in v155b
