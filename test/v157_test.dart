@@ -18,7 +18,7 @@ DanmakuCandidate c(
   platform: platform,
 );
 void main() {
-  test('v1.4.31 iqiyi migu 360 real-title variants merge ascending', () {
+  test('v1.4.32 iqiyi migu 360 real-title variants merge ascending', () {
     final g = groupDanmakuCandidates([
       c('心诉 from iqiyi 第10集'),
       c('心诉 第2集 from 爱奇艺'),
@@ -61,13 +61,13 @@ void main() {
   test('phone portrait landscape grid columns by width', () {
     expect(danmakuGridCrossAxisCount(390, 844), 5);
     expect(danmakuGridCrossAxisCount(844, 390), 10);
-    expect(danmakuGridCrossAxisCount(320, 700), 4);
+    expect(danmakuGridCrossAxisCount(320, 700), 5);
     expect(danmakuGridCrossAxisCount(1280, 800), 10);
   });
-  test('version 1.4.31', () {
+  test('version 1.4.32', () {
     expect(
       File('pubspec.yaml').readAsStringSync(),
-      contains('version: 1.4.31+72'),
+      contains('version: 1.4.32+73'),
     );
   });
 

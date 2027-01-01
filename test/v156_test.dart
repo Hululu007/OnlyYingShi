@@ -18,7 +18,7 @@ DanmakuCandidate c(
 );
 
 void main() {
-  test('v1.4.31 real title truly merges 1-30 ascending', () {
+  test('v1.4.32 real title truly merges 1-30 ascending', () {
     final input = [
       for (var i = 30; i >= 1; i--)
         c('心诉(2026)国产剧 from iqiyi 第$i集', ep: '第$i集', n: i),
@@ -64,7 +64,7 @@ void main() {
     expect(src.contains('spacing: 8'), isTrue);
     expect(src.contains('runSpacing: 8'), isTrue);
     expect(
-      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.31+72'),
+      File('pubspec.yaml').readAsStringSync().contains('version: 1.4.32+73'),
       isTrue,
     );
   });

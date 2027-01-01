@@ -7553,14 +7553,7 @@ class _DanmuSearchPageState extends State<_DanmuSearchPage> {
     }
   }
 
-  String _fullTitle(DanmakuCandidate c) {
-    final name = c.episodeName.trim();
-    if (name.isEmpty || name == c.title) return c.title;
-    if ((c.episodeNumber ?? 0) > 0 && !name.startsWith('第${c.episodeNumber}')) {
-      return '第${c.episodeNumber}集 $name';
-    }
-    return name;
-  }
+  String _fullTitle(DanmakuCandidate c) => danmakuDisplayTitleOf(c);
 
   bool _isMovieGroup(List<DanmakuCandidate> list) =>
       list.length == 1 &&

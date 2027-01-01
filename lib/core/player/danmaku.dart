@@ -1945,6 +1945,24 @@ class DanmakuCandidate {
   static String normalizePlatformName(String raw) {
     final v = raw.trim().toLowerCase();
     if (v.isEmpty) return '';
+    final head = RegExp(r'^[a-z0-9]+').firstMatch(v)?.group(0) ?? '';
+    const exact = {
+      '360': '360影视',
+      'iqiyi': '爱奇艺',
+      'qiyi': '爱奇艺',
+      'migu': '咪咕视频',
+      'tencent': '腾讯视频',
+      'vqq': '腾讯视频',
+      'youku': '优酷',
+      'bilibili': '哔哩哔哩',
+      'bili': '哔哩哔哩',
+      'mango': '芒果TV',
+      'mgtv': '芒果TV',
+      'sohu': '搜狐视频',
+      'letv': '乐视',
+      'pptv': 'PPTV',
+    };
+    if (exact.containsKey(head)) return exact[head]!;
     if (v.contains('iqiyi') || v.contains('qiyi') || v.contains('爱奇艺')) {
       return '爱奇艺';
     }
@@ -3761,6 +3779,20 @@ class DanmakuLaneAllocator {
 /// Strips platform markers ("from iqiyi") and episode / variety suffixes
 /// while keeping year and category, e.g.
 /// "心诉(2026)国产剧 from iqiyi 第10集" -> "心诉(2026)国产剧".
+String danmakuDisplayTitleOf(DanmakuCandidate c) {
+  final series = DanmakuCandidate.cleanCandidateTitle(c.title)
+      .replaceAll(RegExp(r'[\[\]\u3010\u3011]'), '');
+  final base = series.split('(').first.trim();
+  var ep = c.episodeName.trim();
+  ep = ep.replaceFirst(RegExp(r'^\u3010[^\u3011]*\u3011'), '').trim();
+  if (series.isNotEmpty) {
+    ep = ep.replaceFirst('\u300a$base\u300b', '').trim();
+    if (ep.startsWith(base)) ep = ep.substring(base.length).trim();
+  }
+  if (ep.isEmpty || ep == series) return series;
+  return series.isEmpty ? ep : '$series $ep';
+}
+
 String danmakuSeriesTitle(String raw) {
   var t = DanmakuCandidate.cleanCandidateTitle(raw);
   t = t.replaceAll(RegExp(r'第\s*\d+\s*[集期话回]'), ' ');
@@ -3847,9 +3879,7 @@ Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
 }
 
 int danmakuGridCrossAxisCount(double width, double height) {
-  if (width < 360) return 4;
-  if (width < 600) return 5;
-  if (width < 700) return 8;
+  if (height >= width) return width < 600 ? 5 : 8;
   return 10;
 }
 
