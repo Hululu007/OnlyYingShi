@@ -69,7 +69,7 @@ void main() {
     expect(more.contains('播放倍速'), isFalse);
     expect(more.contains('更多功能'), isTrue);
     expect(src.contains('effectiveAreaPercent.toDouble()'), isTrue);
-    expect(src.contains('height: 36'), isTrue);
-    expect(src.contains('接口未提供平台字段'), isTrue);
+    expect(src.contains('ChoiceChip'), isTrue);
+    expect(src.contains('猫源自带'), isTrue);
   });
 }

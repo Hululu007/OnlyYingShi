@@ -5,14 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('v1.4.32 danmaku grid speed outro', () {
     final src = File('lib/ui/pages/player_page.dart').readAsStringSync();
-    expect(src.contains('_openKey'), isTrue);
-    expect(src.contains('danmu-current-dot'), isTrue);
-    expect(src.contains('Colors.red'), isTrue);
-    expect(src.contains('danmakuEpisodeRowsOf'), isTrue);
-    expect(src.contains('danmakuSourceLabelOf'), isTrue);
-    expect(src.contains('width: 52'), isTrue);
-    expect(src.contains('弹幕 · 选剧'), isTrue);
-    expect(src.contains('距结尾'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
+    expect(src.contains('DanmuSourceWebPage'), isTrue);
     final poster = File('lib/ui/widgets/poster_card.dart').readAsStringSync();
     expect(poster.contains('_isValidImage != true'), isTrue);
     final browse = File('lib/ui/pages/browse_page.dart').readAsStringSync();

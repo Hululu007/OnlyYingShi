@@ -43,28 +43,32 @@ List<DanmakuCandidate> fixture() {
 void main() {
   test('real raw qiyi payload: one clean work, ep 01, bundle first', () {
     Map<String, Object?> raw() => {
-          'success': true,
-          'animes': [
-            {
-              'animeId': 240396,
-              'animeTitle': '心诉(2026)【电视剧】from 360',
-              'type': '电视剧',
-              'episodes': [
-                for (var n = 1; n <= 3; n++)
-                  {'episodeId': 10000 + n, 'episodeTitle': '[qiyi] 第$n集'},
-              ],
-            },
+      'success': true,
+      'animes': [
+        {
+          'animeId': 240396,
+          'animeTitle': '心诉(2026)【电视剧】from 360',
+          'type': '电视剧',
+          'episodes': [
+            for (var n = 1; n <= 3; n++)
+              {'episodeId': 10000 + n, 'episodeTitle': '[qiyi] 第$n集'},
           ],
-        };
+        },
+      ],
+    };
     final all = <DanmakuCandidate>[];
     for (final kind in [
       DanmakuSourceKind.configSearch,
       DanmakuSourceKind.customApi,
       DanmakuSourceKind.bundleDanmuApi,
     ]) {
-      all.addAll(DanmakuSources.parseSearchResults(raw(),
+      all.addAll(
+        DanmakuSources.parseSearchResults(
+          raw(),
           context: const DanmakuRequestContext(title: '心诉', episodeNumber: 1),
-          baseUrl: 'https://example.com/${kind.name}'));
+          baseUrl: 'https://example.com/${kind.name}',
+        ),
+      );
     }
     expect(all.length, 3);
     expect(all.first.episodeNumber, 1);
@@ -108,53 +112,30 @@ void main() {
       danmakuEpisodeNameOf(c('[migu]《心诉》第01集：徒弟首秀就碰上师父', '第1集', 1)),
       '第1集',
     );
-    expect(danmakuEpisodeNameOf(c('心诉(2026)【电视剧】from 360', '[qiyi] 第3集', 3)), '第3集');
+    expect(
+      danmakuEpisodeNameOf(c('心诉(2026)【电视剧】from 360', '[qiyi] 第3集', 3)),
+      '第3集',
+    );
   });
 
-  testWidgets('v1434 works list then episode list, red dot, one tap loads', (
-    tester,
-  ) async {
-    DanmakuCandidate? picked;
+  testWidgets('danmu source tabs: cat first, my source after', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: Center(
-              child: ElevatedButton(
-                onPressed: () async {
-                  picked = await Navigator.of(context).push<DanmakuCandidate>(
-                    MaterialPageRoute(
-                      builder: (_) => DanmuSearchPage(
-                        initialKeyword: '心诉',
-                        currentEpisode: 2,
-                        onSearch: (_) async => fixture(),
-                      ),
-                    ),
-                  );
-                },
-                child: const Text('open'),
-              ),
-            ),
-          ),
+      const MaterialApp(
+        home: DanmuSourceWebPage(
+          sources: [
+            (name: '猫源自带', url: 'http://127.0.0.1:9978/website/danmu/fe'),
+            (name: '我的源', url: 'https://danmu.example.com/TOKEN/'),
+          ],
         ),
       ),
     );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.byType(GridView), findsNothing);
-    expect(find.text('30集'), findsWidgets);
-    expect(find.textContaining('猫源自带'), findsWidgets);
-    // 第一行是猫源自带
-    final firstTile = tester.widget<ListTile>(find.byType(ListTile).first);
-    expect((firstTile.subtitle as Text).data, contains('猫源自带'));
-    await tester.tap(find.byType(ListTile).first);
-    await tester.pumpAndSettle();
-    expect(find.text('01'), findsOneWidget);
-    expect(find.text('集名1'), findsOneWidget);
-    expect(find.byKey(const Key('danmu-current-dot')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('danmu-episode-2')));
-    await tester.pumpAndSettle();
-    expect(picked?.episodeNumber, 2);
-    expect(picked?.kind, DanmakuSourceKind.bundleDanmuApi);
+    await tester.pump();
+    expect(find.text('猫源自带'), findsOneWidget);
+    expect(find.text('我的源'), findsOneWidget);
+    final catX = tester.getTopLeft(find.text('猫源自带')).dx;
+    final myX = tester.getTopLeft(find.text('我的源')).dx;
+    expect(catX, lessThan(myX));
+    await tester.tap(find.text('我的源'));
+    await tester.pump();
   });
 }

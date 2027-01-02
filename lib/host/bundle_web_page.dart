@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/models/site_config.dart';
+import '../core/player/danmaku.dart';
 import '../core/sources/source_manager.dart';
 import '../core/utils/http_client.dart';
 import '../ui/theme/cupo_theme.dart';
@@ -30,6 +31,8 @@ class BundleWebPage extends StatefulWidget {
     required this.url,
     required this.title,
     this.onClosed,
+    this.embedded = false,
+    this.onCommentRequest,
   });
 
   final String url;
@@ -38,6 +41,8 @@ class BundleWebPage extends StatefulWidget {
   /// Fired when the page is popped (config-center pan credential
   /// sync-back hooks here).
   final VoidCallback? onClosed;
+  final bool embedded;
+  final ValueChanged<String>? onCommentRequest;
 
   // v1.4.9 root-cause fix: the config center was forcibly replaced
   // by our native QR page on Mac because this gate assumed
@@ -73,13 +78,16 @@ class _BundleWebPageState extends State<BundleWebPage> {
         try {
         _controller = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
-          ..setNavigationDelegate(
+          ..addJavaScriptChannel('OnlyDanmu', onMessageReceived: (m) { final u=m.message.trim(); if (widget.onCommentRequest != null && DanmakuSources.isCommentUrl(u)) { widget.onCommentRequest!(u); } })
+      ..setNavigationDelegate(
             NavigationDelegate(
-              onPageStarted: (_) {
+              onNavigationRequest: (request) { if (widget.onCommentRequest != null && DanmakuSources.isCommentUrl(request.url)) { widget.onCommentRequest!(request.url); return NavigationDecision.prevent; } return NavigationDecision.navigate; },
+          onPageStarted: (_) {
                 if (mounted) setState(() => _loading = true);
               },
               onPageFinished: (_) {
                 if (mounted) setState(() => _loading = false);
+            _injectCommentHook();
               },
               onWebResourceError: (error) {
                 if (mounted && error.isForMainFrame != false) {
@@ -121,11 +129,17 @@ class _BundleWebPageState extends State<BundleWebPage> {
     super.dispose();
   }
 
+  Future<void> _injectCommentHook() async {
+    if (widget.onCommentRequest == null || _controller == null) return;
+    try { await _controller!.runJavaScript('''
+(function(){if(window.__onlyDanmuHook)return;window.__onlyDanmuHook=true;function report(u){try{var a=new URL(u,location.href);if(a.pathname.toLowerCase().indexOf('/comment/')>=0)OnlyDanmu.postMessage(a.href);}catch(e){}}var of=window.fetch;if(of)window.fetch=function(i){try{report(typeof i==='string'?i:i.url);}catch(e){}return of.apply(this,arguments);};var oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){try{report(u);}catch(e){}return oo.apply(this,arguments);};document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a[href]'):null;if(a)report(a.href);},true);})();'''); } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: CupoColors.canvas,
-      appBar: AppBar(
+      appBar: widget.embedded ? null : AppBar(
         backgroundColor: CupoColors.surface,
         foregroundColor: CupoColors.textPrimary,
         title: Text(widget.title, style: const TextStyle(fontSize: 16)),

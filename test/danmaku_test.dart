@@ -1241,4 +1241,32 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       );
     });
   });
+  test('custom api home page keeps token root', () {
+    expect(
+      DanmakuSources.customApiHomePageUrl(
+        'https://danmu.example.com/TOKEN/api/v2/search/episodes?anime={name}',
+      ),
+      'https://danmu.example.com/TOKEN/',
+    );
+    expect(
+      DanmakuSources.customApiHomePageUrl('http://127.0.0.1:9321/{token}'),
+      'http://127.0.0.1:9321/',
+    );
+    expect(
+      DanmakuSources.customApiHomePageUrl(
+        'https://danmu.example.com/api/v2/search/anime?keyword=x',
+      ),
+      'https://danmu.example.com/',
+    );
+    expect(
+      DanmakuSources.isCommentUrl(
+        'https://h/TOKEN/api/v2/comment/123?format=json',
+      ),
+      isTrue,
+    );
+    expect(
+      DanmakuSources.isCommentUrl('http://127.0.0.1:9978/website/danmu/fe'),
+      isFalse,
+    );
+  });
 }

@@ -21,6 +21,7 @@ import '../../core/models/playback_models.dart'
 import '../../core/models/vod_item.dart';
 import '../../core/player/ae_kernel.dart';
 import '../../core/player/danmaku.dart';
+import '../../host/bundle_web_page.dart';
 import '../../core/player/dovi_p5_shader.dart';
 import '../../core/player/mpv_error_classifier.dart';
 import '../../core/player/player_device_controls.dart';
@@ -4056,31 +4057,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return danmuSearchUrl;
   }
 
-  Future<List<DanmakuCandidate>> _searchDanmakuCandidates(String title) async {
-    final stream = _activePlayableStream;
-    if (stream == null) return const [];
-    final settings = widget.sourceManager.storage.danmakuSettings;
-    if (!settings.enabled) {
-      await widget.sourceManager.storage.setDanmakuSettings(
-        settings.copyWith(enabled: true),
-      );
-    }
-    return DanmakuLoader().searchCandidates(
-      context: DanmakuRequestContext.fromEpisodeIndex(
-        title: title,
-        episodeName: '',
-        episodeIndex: null,
-        id: widget.vod.id,
-        siteKey: widget.vod.siteKey,
-        flag: _currentSource?.name ?? '',
-      ),
-      settings: widget.sourceManager.storage.danmakuSettings,
-      danmuSearchUrl: await _resolveDanmuSearchUrl(),
-      baseUrl: widget.sourceManager.activeBundleUrl,
-      headers: stream.danmakuHeaders,
-    );
-  }
-
   Future<int> _loadDanmakuCandidate(DanmakuCandidate candidate) async {
     final result = await DanmakuLoader().loadCandidate(
       candidate,
@@ -4105,20 +4081,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openDanmuSearchPage() async {
-    final kw = _danmakuSearchTitleController.text.trim();
-    final picked = await Navigator.of(context).push<DanmakuCandidate>(
-      MaterialPageRoute(
-        builder: (_) => DanmuSearchPage(
-          initialKeyword: kw.isEmpty ? widget.vod.title : kw,
-          currentEpisode: _episodeIndex + 1,
-          onSearch: _searchDanmakuCandidates,
-        ),
+    final sources = <({String name, String url})>[];
+    final catUrl = await _resolveDanmuSearchUrl();
+    if (catUrl.isNotEmpty) {
+      sources.add((name: '猫源自带', url: catUrl));
+    }
+    final settings = widget.sourceManager.storage.danmakuSettings;
+    for (final api in settings.customApis) {
+      if (!api.enabled) continue;
+      final home = DanmakuSources.customApiHomePageUrl(api.url);
+      if (home == null || sources.any((e) => e.url == home)) continue;
+      sources.add((
+        name: api.name.trim().isEmpty ? '我的源' : api.name.trim(),
+        url: home,
+      ));
+    }
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      _showHudHint('暂无可用弹幕源');
+      return;
+    }
+    final picked = await Navigator.of(context)
+        .push<({String name, String url})>(
+          MaterialPageRoute(
+            builder: (_) => DanmuSourceWebPage(sources: sources),
+          ),
+        );
+    if (picked == null || !mounted) return;
+    await _loadDanmakuCandidate(
+      DanmakuSources.candidateFromCommentUrl(
+        url: picked.url,
+        sourceName: picked.name,
       ),
     );
-    if (picked == null || !mounted) return;
-    final count = await _loadDanmakuCandidate(picked);
-    if (!mounted) return;
-    _showHudHint(count > 0 ? '弹幕已加载 $count 条' : '弹幕加载失败');
+    if (mounted) _player?.play();
   }
 
   Future<void> _showDanmakuSettingsSheet() async {
@@ -7471,244 +7467,84 @@ class _OsdPillButton extends StatelessWidget {
   }
 }
 
-class DanmuSearchPage extends StatefulWidget {
-  const DanmuSearchPage({
-    super.key,
-    required this.initialKeyword,
-    required this.currentEpisode,
-    required this.onSearch,
-  });
-  final String initialKeyword;
-  final int currentEpisode;
-  final Future<List<DanmakuCandidate>> Function(String keyword) onSearch;
+/// 弹幕源自带搜索页：顶部源标签（猫源自带第一、我的源在后），
+/// 内嵌加载源自带界面选剧选集，点一集拦截 comment 请求后返回播放。
+class DanmuSourceWebPage extends StatefulWidget {
+  const DanmuSourceWebPage({super.key, required this.sources});
+  final List<({String name, String url})> sources;
   @override
-  State<DanmuSearchPage> createState() => DanmuSearchPageState();
+  State<DanmuSourceWebPage> createState() => _DanmuSourceWebPageState();
 }
 
-class DanmuSearchPageState extends State<DanmuSearchPage> {
-  late final TextEditingController _ctrl = TextEditingController(
-    text: widget.initialKeyword,
-  );
-  bool _loading = false;
-  bool _searched = false;
-  String? _error;
-  List<DanmakuCandidate> _candidates = const [];
-  String? _openKey;
+class _DanmuSourceWebPageState extends State<DanmuSourceWebPage> {
+  int _index = 0;
+  bool _done = false;
+  final Set<int> _visited = {0};
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _search());
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _search() async {
-    final kw = _ctrl.text.trim();
-    if (kw.isEmpty || _loading) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final list = await widget.onSearch(kw);
-      if (!mounted) return;
-      setState(() {
-        _candidates = list;
-        _searched = true;
-        _loading = false;
-        _openKey = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _searched = true;
-        _error = '$e';
-      });
-    }
+  void _pick(String commentUrl) {
+    if (_done || !mounted) return;
+    _done = true;
+    Navigator.of(context)
+        .pop((name: widget.sources[_index].name, url: commentUrl));
   }
 
   @override
   Widget build(BuildContext context) {
-    final groups = groupDanmakuCandidates(_candidates).entries.toList();
-    MapEntry<String, List<DanmakuCandidate>>? open;
-    for (final g in groups) {
-      if (g.key == _openKey) open = g;
-    }
-    final openGroup = open;
+    final sources = widget.sources;
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0B10),
+      backgroundColor: const Color(0xFF0B0B0F),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0B0B10),
+        backgroundColor: const Color(0xFF0B0B0F),
         foregroundColor: Colors.white,
-        leading: openGroup == null
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => setState(() => _openKey = null),
-              ),
-        title: Text(openGroup == null ? '弹幕 · 选剧' : '弹幕 · 选集'),
+        title: const Text('选弹幕'),
       ),
-      body: Column(
-        children: [
-          if (openGroup == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                        hintText: '剧名',
-                        hintStyle: TextStyle(color: Colors.white38),
-                      ),
-                      onSubmitted: (_) => _search(),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _loading ? null : _search,
-                    icon: const Icon(Icons.search, color: Colors.white),
-                  ),
-                ],
+      body: sources.isEmpty
+          ? const Center(
+              child: Text(
+                '暂无可用弹幕源，请先导入猫源或在设置里添加弹幕 API',
+                style: TextStyle(color: Colors.white70),
               ),
-            ),
-          if ((_error ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _error!,
-                  style: const TextStyle(color: Colors.white54),
-                ),
-              ),
-            ),
-          Expanded(child: _body(groups, openGroup)),
-        ],
-      ),
-    );
-  }
-
-  Widget _body(
-    List<MapEntry<String, List<DanmakuCandidate>>> groups,
-    MapEntry<String, List<DanmakuCandidate>>? openGroup,
-  ) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (openGroup != null) {
-      final rows = danmakuEpisodeRowsOf(openGroup.value);
-      final first = rows.first;
-      return Column(
-        children: [
-          ListTile(
-            title: Text(
-              danmakuSeriesTitle(first.title),
-              style: const TextStyle(color: Colors.white),
-            ),
-            subtitle: Text(
-              '${(DanmakuCandidate.candidatePlatformOf(first).isEmpty ? '接口未提供平台字段' : DanmakuCandidate.candidatePlatformOf(first))} · ${danmakuSourceLabelOf(first)} · ${rows.length}集',
-              style: const TextStyle(color: Colors.white54),
-            ),
-          ),
-          const Divider(color: Colors.white12, height: 1),
-          Expanded(
-            child: ListView.separated(
-              itemCount: rows.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(color: Colors.white10, height: 1),
-              itemBuilder: (context, i) {
-                final c = rows[i];
-                final ep = (c.episodeNumber ?? 0);
-                final current = ep > 0 && ep == widget.currentEpisode;
-                return ListTile(
-                  key: Key('danmu-episode-$ep'),
-                  leading: SizedBox(
-                    width: 52,
-                    child: Row(
-                      children: [
-                        Container(
-                          key: current ? const Key('danmu-current-dot') : null,
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: current ? Colors.red : Colors.transparent,
-                          ),
+            )
+          : Column(
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < sources.length; i++) ...[
+                        ChoiceChip(
+                          label: Text(sources[i].name),
+                          selected: _index == i,
+                          onSelected: (_) => setState(() {
+                            _index = i;
+                            _visited.add(i);
+                          }),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          danmakuEpisodeNumberLabelOf(c),
-                          style: TextStyle(
-                            color: current ? Colors.white : Colors.white70,
-                            fontWeight: current
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                        ),
                       ],
-                    ),
+                    ],
                   ),
-                  title: Text(
-                    danmakuEpisodeNameOf(c),
-                    style: TextStyle(
-                      color: current ? Colors.white : Colors.white70,
-                    ),
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _index,
+                    children: [
+                      for (var i = 0; i < sources.length; i++)
+                        _visited.contains(i)
+                            ? BundleWebPage(
+                                key: ValueKey(sources[i].url),
+                                url: sources[i].url,
+                                title: sources[i].name,
+                                embedded: true,
+                                onCommentRequest: _pick,
+                              )
+                            : const SizedBox.shrink(),
+                    ],
                   ),
-                  onTap: () => Navigator.of(context).pop(c),
-                );
-              },
+                ),
+              ],
             ),
-          ),
-        ],
-      );
-    }
-    if (groups.isEmpty) {
-      return Center(
-        child: Text(
-          _searched ? '未找到弹幕' : '输入剧名搜索',
-          style: const TextStyle(color: Colors.white54),
-        ),
-      );
-    }
-    return ListView.separated(
-      itemCount: groups.length,
-      separatorBuilder: (_, _) =>
-          const Divider(color: Colors.white10, height: 1),
-      itemBuilder: (context, i) {
-        final g = groups[i];
-        final first = g.value.first;
-        final count = danmakuEpisodeRowsOf(g.value).length;
-        final label = danmakuSourceLabelOf(first);
-        return ListTile(
-          key: Key('danmu-work-${g.key}'),
-          title: Text(
-            danmakuSeriesTitle(first.title),
-            style: const TextStyle(color: Colors.white),
-          ),
-          subtitle: Text(
-            label.isEmpty
-                ? (DanmakuCandidate.candidatePlatformOf(first).isEmpty
-                      ? '接口未提供平台字段'
-                      : DanmakuCandidate.candidatePlatformOf(first))
-                : '${(DanmakuCandidate.candidatePlatformOf(first).isEmpty ? '接口未提供平台字段' : DanmakuCandidate.candidatePlatformOf(first))} · $label',
-            style: const TextStyle(color: Colors.white54),
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('$count集', style: const TextStyle(color: Colors.white70)),
-              const Icon(Icons.chevron_right, color: Colors.white38),
-            ],
-          ),
-          onTap: () => setState(() => _openKey = g.key),
-        );
-      },
     );
   }
 }

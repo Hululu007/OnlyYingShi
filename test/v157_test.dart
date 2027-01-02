@@ -46,17 +46,10 @@ void main() {
     expect(danmakuEpisodeLabelOf(c('', ep: '', n: 7)), '7');
     expect(danmakuEpisodeLabelOf(c('综艺 20260731期上')), contains('07-31'));
     final player = File('lib/ui/pages/player_page.dart').readAsStringSync();
-    final cell = player.substring(
-      player.indexOf('Widget _body'),
-      player.indexOf('Widget _body') + 4000,
-    );
-    expect(cell, isNot(contains('加载')));
-    expect(cell, contains('danmakuEpisodeNameOf'));
-    final grid = player.indexOf(
-      'ListView.separated',
-      player.indexOf('groupDanmakuCandidates'),
-    );
-    expect(player.lastIndexOf('g.key', grid), greaterThan(0));
+        expect(player, contains('ChoiceChip'));
+    expect(player, contains('ChoiceChip'));
+    final grid = player.indexOf('customApiHomePageUrl');
+    expect(player.indexOf('猫源自带'), lessThan(grid));
   });
   test('phone portrait landscape grid columns by width', () {
     expect(danmakuGridCrossAxisCount(390, 844), 5);

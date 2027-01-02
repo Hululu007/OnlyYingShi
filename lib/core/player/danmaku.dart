@@ -2344,6 +2344,52 @@ abstract final class DanmakuSources {
   /// API base for a bundle danmu search page:
   /// `http://127.0.0.1:port/website/danmu/fe` ->
   /// `http://127.0.0.1:port/website/danmu`. Null for other pages.
+  /// 自部署弹幕源自带搜索页：取 customApis 地址的根路径并保留令牌段。
+  /// 例：https://host/TOKEN/api/v2/search/episodes?anime={name} -> https://host/TOKEN/
+  ///     https://host:9321/{token} -> https://host:9321/
+  static String? customApiHomePageUrl(String apiUrl) {
+    var raw = apiUrl.trim();
+    if (raw.isEmpty) return null;
+    raw = raw.replaceAll(RegExp(r'\{[^}]*\}'), '');
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    const apiSegments = {'api', 'v2', 'search', 'comment', 'match', 'bangumi'};
+    final segments = <String>[];
+    for (final seg in uri.pathSegments) {
+      if (seg.isEmpty) continue;
+      if (apiSegments.contains(seg.toLowerCase())) break;
+      segments.add(seg);
+    }
+    final path = segments.isEmpty ? '/' : '/${segments.join('/')}/';
+    return Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: path,
+    ).toString();
+  }
+
+  /// 源自带页点一集时发出的弹幕请求（拦截后回播放加载）。
+  static bool isCommentUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    final path = uri.path.toLowerCase();
+    return path.contains('/comment/') || path.endsWith('/comment');
+  }
+
+  static DanmakuCandidate candidateFromCommentUrl({
+    required String url,
+    required String sourceName,
+    String title = '',
+  }) {
+    return DanmakuCandidate(
+      url: url,
+      kind: DanmakuSourceKind.direct,
+      platform: sourceName,
+      title: title,
+    );
+  }
+
   static String? bundleDanmuApiBase(String searchPageUrl) {
     final uri = Uri.tryParse(searchPageUrl.trim());
     if (uri == null || !uri.hasScheme) return null;
