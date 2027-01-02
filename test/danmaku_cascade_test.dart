@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:only_yingshi/core/player/danmaku.dart';
 
@@ -44,10 +45,9 @@ void main() {
         return comment;
       },
     );
-    final result = await loader.loadFromCandidates(
-      [custom('https://api.example.com/token')],
-      context: context,
-    );
+    final result = await loader.loadFromCandidates([
+      custom('https://api.example.com/token'),
+    ], context: context);
     expect(result.items.single.text, '标准链弹幕');
     expect(posts.single.path, '/token/api/v2/match');
     expect(gets.single.path, '/token/api/v2/comment/42');
@@ -82,10 +82,9 @@ void main() {
         return comment;
       },
     );
-    final result = await loader.loadFromCandidates(
-      [custom('https://api.example.com')],
-      context: context,
-    );
+    final result = await loader.loadFromCandidates([
+      custom('https://api.example.com'),
+    ], context: context);
     expect(result.items.single.text, '标准链弹幕');
     expect(gets.map((u) => u.path), [
       '/api/v2/search/anime',
@@ -111,10 +110,9 @@ void main() {
         });
       },
     );
-    final result = await loader.loadFromCandidates(
-      [custom('https://api.example.com')],
-      context: context,
-    );
+    final result = await loader.loadFromCandidates([
+      custom('https://api.example.com'),
+    ], context: context);
     expect(result.items, isEmpty);
     expect(gets.any((u) => u.path.contains('/comment/')), isFalse);
   });
@@ -133,10 +131,10 @@ void main() {
       },
       fetcher: (url, headers) async => comment,
     );
-    final result = await loader.loadFromCandidates(
-      [custom('https://a.example.com'), custom('https://b.example.com')],
-      context: context,
-    );
+    final result = await loader.loadFromCandidates([
+      custom('https://a.example.com'),
+      custom('https://b.example.com'),
+    ], context: context);
     expect(result.items.single.text, '标准链弹幕');
     expect(posts, ['a.example.com', 'b.example.com']);
   });
