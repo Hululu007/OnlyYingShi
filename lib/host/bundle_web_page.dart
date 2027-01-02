@@ -33,6 +33,7 @@ class BundleWebPage extends StatefulWidget {
     this.onClosed,
     this.embedded = false,
     this.onCommentRequest,
+    this.pageScript,
   });
 
   final String url;
@@ -43,6 +44,10 @@ class BundleWebPage extends StatefulWidget {
   final VoidCallback? onClosed;
   final bool embedded;
   final ValueChanged<String>? onCommentRequest;
+
+  /// JS injected after each page load (LogVar manual-match deep
+  /// link). The script must guard itself against re-running.
+  final String? pageScript;
 
   // v1.4.9 root-cause fix: the config center was forcibly replaced
   // by our native QR page on Mac because this gate assumed
@@ -88,6 +93,10 @@ class _BundleWebPageState extends State<BundleWebPage> {
               onPageFinished: (_) {
                 if (mounted) setState(() => _loading = false);
             _injectCommentHook();
+            final pageScript = widget.pageScript;
+            if (pageScript != null && pageScript.isNotEmpty) {
+              _controller?.runJavaScript(pageScript);
+            }
               },
               onWebResourceError: (error) {
                 if (mounted && error.isForMainFrame != false) {

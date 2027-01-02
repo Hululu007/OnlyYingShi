@@ -4050,9 +4050,33 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         }
       }
     }
-    if (danmuSearchUrl.isEmpty) {
-      final bundle = widget.sourceManager.activeBundleUrl ?? '';
-      if (bundle.isNotEmpty) danmuSearchUrl = '$bundle/website/danmu/fe';
+    // Cat config carries a nominal loopback port (e.g. 2333);
+    // the bundle runtime listens on a random port, so opening
+    // the config URL verbatim white-screens (connection
+    // refused). Rewrite to the live runtime port (booting it
+    // if needed), or build /website/danmu/fe on that port
+    // when no site declares one. activeBundleUrl is the
+    // remote index.js URL, never a page base.
+    if (danmuSearchUrl.isNotEmpty) {
+      danmuSearchUrl = await widget.sourceManager.resolveBundleLoopbackUrl(
+        danmuSearchUrl,
+      );
+    } else {
+      danmuSearchUrl = await widget.sourceManager.bundleDanmuSearchUrl();
+    }
+    if (danmuSearchUrl.isEmpty) return '';
+    // Cat fe auto-searches from ?keyword= (Danmu.jsx),
+    // landing straight on result / episode selection.
+    final uri = Uri.tryParse(danmuSearchUrl);
+    final keyword = _displayTitle.trim();
+    if (uri != null &&
+        keyword.isNotEmpty &&
+        !uri.queryParameters.containsKey('keyword')) {
+      return uri
+          .replace(
+            queryParameters: {...uri.queryParameters, 'keyword': keyword},
+          )
+          .toString();
     }
     return danmuSearchUrl;
   }
@@ -4081,10 +4105,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openDanmuSearchPage() async {
-    final sources = <({String name, String url})>[];
+    final sources = <({String name, String url, String? script})>[];
     final catUrl = await _resolveDanmuSearchUrl();
     if (catUrl.isNotEmpty) {
-      sources.add((name: '猫源自带', url: catUrl));
+      sources.add((name: '猫源自带', url: catUrl, script: null));
     }
     final settings = widget.sourceManager.storage.danmakuSettings;
     for (final api in settings.customApis) {
@@ -4094,6 +4118,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       sources.add((
         name: api.name.trim().isEmpty ? '我的源' : api.name.trim(),
         url: home,
+        script: DanmakuSources.logVarManualMatchScript(_displayTitle),
       ));
     }
     if (!mounted) return;
@@ -4102,7 +4127,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     final picked = await Navigator.of(context)
-        .push<({String name, String url})>(
+        .push<({String name, String url, String? script})>(
           MaterialPageRoute(
             builder: (_) => DanmuSourceWebPage(sources: sources),
           ),
@@ -7471,7 +7496,7 @@ class _OsdPillButton extends StatelessWidget {
 /// 内嵌加载源自带界面选剧选集，点一集拦截 comment 请求后返回播放。
 class DanmuSourceWebPage extends StatefulWidget {
   const DanmuSourceWebPage({super.key, required this.sources});
-  final List<({String name, String url})> sources;
+  final List<({String name, String url, String? script})> sources;
   @override
   State<DanmuSourceWebPage> createState() => _DanmuSourceWebPageState();
 }
@@ -7537,6 +7562,7 @@ class _DanmuSourceWebPageState extends State<DanmuSourceWebPage> {
                                 url: sources[i].url,
                                 title: sources[i].name,
                                 embedded: true,
+                                pageScript: sources[i].script,
                                 onCommentRequest: _pick,
                               )
                             : const SizedBox.shrink(),

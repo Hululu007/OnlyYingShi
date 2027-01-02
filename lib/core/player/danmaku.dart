@@ -2307,6 +2307,39 @@ abstract final class DanmakuSources {
 
   /// True when [url] looks like an HTML search page (CatPaw
   /// `/website/danmu/fe`, `*.html`) rather than a JSON API.
+  /// LogVar (danmu_api) has no deep-link route for search: the
+  /// token root opens the management panel and search lives under
+  /// 接口调试 -> 弹幕测试 -> 手动匹配测试 (upstream ui/js:
+  /// manual-search-keyword / manualSearchAnime). Drive that real
+  /// path, prefill [keyword] and start the search so the user
+  /// lands on episode selection; tapping an episode fetches its
+  /// danmaku, which the page bridge captures.
+  static String logVarManualMatchScript(String keyword) {
+    final kw = jsonEncode(keyword.trim());
+    return '(function(){if(window.__onlyLogVarManual)return;'
+        'window.__onlyLogVarManual=1;var kw=$kw,tries=0;'
+        "function clickText(t){var els=document.querySelectorAll('button,a,[onclick]');"
+        "for(var i=0;i<els.length;i++){if((els[i].textContent||'').indexOf(t)>=0)"
+        '{els[i].click();return true;}}return false;}'
+        'function step(){tries++;'
+        "try{if(typeof switchSection==='function')switchSection('api');}catch(e){}"
+        "clickText('接口调试');"
+        "try{if(typeof switchApiTopTab==='function')switchApiTopTab('debug');}catch(e){}"
+        "try{if(typeof switchDanmuTestTab==='function')switchDanmuTestTab('manual');}catch(e){}"
+        "var els=document.querySelectorAll('[onclick]');"
+        "for(var i=0;i<els.length;i++){var oc=els[i].getAttribute('onclick')||'';"
+        "if(oc.indexOf('switchDanmuTestTab')>=0&&oc.indexOf('manual')>=0)"
+        '{els[i].click();break;}}'
+        "var input=document.getElementById('manual-search-keyword');"
+        'if(input){if(kw){input.value=kw;'
+        "input.dispatchEvent(new Event('input',{bubbles:true}));"
+        "input.dispatchEvent(new Event('change',{bubbles:true}));"
+        "if(typeof manualSearchAnime==='function'){manualSearchAnime();}"
+        "else{clickText('搜索');}}return;}"
+        'if(tries<40)setTimeout(step,300);}'
+        'step();})();';
+  }
+
   static bool looksLikeSearchPage(String url) {
     final uri = Uri.tryParse(url.trim());
     if (uri == null) return false;

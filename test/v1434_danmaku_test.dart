@@ -123,8 +123,16 @@ void main() {
       const MaterialApp(
         home: DanmuSourceWebPage(
           sources: [
-            (name: '猫源自带', url: 'http://127.0.0.1:9978/website/danmu/fe'),
-            (name: '我的源', url: 'https://danmu.example.com/TOKEN/'),
+            (
+              name: '猫源自带',
+              url: 'http://127.0.0.1:9978/website/danmu/fe',
+              script: null,
+            ),
+            (
+              name: '我的源',
+              url: 'https://danmu.example.com/TOKEN/',
+              script: null,
+            ),
           ],
         ),
       ),
