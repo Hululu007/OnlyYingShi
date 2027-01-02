@@ -25,6 +25,14 @@ name: Flutter Build (macOS + iOS)
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: "macos-only = only Mac test build; both = macOS + iOS"
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - macos-only
       runner:
         description: 'Mac runner (macos-latest=arm64; macos-15-intel=Intel fallback when arm64 queue is long)'
         required: true
@@ -129,6 +137,7 @@ jobs:
           if-no-files-found: error
 
   ios:
+    if: inputs.platform != 'macos-only'
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     steps:

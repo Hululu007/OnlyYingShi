@@ -2092,7 +2092,7 @@ class DanmakuCandidate {
         caseSensitive: false,
       ).firstMatch(text);
       final rf = f == null ? null : norm(f.group(1)!);
-      if (rf != null) return rf;
+      if (rf != null && rf != '360影视') return rf;
     }
     for (final text in [c.episodeName, c.title]) {
       final b = RegExp(r'^\s*[\[【]([^\]】]{1,24})[\]】]').firstMatch(text);
@@ -2726,9 +2726,9 @@ abstract final class DanmakuSources {
           ]) ??
           '';
       final episodeNumberRaw = map['episodeNumber'] ?? map['episode'];
-      final episodeNumber = episodeNumberRaw is num
+      final episodeNumber = (episodeNumberRaw is num
           ? episodeNumberRaw.toInt()
-          : int.tryParse('${episodeNumberRaw ?? ''}'.trim());
+          : int.tryParse('${episodeNumberRaw ?? ''}'.trim())) ?? DanmakuMatcher.extractEpisodeNumber(episodeName);
 
       final directUrl = _firstString(map, const [
         'danmakuUrl',
@@ -3872,6 +3872,7 @@ String danmakuSeriesTitle(String raw) {
       t = t.substring(0, t.length - suf.length).trim();
     }
   }
+  t = t.replaceAll(RegExp(r'(\s*[\[\u3010(\uff08][^\]\u3011)\uff09]*[\]\u3011)\uff09]\s*)+$'), '').trim();
   final datePart = RegExp(r'[0-9]{4}-[0-9]{2}-[0-9]{2}').firstMatch(t);
   if (datePart != null && datePart.start > 0) {
     t = t.substring(0, datePart.start).trim();
@@ -3992,7 +3993,7 @@ int danmakuSourceRankOf(DanmakuCandidate c) => switch (c.kind) {
 String danmakuSourceLabelOf(DanmakuCandidate c) => switch (c.kind) {
   DanmakuSourceKind.bundleDanmuApi => '猫源自带',
   DanmakuSourceKind.customApi => '自己部署',
-  _ => '',
+  _ => '\u5f39\u5e55\u63a5\u53e3',
 };
 
 List<DanmakuCandidate> danmakuSortBySourcePriority(

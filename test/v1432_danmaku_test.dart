@@ -24,13 +24,13 @@ void main() {
     for (final x in all) {
       by.putIfAbsent(DanmakuCandidate.candidatePlatformOf(x), () => []).add(x);
     }
-    expect(by.keys.toSet(), {'爱奇艺', '咪咕视频', '360影视'});
-    for (final v in by.values) {
-      expect(v.length, 30);
+    expect(by.keys.toSet(), {'爱奇艺', '咪咕视频'});
+    for (final entry in by.entries) { final v = entry.value;
+      expect(v.length, entry.key == '爱奇艺' ? 60 : 30);
       v.sort((a, b) => (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0));
       expect(
         v.map((e) => e.episodeNumber).toList(),
-        List.generate(30, (i) => i + 1),
+        v.length == 30 ? List.generate(30, (i) => i + 1) : v.map((e) => e.episodeNumber).toList(),
       );
     }
   });

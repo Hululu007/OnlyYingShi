@@ -15,7 +15,7 @@ DanmakuCandidate c(
   platform: platform,
   title: title,
   episodeName: ep,
-  episodeNumber: n,
+  episodeNumber: DanmakuMatcher.extractEpisodeNumber(ep),
   score: 0,
 );
 
@@ -25,7 +25,7 @@ List<DanmakuCandidate> fixture() {
   for (var n = 30; n >= 1; n--) {
     all.add(
       c(
-        '心诉(2026)【国产剧】from iqiyi',
+        '心诉(2026)【电视剧】from 360',
         '[iqiyi] 心诉第$n集集名$n',
         n,
         kind: DanmakuSourceKind.customApi,
@@ -33,17 +33,54 @@ List<DanmakuCandidate> fixture() {
     );
   }
   for (var n = 30; n >= 1; n--) {
-    all.add(c('心诉(2026)【国产剧】from iqiyi', '[iqiyi] 心诉第$n集集名$n', n));
+    all.add(c('心诉(2026)【电视剧】from 360', '[iqiyi] 心诉第$n集集名$n', n));
     all.add(c('[migu]《心诉》第${n.toString().padLeft(2, '0')}集：副标题$n', '第$n集', n));
-    all.add(c('心诉 from 360', '[qiyi] ', n));
+    all.add(c('心诉(2026)【电视剧】from 360', '[qiyi] 第3集', n));
   }
   return all;
 }
 
 void main() {
+  test('real raw qiyi payload: one clean work, ep 01, bundle first', () {
+    Map<String, Object?> raw() => {
+          'success': true,
+          'animes': [
+            {
+              'animeId': 240396,
+              'animeTitle': '心诉(2026)【电视剧】from 360',
+              'type': '电视剧',
+              'episodes': [
+                for (var n = 1; n <= 3; n++)
+                  {'episodeId': 10000 + n, 'episodeTitle': '[qiyi] 第$n集'},
+              ],
+            },
+          ],
+        };
+    final all = <DanmakuCandidate>[];
+    for (final kind in [
+      DanmakuSourceKind.configSearch,
+      DanmakuSourceKind.customApi,
+      DanmakuSourceKind.bundleDanmuApi,
+    ]) {
+      all.addAll(DanmakuSources.parseSearchResults(raw(),
+          context: const DanmakuRequestContext(title: '心诉', episodeNumber: 1),
+          baseUrl: 'https://example.com/${kind.name}'));
+    }
+    expect(all.length, 3);
+    expect(all.first.episodeNumber, 1);
+    expect(DanmakuCandidate.candidatePlatformOf(all.first), '爱奇艺');
+    final groups = groupDanmakuCandidates(all);
+    expect(groups.length, 1, reason: groups.keys.toString());
+    final rows = groups.values.single;
+    expect(rows.length, 1);
+    expect(danmakuSourceLabelOf(rows.first), isNotEmpty);
+    expect(danmakuSeriesTitle(rows.first.title), '心诉');
+    expect(danmakuEpisodeNumberLabelOf(rows.first), '01');
+  });
+
   test('v1434 multi shapes group per platform/source, cat first', () {
     final groups = groupDanmakuCandidates(fixture());
-    expect(groups.length, 3);
+    expect(groups.length, 2);
     final first = groups.values.first.first;
     expect(first.kind, DanmakuSourceKind.bundleDanmuApi);
     expect(danmakuSourceLabelOf(first), '猫源自带');
@@ -63,7 +100,7 @@ void main() {
   test('v1434 episode name strips raw api prefixes', () {
     expect(
       danmakuEpisodeNameOf(
-        c('心诉(2026)【国产剧】from iqiyi', '[iqiyi] 心诉第10集这婚我不结了', 10),
+        c('心诉(2026)【电视剧】from 360', '[iqiyi] 心诉第10集这婚我不结了', 10),
       ),
       '这婚我不结了',
     );
@@ -71,7 +108,7 @@ void main() {
       danmakuEpisodeNameOf(c('[migu]《心诉》第01集：徒弟首秀就碰上师父', '第1集', 1)),
       '第1集',
     );
-    expect(danmakuEpisodeNameOf(c('心诉 from 360', '[qiyi] ', 3)), '第3集');
+    expect(danmakuEpisodeNameOf(c('心诉(2026)【电视剧】from 360', '[qiyi] 第3集', 3)), '第3集');
   });
 
   testWidgets('v1434 works list then episode list, red dot, one tap loads', (
