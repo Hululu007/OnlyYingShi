@@ -27,7 +27,7 @@ void main() {
         .readAsStringSync();
     expect(settings.contains('512 * mb'), isTrue);
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(pub.contains('version: 1.4.34+75'), isTrue);
+    expect(pub.contains('version: 1.4.35+76'), isTrue);
   });
 }
 // poster first-frame + buffer 300s assertions in v155b
