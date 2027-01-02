@@ -4344,7 +4344,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         style: TextStyle(color: Colors.white, fontSize: 15),
                       ),
                       subtitle: const Text(
-                        '独立页按平台分组选集',
+                        '整页嵌源自带搜索页选集',
                         style: TextStyle(color: Colors.white54, fontSize: 12),
                       ),
                       trailing: const Icon(

@@ -1746,6 +1746,8 @@ class DanmakuRequestContext {
 }
 
 /// Title normalization + episode-number extraction + match scoring.
+const double danmakuAutoMatchThreshold = 100;
+
 abstract final class DanmakuMatcher {
   static final RegExp _seasonEpisode = RegExp(r'[Ss](\d{1,2})\s*[Ee](\d{1,4})');
   static final RegExp _episodePatterns = RegExp(
@@ -2444,6 +2446,23 @@ abstract final class DanmakuSources {
   ///   `name` + `episode`; generic APIs read `title`/`id`). Existing
   ///   query parameters are preserved; empty `name=`/`episode=` style
   ///   parameters are filled in.
+  static String danmakuCustomCandidateUrl(
+    String api,
+    DanmakuRequestContext context,
+  ) {
+    final trimmed = api.trim();
+    final uri = Uri.tryParse(trimmed);
+    final path = uri?.path ?? '';
+    final legacy =
+        trimmed.contains('{') ||
+        path.endsWith('/danmaku') ||
+        (uri?.queryParameters.keys.any(
+              (k) => k == 'name' || k == 'title' || k == 'episode',
+            ) ??
+            false);
+    return legacy ? buildCustomApiUrl(trimmed, context) : trimmed;
+  }
+
   static String buildCustomApiUrl(
     String template,
     DanmakuRequestContext context,
@@ -2602,42 +2621,18 @@ abstract final class DanmakuSources {
       for (final api in apis) {
         candidates.add(
           DanmakuCandidate(
-            url: buildCustomApiUrl(api.url, context),
+            url: danmakuCustomCandidateUrl(api.url, context),
             kind: DanmakuSourceKind.customApi,
             headers: headers,
           ),
         );
-        final fongmi = _fongmiFallbackUrl(api.url, context);
-        if (fongmi != null) {
-          candidates.add(
-            DanmakuCandidate(
-              url: fongmi,
-              kind: DanmakuSourceKind.customApi,
-              headers: headers,
-            ),
-          );
-        }
       }
     }
-
     return _dedupe(candidates);
   }
 
   /// `http://host:9321` → `http://host:9321/danmaku?name=..&episode=..`
   /// for LogVar deployments whose root does not answer directly.
-  static String? _fongmiFallbackUrl(
-    String custom,
-    DanmakuRequestContext context,
-  ) {
-    if (custom.contains('{')) return null;
-    final uri = Uri.tryParse(custom.trim());
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
-    final path = uri.path.replaceAll(RegExp(r'/+$'), '');
-    if (path.isNotEmpty) return null;
-    return buildCustomApiUrl(uri.replace(path: '/danmaku').toString(), context);
-  }
-
-  /// Resolves [url] against [baseUrl]; leaves absolute/data URLs alone.
   static String resolveUrl(String url, {String? baseUrl}) {
     // Bundle advertises nominal loopback port; running bundle may
     // listen elsewhere — rewrite to the live base port or the
@@ -2768,7 +2763,7 @@ abstract final class DanmakuSources {
         candidateEpisodeNumber: episodeNumber,
         context: context,
       );
-      if (score < 0) return;
+      if (score < danmakuAutoMatchThreshold) return;
       out.add(
         DanmakuCandidate(
           url: resolveUrl(url, baseUrl: baseUrl),
@@ -2976,6 +2971,12 @@ abstract final class DanmakuSources {
 // ---------------------------------------------------------------------------
 
 /// Fetches a danmaku/search URL as text. Injectable for tests.
+typedef DanmakuJsonPoster = Future<String> Function(
+  Uri url,
+  Map<String, Object?> body,
+  Map<String, String> headers,
+);
+
 typedef DanmakuTextFetcher = Future<String> Function(
   Uri url,
   Map<String, String> headers,
@@ -3018,6 +3019,7 @@ class DanmakuLoadResult {
 class DanmakuLoader {
   DanmakuLoader({
     this._fetcher,
+    this.poster,
     cupo_http.HttpClient? httpClient,
     this.requestTimeout = const Duration(seconds: 10),
     this.maxAttempts = 32,
@@ -3026,6 +3028,7 @@ class DanmakuLoader {
   }) : _http = httpClient;
 
   final DanmakuTextFetcher? _fetcher;
+  final DanmakuJsonPoster? poster;
   final cupo_http.HttpClient? _http;
   final Duration requestTimeout;
 
@@ -3080,6 +3083,26 @@ class DanmakuLoader {
   /// format; search?source=&anime= returns animes[{animeTitle,
   /// episodes[{episodeId,episodeTitle}]}]; comment?source=&
   /// episodeId=&format=xml returns Bilibili XML.
+  Future<String> _postJson(
+    Uri url,
+    Map<String, Object?> body, {
+    Map<String, String> headers = const {},
+  }) async {
+    final merged = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      ...headers,
+    };
+    if (poster != null) return poster!(url, body, merged);
+    final decoded = await (_http ?? cupo_http.HttpClient()).postJson(
+      url.toString(),
+      data: body,
+      headers: merged,
+      receiveTimeout: const Duration(seconds: 12),
+    );
+    return decoded is String ? decoded : jsonEncode(decoded);
+  }
+
   Future<DanmakuLoadResult?> _attemptBundleDanmuApi(
     DanmakuCandidate candidate, {
     required DanmakuRequestContext context,
@@ -3196,7 +3219,7 @@ class DanmakuLoader {
                       .toString(),
               context: context,
             );
-            if (score < 0) continue;
+            if (score < danmakuAutoMatchThreshold) continue;
             final commentUrl = Uri.parse('$base/comment')
                 .replace(
                   queryParameters: {
@@ -3260,181 +3283,178 @@ class DanmakuLoader {
   /// Loads danmaku for one playback. Never throws: failures are
   /// collected in [DanmakuLoadResult.errors] and the next candidate
   /// is tried. Returns empty when disabled or nothing matched.
-  Future<List<DanmakuCandidate>> searchCandidates({
-    required DanmakuRequestContext context,
-    DanmakuSettings settings = DanmakuSettings.defaults,
-    String danmuSearchUrl = '',
-    String? baseUrl,
-    Map<String, String> headers = const {},
-  }) async {
-    final out = <DanmakuCandidate>[];
-    final seen = <String>{};
-    void addAll(Iterable<DanmakuCandidate> list) {
-      for (final c in list) {
-        final key = '${c.url}|${c.platform}|${c.episodeName}';
-        if (c.url.isNotEmpty && seen.add(key)) out.add(c);
-      }
+  bool _isStandardChainCandidate(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasScheme) return false;
+    final path = uri.path.toLowerCase();
+    if (raw.contains('{') || path.endsWith('/danmaku')) return false;
+    if (path.contains('/comment') ||
+        path.contains('/search') ||
+        path.contains('/match') ||
+        path.contains('/bangumi')) {
+      return false;
     }
-
-    final candidates = DanmakuSources.resolveCandidates(
-      context: context,
-      settings: settings,
-      danmuSearchUrl: danmuSearchUrl,
-      baseUrl: baseUrl,
-      headers: headers,
-      manual: true,
+    return !uri.queryParameters.keys.any(
+      (k) => k == 'name' || k == 'title' || k == 'episode',
     );
-    for (final candidate in candidates) {
-      if (candidate.kind == DanmakuSourceKind.bundleDanmuApi) {
-        addAll(await _bundleCandidates(candidate, context));
-      } else if (candidate.kind == DanmakuSourceKind.configSearch ||
-          candidate.kind == DanmakuSourceKind.customApi) {
-        try {
-          final body = await _fetch(
-            Uri.parse(candidate.url),
-            candidate.headers,
-          );
-          addAll(
-            DanmakuSources.parseSearchResults(
-              body,
-              context: context,
-              baseUrl: candidate.url,
-              headers: candidate.headers,
-            ),
-          );
-        } catch (_) {}
-      }
-    }
-    out.sort((a, b) {
-      final p = a.platform.compareTo(b.platform);
-      if (p != 0) return p;
-      final t = a.title.compareTo(b.title);
-      if (t != 0) return t;
-      return (a.episodeNumber ?? 0).compareTo(b.episodeNumber ?? 0);
-    });
-    return out.take(300).toList();
   }
 
-  Future<List<DanmakuCandidate>> _bundleCandidates(
-    DanmakuCandidate candidate,
-    DanmakuRequestContext context,
-  ) async {
-    final base = candidate.url.replaceAll(RegExp(r'/+$'), '');
-    final out = <DanmakuCandidate>[];
-    try {
-      final settingBody = await _fetch(
-        Uri.parse('$base/setting'),
-        candidate.headers,
-        timeout: const Duration(seconds: 20),
-      );
-      final decoded = jsonDecode(settingBody);
-      final data = decoded is Map ? decoded['data'] : null;
-      final holder = data is Map ? data : (decoded is Map ? decoded : null);
-      final format = (holder?['format'] ?? 'xml').toString();
-      final urls =
-          holder?['urls'] ??
-          holder?['danmuUrls'] ??
-          holder?['sources'] ??
-          (data is List ? data : null);
-      final sources = <(String, String)>[];
-      bool isEnabled(Object? v) =>
-          v == null ||
-          v == true ||
-          v == 1 ||
-          v.toString() == 'true' ||
-          v.toString() == '1';
-      if (urls is List) {
-        for (final u in urls) {
-          if (u is Map && isEnabled(u['enabled'])) {
-            final address = (u['address'] ?? u['url'] ?? u['api'] ?? '')
-                .toString()
-                .trim();
-            // platform = setting entry name only when the interface provides it; never invented
-            final name = (u['name'] ?? '').toString().trim();
-            if (address.isNotEmpty) sources.add((name, address));
-          } else if (u is String && u.trim().isNotEmpty) {
-            sources.add(('', u.trim()));
-          }
+  String? _standardApiBase(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    var path = uri.path.replaceAll(RegExp(r'/+$'), '');
+    final marker = '/api/v2';
+    final at = path.indexOf(marker);
+    if (at >= 0) {
+      path = path.substring(0, at + marker.length);
+    } else {
+      path = '$path$marker';
+    }
+    return uri.replace(path: path, query: null, fragment: null).toString();
+  }
+
+  List<Map<String, Object?>> _jsonMaps(Object? value, List<String> keys) {
+    Object? list = value;
+    if (value is Map) {
+      for (final key in keys) {
+        if (value[key] is List) {
+          list = value[key];
+          break;
+        }
+        if (value[key] is Map) {
+          final nested = _jsonMaps(value[key], keys);
+          if (nested.isNotEmpty) return nested;
         }
       }
-      Future<void> searchSource((String, String) src) async {
-        final (name, address) = src;
-        try {
-          final searchUrl = Uri.parse('$base/search')
-              .replace(
-                queryParameters: {'source': address, 'anime': context.title},
-              )
-              .toString();
-          final body = await _fetch(
-            Uri.parse(searchUrl),
-            candidate.headers,
-            timeout: const Duration(seconds: 20),
-          );
-          final dec = jsonDecode(body);
-          final d2 = dec is Map ? dec['data'] : null;
-          final animes = dec is Map
-              ? (dec['animes'] ??
-                    dec['results'] ??
-                    (d2 is Map ? (d2['animes'] ?? d2['results']) : d2))
-              : dec;
-          if (animes is! List) return;
-          for (final anime in animes) {
-            if (anime is! Map) continue;
-            final animeTitle =
-                (anime['animeTitle'] ?? anime['title'] ?? anime['name'] ?? '')
-                    .toString();
-            // platform field on anime/episode only if present, else setting name, else empty
-            var platform = DanmakuSources.platformOf(anime);
-            if (platform.isEmpty) platform = name;
-            final episodes =
-                anime['episodes'] ?? anime['episode'] ?? anime['list'];
-            if (episodes is! List) continue;
-            for (final ep in episodes) {
-              if (ep is! Map) continue;
-              final episodeId = (ep['episodeId'] ?? ep['id'] ?? '').toString();
-              if (episodeId.isEmpty) continue;
-              final epName =
-                  (ep['episodeTitle'] ?? ep['title'] ?? ep['name'] ?? '')
-                      .toString();
-              var epPlatform = DanmakuSources.platformOf(ep);
-              if (epPlatform.isEmpty) epPlatform = platform;
-              final score = DanmakuMatcher.score(
-                candidateTitle: animeTitle,
-                candidateEpisodeName: epName,
-                context: context,
-              );
-              if (score < 0) continue;
-              final commentUrl = Uri.parse('$base/comment')
-                  .replace(
-                    queryParameters: {
-                      'source': address,
-                      'episodeId': episodeId,
-                      'format': format,
-                    },
-                  )
-                  .toString();
-              out.add(
-                DanmakuCandidate(
-                  url: commentUrl,
-                  kind: DanmakuSourceKind.searchResult,
-                  headers: candidate.headers,
-                  title: animeTitle,
-                  episodeName: epName,
-                  episodeNumber: DanmakuMatcher.extractEpisodeNumber(epName),
-                  score: score,
-                  platform: epPlatform,
-                ),
-              );
-            }
-          }
-        } catch (_) {}
-      }
+    }
+    if (list is! List) return const [];
+    return [
+      for (final e in list)
+        if (e is Map) e.map((k, v) => MapEntry(k.toString(), v)),
+    ];
+  }
 
-      await Future.wait([
-        for (final src in sources.take(12)) searchSource(src),
+  String _mapText(Map<String, Object?> map, List<String> keys) {
+    for (final key in keys) {
+      final value = map[key];
+      if (value != null && value.toString().trim().isNotEmpty) {
+        return value.toString().trim();
+      }
+    }
+    return '';
+  }
+
+  Future<List<String>> _standardChainCommentUrls(
+    DanmakuCandidate candidate,
+    DanmakuRequestContext context,
+    List<String> errors,
+  ) async {
+    final base = _standardApiBase(candidate.url);
+    if (base == null) return const [];
+    final urls = <String>[];
+    void addEpisode(String episodeId, double score) {
+      if (episodeId.isEmpty || score < danmakuAutoMatchThreshold) return;
+      final url = '$base/comment/$episodeId?format=json';
+      if (!urls.contains(url)) urls.add(url);
+    }
+
+    // 1) match: title + episode in one shot, score-gated.
+    try {
+      final fileName = context.effectiveEpisodeNumber == null
+          ? context.title
+          : '${context.title} 第${context.effectiveEpisodeNumber}集';
+      final body = await _postJson(Uri.parse('$base/match'), {
+        'fileName': fileName,
+        'matchMode': 'fileNameOnly',
+        'title': context.title,
+        if (context.effectiveEpisodeNumber != null)
+          'episode': context.effectiveEpisodeNumber,
+      }, headers: candidate.headers);
+      final matches = _jsonMaps(jsonDecode(body), [
+        'matches',
+        'data',
+        'results',
       ]);
-    } catch (_) {}
-    return out;
+      final scored = [
+        for (final m in matches)
+          (
+            id: _mapText(m, ['episodeId', 'id']),
+            score: DanmakuMatcher.score(
+              context: context,
+              candidateTitle: _mapText(m, ['animeTitle', 'title', 'name']),
+              candidateEpisodeName: _mapText(m, [
+                'episodeTitle',
+                'episodeName',
+              ]),
+            ),
+          ),
+      ]..sort((a, b) => b.score.compareTo(a.score));
+      for (final e in scored) {
+        addEpisode(e.id, e.score);
+      }
+      if (urls.isNotEmpty) return urls;
+    } catch (e) {
+      errors.add('${candidate.kind.name} match $base: $e');
+    }
+    // 2) search/anime -> bangumi -> comment, score-gated at episode.
+    try {
+      final keyword = Uri.encodeQueryComponent(context.title);
+      final searchBody = await _fetch(
+        Uri.parse('$base/search/anime?keyword=$keyword'),
+        candidate.headers,
+      );
+      final animes = _jsonMaps(jsonDecode(searchBody), [
+        'animes',
+        'data',
+        'results',
+      ]);
+      final ranked = [
+        for (final a in animes)
+          (
+            id: _mapText(a, ['animeId', 'id']),
+            title: _mapText(a, ['animeTitle', 'title', 'name']),
+            score: DanmakuMatcher.score(
+              context: context,
+              candidateTitle: _mapText(a, ['animeTitle', 'title', 'name']),
+              candidateEpisodeName: '',
+            ),
+          ),
+      ]..sort((a, b) => b.score.compareTo(a.score));
+      for (final anime in ranked.take(3)) {
+        if (anime.id.isEmpty || anime.score < 65) continue;
+        final bangumiBody = await _fetch(
+          Uri.parse('$base/bangumi/${anime.id}'),
+          candidate.headers,
+        );
+        final episodes = _jsonMaps(jsonDecode(bangumiBody), [
+          'episodes',
+          'bangumi',
+          'data',
+        ]);
+        final scored = [
+          for (final ep in episodes)
+            (
+              id: _mapText(ep, ['episodeId', 'id']),
+              score: DanmakuMatcher.score(
+                context: context,
+                candidateTitle: anime.title,
+                candidateEpisodeName: _mapText(ep, [
+                  'episodeTitle',
+                  'title',
+                  'name',
+                ]),
+              ),
+            ),
+        ]..sort((a, b) => b.score.compareTo(a.score));
+        for (final e in scored) {
+          addEpisode(e.id, e.score);
+        }
+        if (urls.isNotEmpty) return urls;
+      }
+    } catch (e) {
+      errors.add('${candidate.kind.name} search $base: $e');
+    }
+    return urls;
   }
 
   Future<DanmakuLoadResult> loadCandidate(
@@ -3511,6 +3531,30 @@ class DanmakuLoader {
         errors.add('${candidate.kind.name}: unsupported URL $raw');
         return null;
       }
+      if (candidate.kind == DanmakuSourceKind.customApi &&
+          searchDepth == 0 &&
+          _isStandardChainCandidate(raw)) {
+        if (attempted.contains(raw)) return null;
+        attempted.add(raw);
+        final commentUrls = await _standardChainCommentUrls(
+          candidate,
+          context,
+          errors,
+        );
+        for (final commentUrl in commentUrls) {
+          if (budget <= 0) break;
+          final loaded = await attempt(
+            DanmakuCandidate(
+              url: commentUrl,
+              kind: candidate.kind,
+              headers: candidate.headers,
+            ),
+            searchDepth + 1,
+          );
+          if (loaded != null && loaded.items.isNotEmpty) return loaded;
+        }
+        return null;
+      }
       if (attempted.contains(raw)) return null;
       attempted.add(raw);
       budget--;
@@ -3562,13 +3606,7 @@ class DanmakuLoader {
       return null;
     }
 
-    // Custom APIs race concurrently (first non-empty wins); cat/search
-    // candidates keep priority order around them.
-    final customCandidates = [
-      for (final c in candidates)
-        if (c.kind == DanmakuSourceKind.customApi && c.isFetchable) c,
-    ];
-    var customRaced = false;
+    // Sequential cascade: source-internal, cat bundle, custom.
     for (final candidate in candidates) {
       if (!candidate.isFetchable) {
         searchPageUrl = candidate.url;
@@ -3593,14 +3631,8 @@ class DanmakuLoader {
         continue;
       }
       if (candidate.kind == DanmakuSourceKind.customApi) {
-        if (customRaced) continue;
-        customRaced = true;
-        final results = await Future.wait([
-          for (final c in customCandidates) attempt(c, 0),
-        ]);
-        for (final loaded in results) {
-          if (loaded != null && loaded.items.isNotEmpty) return loaded;
-        }
+        final loaded = await attempt(candidate, 0);
+        if (loaded != null && loaded.items.isNotEmpty) return loaded;
         continue;
       }
       final loaded = await attempt(candidate, 0);
@@ -3956,20 +3988,6 @@ class DanmakuLaneAllocator {
 /// Strips platform markers ("from iqiyi") and episode / variety suffixes
 /// while keeping year and category, e.g.
 /// "心诉(2026)国产剧 from iqiyi 第10集" -> "心诉(2026)国产剧".
-String danmakuDisplayTitleOf(DanmakuCandidate c) {
-  final series = DanmakuCandidate.cleanCandidateTitle(c.title)
-      .replaceAll(RegExp(r'[\[\]\u3010\u3011]'), '');
-  final base = series.split('(').first.trim();
-  var ep = c.episodeName.trim();
-  ep = ep.replaceFirst(RegExp(r'^\u3010[^\u3011]*\u3011'), '').trim();
-  if (series.isNotEmpty) {
-    ep = ep.replaceFirst('\u300a$base\u300b', '').trim();
-    if (ep.startsWith(base)) ep = ep.substring(base.length).trim();
-  }
-  if (ep.isEmpty || ep == series) return series;
-  return series.isEmpty ? ep : '$series $ep';
-}
-
 String danmakuSeriesTitle(String raw) {
   var t = raw.trim();
   final fromIdx = t.toLowerCase().indexOf('from');
@@ -4036,90 +4054,18 @@ int? danmakuEpisodeNumberOf(DanmakuCandidate c) {
   return null;
 }
 
-String danmakuEpisodeLabelOf(DanmakuCandidate c) {
-  final n = danmakuEpisodeNumberOf(c);
-  if (n != null) return '$n';
-  final text = '${c.title} ${c.episodeName}';
-  final date = RegExp(r'(\d{4})[-./年]?(\d{2})[-./月]?(\d{2})').firstMatch(text);
-  if (date != null) {
-    final rest = text.substring(date.end);
-    final part = RegExp(r'^\s*期?\s*([上中下])').firstMatch(rest)?.group(1) ?? '';
-    return '${date.group(1)}-${date.group(2)}-${date.group(3)}$part';
-  }
-  final name = DanmakuCandidate.cleanCandidateTitle(c.episodeName);
-  if (name.isNotEmpty &&
-      name.length <= 12 &&
-      name != danmakuSeriesTitle(c.title)) {
-    return name;
-  }
-  return '正片';
+int danmakuSourceRankOf(DanmakuCandidate c) {
+  return switch (c.kind) {
+    DanmakuSourceKind.direct => 0,
+    DanmakuSourceKind.playExtra => 0,
+    DanmakuSourceKind.danmuPush => 0,
+    DanmakuSourceKind.bundleDanmuApi => 1,
+    DanmakuSourceKind.configSearch => 1,
+    DanmakuSourceKind.customApi => 2,
+    DanmakuSourceKind.searchResult => 2,
+    DanmakuSourceKind.configSearchPage => 3,
+  };
 }
-
-Map<String, List<DanmakuCandidate>> groupDanmakuCandidates(
-  List<DanmakuCandidate> candidates,
-) {
-  final groups = <String, List<DanmakuCandidate>>{};
-  final displayKeys = <String, String>{};
-  final seen = <String, int>{};
-  for (final c in danmakuSortBySourcePriority(candidates)) {
-    var series = danmakuSeriesTitle(c.title);
-    if (series.isEmpty) series = danmakuSeriesTitle(c.episodeName);
-    final platform = DanmakuCandidate.candidatePlatformOf(c);
-    var platKey = platform;
-    final ep = danmakuEpisodeNumberOf(c);
-    if (platform == '其他' && ep != null && ep > 0) {
-      final occKey = '${series.replaceAll(' ', '')}|$ep';
-      final occ = seen[occKey] ?? 0;
-      seen[occKey] = occ + 1;
-      if (occ > 0) platKey = '其他${occ + 1}';
-    }
-    final key = '$platKey|${series.replaceAll(' ', '')}';
-    var display = displayKeys[key];
-    if (display == null) {
-      display = series;
-      if (groups.containsKey(display)) display = '$series ($platKey)';
-      displayKeys[key] = display;
-      groups[display] = [];
-    }
-    final list = groups[display]!;
-    final label = danmakuEpisodeLabelOf(c);
-    if (!list.any((e) => danmakuEpisodeLabelOf(e) == label)) list.add(c);
-  }
-  for (final list in groups.values) {
-    list.sort((a, b) {
-      final ea = danmakuEpisodeNumberOf(a) ?? 1 << 30;
-      final eb = danmakuEpisodeNumberOf(b) ?? 1 << 30;
-      if (ea != eb) return ea.compareTo(eb);
-
-      final pa = _danmakuPartOrder(danmakuEpisodeLabelOf(a));
-      final pb = _danmakuPartOrder(danmakuEpisodeLabelOf(b));
-      if (pa != pb) return pa.compareTo(pb);
-      return danmakuEpisodeLabelOf(a).compareTo(danmakuEpisodeLabelOf(b));
-    });
-  }
-  return groups;
-}
-
-int danmakuGridCrossAxisCount(double width, double height) {
-  if (height >= width) return width < 600 ? 5 : 8;
-  return 10;
-}
-
-int _danmakuPartOrder(String label) => label.endsWith('上')
-    ? 0
-    : label.endsWith('中')
-    ? 1
-    : label.endsWith('下')
-    ? 2
-    : 0;
-
-/// v1.4.34 多源顺序：猫源自带第一，自己部署其后，同级保持原序。
-/// 选剧标签与自动匹配共用此序。
-int danmakuSourceRankOf(DanmakuCandidate c) => switch (c.kind) {
-  DanmakuSourceKind.bundleDanmuApi => 0,
-  DanmakuSourceKind.customApi => 1,
-  _ => 2,
-};
 
 String danmakuSourceLabelOf(DanmakuCandidate c) => switch (c.kind) {
   DanmakuSourceKind.bundleDanmuApi => '猫源自带',
@@ -4141,43 +4087,3 @@ List<DanmakuCandidate> danmakuSortBySourcePriority(
 }
 
 /// 分集列表行：集号升序、同集去重（保留优先源首条），无集号排最后。
-List<DanmakuCandidate> danmakuEpisodeRowsOf(List<DanmakuCandidate> list) {
-  final seen = <int>{};
-  final rows = <DanmakuCandidate>[];
-  for (final c in danmakuSortBySourcePriority(list)) {
-    final n = c.episodeNumber ?? 0;
-    if (n > 0 && !seen.add(n)) continue;
-    rows.add(c);
-  }
-  rows.sort((a, b) {
-    final x = a.episodeNumber ?? 0, y = b.episodeNumber ?? 0;
-    if (x == 0) return y == 0 ? 0 : 1;
-    if (y == 0) return -1;
-    return x.compareTo(y);
-  });
-  return rows;
-}
-
-String danmakuEpisodeNumberLabelOf(DanmakuCandidate c) {
-  final n = c.episodeNumber ?? 0;
-  return n > 0 ? n.toString().padLeft(2, '0') : '--';
-}
-
-/// 集名：剥 [平台]、《剧名》/剧名、第N集前缀；剥空回落 第N集。
-String danmakuEpisodeNameOf(DanmakuCandidate c) {
-  var name = c.episodeName.trim();
-  name = name.replaceFirst(RegExp(r'^\[[^\]]*\]\s*'), '');
-  final series = danmakuSeriesTitle(c.title)
-      .replaceAll(RegExp(r'\(\d{4}\)'), '')
-      .replaceAll(RegExp(r'【[^】]*】'), '')
-      .replaceAll(RegExp(r'(国产剧|电视剧|电影|动漫|综艺)$'), '')
-      .trim();
-  if (series.isNotEmpty) {
-    name = name.replaceAll('《$series》', '').replaceAll(series, '');
-  }
-  name = name.replaceFirst(RegExp(r'^0*\d{1,4}\s*[:：]\s*'), '');
-  name = name.replaceFirst(RegExp(r'^第\s*0*\d+\s*[集话期]\s*[:：、\-—]?\s*'), '');
-  name = name.trim().replaceAll(RegExp(r'^[：:、\-—\s]+'), '').trim();
-  if (name.isEmpty) return '第${c.episodeNumber ?? 0}集';
-  return name;
-}

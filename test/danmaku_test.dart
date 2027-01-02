@@ -391,7 +391,7 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
       expect(filled.queryParameters['episode'], '9');
     });
 
-    test('resolveCandidates priority and LogVar root fallback', () {
+    test('resolveCandidates priority and LogVar standard chain root', () {
       final candidates = DanmakuSources.resolveCandidates(
         context: context,
         settings: const DanmakuSettings(
@@ -409,13 +409,12 @@ Dialogue: 0,0:00:07.00,0:00:11.00,Default,,0,0,0,,普通一行
         DanmakuSourceKind.playExtra,
         DanmakuSourceKind.danmuPush,
         // v1.4.25: cat-source bundled danmaku before custom APIs
-        // (猫源优先); custom APIs racing first could starve it.
+        // (猫源优先); custom standard chain runs last.
         DanmakuSourceKind.bundleDanmuApi,
         DanmakuSourceKind.configSearchPage,
         DanmakuSourceKind.customApi,
-        DanmakuSourceKind.customApi,
       ]);
-      expect(candidates[5].url, contains('/danmaku?'));
+      expect(candidates[4].url, 'http://192.168.1.7:9321');
       expect(candidates[3].isFetchable, isFalse); // search page
 
       expect(
