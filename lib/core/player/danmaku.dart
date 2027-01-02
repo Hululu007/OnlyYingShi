@@ -2315,31 +2315,89 @@ abstract final class DanmakuSources {
   /// manual-search-keyword / manualSearchAnime). Drive that real
   /// path, prefill [keyword] and start the search so the user
   /// lands on episode selection; tapping an episode fetches its
-  /// danmaku, which the page bridge captures.
-  static String logVarManualMatchScript(String keyword) {
-    final kw = jsonEncode(keyword.trim());
-    return '(function(){if(window.__onlyLogVarManual)return;'
-        'window.__onlyLogVarManual=1;var kw=$kw,tries=0;'
-        "function clickText(t){var els=document.querySelectorAll('button,a,[onclick]');"
-        "for(var i=0;i<els.length;i++){if((els[i].textContent||'').indexOf(t)>=0)"
-        '{els[i].click();return true;}}return false;}'
-        'function step(){tries++;'
-        "try{if(typeof switchSection==='function')switchSection('api');}catch(e){}"
-        "clickText('接口调试');"
-        "try{if(typeof switchApiTopTab==='function')switchApiTopTab('debug');}catch(e){}"
-        "try{if(typeof switchDanmuTestTab==='function')switchDanmuTestTab('manual');}catch(e){}"
-        "var els=document.querySelectorAll('[onclick]');"
-        "for(var i=0;i<els.length;i++){var oc=els[i].getAttribute('onclick')||'';"
-        "if(oc.indexOf('switchDanmuTestTab')>=0&&oc.indexOf('manual')>=0)"
-        '{els[i].click();break;}}'
-        "var input=document.getElementById('manual-search-keyword');"
-        'if(input){if(kw){input.value=kw;'
-        "input.dispatchEvent(new Event('input',{bubbles:true}));"
-        "input.dispatchEvent(new Event('change',{bubbles:true}));"
-        "if(typeof manualSearchAnime==='function'){manualSearchAnime();}"
-        "else{clickText('搜索');}}return;}"
-        'if(tries<40)setTimeout(step,300);}'
-        'step();})();';
+  /// 猫源手动页直达：页面不读 ?keyword= 时搜索框为空（真机实测），
+  /// 故注入脚本把剧名填进可见搜索框并自动点搜索，用户点集即加载。
+  static String catManualSearchScript(String title) {
+    return r"""
+(function(){
+  var kw=""" +
+        jsonEncode(title) +
+        r""";
+  if(!kw) return;
+  if(window.__onlyCatManual===kw) return; window.__onlyCatManual=kw; var tries=0, fired=0;
+  function vis(el){ if(!el) return false; var r=el.getBoundingClientRect(); var st=getComputedStyle(el); return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden'; }
+  function setVal(el,v){ try{ var d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value'); if(d&&d.set) d.set.call(el,v); else el.value=v; }catch(e){ el.value=v; } el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
+  function findInput(){
+    var els=[].slice.call(document.querySelectorAll('input[type="search"],input[type="text"],input:not([type])')).filter(vis);
+    var best=null,bs=-1;
+    els.forEach(function(el){ var t=((el.id||'')+' '+(el.name||'')+' '+(el.placeholder||'')+' '+(el.className||'')+' '+(el.getAttribute('aria-label')||'')).toLowerCase(); var sc=0;
+      if(/search|keyword/.test(t)) sc+=5; if(t.indexOf('搜索')>=0||t.indexOf('剧名')>=0||t.indexOf('番剧')>=0||t.indexOf('关键词')>=0||t.indexOf('名称')>=0) sc+=5;
+      if(el.type==='search') sc+=3; if(sc>bs){bs=sc;best=el;} });
+    return best;
+  }
+  function fire(input){
+    var btns=[].slice.call(document.querySelectorAll('button,input[type="submit"],input[type="button"],[role="button"],a')).filter(vis);
+    for(var i=0;i<btns.length;i++){ var t=(btns[i].innerText||btns[i].value||'').trim(); if(t==='搜索'||t==='查询'||/^search$/i.test(t)){ btns[i].click(); return; } }
+    ['keydown','keypress','keyup'].forEach(function(k){ input.dispatchEvent(new KeyboardEvent(k,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true})); });
+    if(input.form){ if(input.form.requestSubmit) input.form.requestSubmit(); else input.form.submit(); }
+  }
+  function step(){
+    tries++;
+    var input=findInput();
+    if(input){
+      if(input.value!==kw){ input.focus(); setVal(input,kw); }
+      if(input.value===kw && fired<3){ fired++; fire(input); }
+      if(fired>=1 && input.value===kw) return;
+    }
+    if(tries<80) setTimeout(step,300);
+  }
+  step();
+})();
+""";
+  }
+
+  /// 我的源（LogVar）直达手动匹配：管理面板所有分区都在 DOM 里，
+  /// 旧脚本先查到隐藏的 #manual-search-keyword 就填名搜索并 return，
+  /// 界面停在「接口调试」看不到结果（真机实测）。先切到手动匹配页、
+  /// 输入框可见后才填剧名自动搜索，用户点集即加载。
+  /// 我的源（LogVar）直达手动匹配：管理面板所有分区都在 DOM 里，
+  /// 旧脚本先查到隐藏的 #manual-search-keyword 就填名搜索并 return，
+  /// 界面停在「接口调试」看不到结果（真机实测）。先切到手动匹配页、
+  /// 输入框可见后才填剧名自动搜索，用户点集即加载。
+  static String logVarManualMatchScript(String title) {
+    return r"""
+(function(){
+  var kw=""" +
+        jsonEncode(title) +
+        r""";
+  if(window.__onlyLogVarManual===kw) return; window.__onlyLogVarManual=kw; var tries=0;
+  function vis(el){ if(!el) return false; var r=el.getBoundingClientRect(); var st=getComputedStyle(el); return r.width>0&&r.height>0&&st.display!=='none'&&st.visibility!=='hidden'; }
+  function clickText(txt){
+    var els=document.querySelectorAll('button,a,[role="tab"],[role="button"],li,span,div');
+    for(var i=0;i<els.length;i++){ if(vis(els[i])&&(els[i].innerText||'').trim()===txt){ els[i].click(); return true; } }
+    return false;
+  }
+  function setVal(el,v){ try{ var d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value'); if(d&&d.set) d.set.call(el,v); else el.value=v; }catch(e){ el.value=v; } el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
+  function step(){
+    tries++;
+    var input=document.getElementById('manual-search-keyword');
+    if(input&&vis(input)){
+      if(kw){ input.focus(); setVal(input,kw);
+        if(typeof manualSearchAnime==='function'){ manualSearchAnime(); }
+        else if(!clickText('搜索')){ ['keydown','keypress','keyup'].forEach(function(k){ input.dispatchEvent(new KeyboardEvent(k,{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true})); }); }
+      } else { clickText('搜索'); }
+      return;
+    }
+    try{ if(typeof switchSection==='function') switchSection('api'); }catch(e){}
+    clickText('接口调试');
+    try{ if(typeof switchApiTopTab==='function') switchApiTopTab('debug'); }catch(e){}
+    try{ if(typeof switchDanmuTestTab==='function') switchDanmuTestTab('manual'); }catch(e){}
+    if(!clickText('手动匹配测试')){ if(!clickText('手动匹配')) clickText('弹幕测试'); }
+    if(tries<80) setTimeout(step,300);
+  }
+  step();
+})();
+""";
   }
 
   static bool looksLikeSearchPage(String url) {

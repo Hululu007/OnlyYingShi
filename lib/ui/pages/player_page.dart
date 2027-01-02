@@ -4108,7 +4108,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final sources = <({String name, String url, String? script})>[];
     final catUrl = await _resolveDanmuSearchUrl();
     if (catUrl.isNotEmpty) {
-      sources.add((name: '猫源自带', url: catUrl, script: null));
+      sources.add((
+        name: '猫源自带',
+        url: catUrl,
+        script: DanmakuSources.catManualSearchScript(_displayTitle),
+      ));
     }
     final settings = widget.sourceManager.storage.danmakuSettings;
     for (final api in settings.customApis) {
