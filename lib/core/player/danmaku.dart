@@ -2043,7 +2043,22 @@ class DanmakuCandidate {
     return t.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
+  static String platformFromRawTitle(String title, String episodeName) {
+    final p = candidatePlatformOf(
+      DanmakuCandidate(
+        url: '',
+        kind: DanmakuSourceKind.searchResult,
+        title: title,
+        episodeName: episodeName,
+      ),
+    );
+    return p == '其他' ? '' : p;
+  }
+
   static String candidatePlatformOf(DanmakuCandidate c) {
+    final rawHay = '${c.title} ${c.episodeName}'.toLowerCase();
+    if (RegExp(r'【qq】|\[qq\]').hasMatch(rawHay)) return 'qq';
+    if (RegExp(r'【qiyi】|\[qiyi\]').hasMatch(rawHay)) return '爱奇艺';
     String? norm(String raw) {
       final v = raw.trim().toLowerCase();
       if (v.isEmpty) return null;
@@ -2109,6 +2124,7 @@ class DanmakuCandidate {
     for (final token in [
       'iqiyi',
       'qiyi',
+      'qq',
       'migu',
       'youku',
       'tencent',
@@ -2682,9 +2698,22 @@ abstract final class DanmakuSources {
           title: DanmakuCandidate.cleanCandidateTitle(title),
           episodeName: episodeName,
           episodeNumber:
-              episodeNumber ?? DanmakuMatcher.extractEpisodeNumber(episodeName),
+              episodeNumber ??
+              DanmakuMatcher.extractEpisodeNumber(episodeName) ??
+              (episodeName.trim().isEmpty
+                  ? null
+                  : out
+                            .where(
+                              (e) =>
+                                  danmakuSeriesTitle(e.title) ==
+                                  danmakuSeriesTitle(title),
+                            )
+                            .length +
+                        1),
           score: score,
-          platform: platform,
+          platform: platform.isNotEmpty
+              ? platform
+              : DanmakuCandidate.platformFromRawTitle(title, episodeName),
         ),
       );
     }
@@ -2726,9 +2755,11 @@ abstract final class DanmakuSources {
           ]) ??
           '';
       final episodeNumberRaw = map['episodeNumber'] ?? map['episode'];
-      final episodeNumber = (episodeNumberRaw is num
-          ? episodeNumberRaw.toInt()
-          : int.tryParse('${episodeNumberRaw ?? ''}'.trim())) ?? DanmakuMatcher.extractEpisodeNumber(episodeName);
+      final episodeNumber =
+          (episodeNumberRaw is num
+              ? episodeNumberRaw.toInt()
+              : int.tryParse('${episodeNumberRaw ?? ''}'.trim())) ??
+          DanmakuMatcher.extractEpisodeNumber(episodeName);
 
       final directUrl = _firstString(map, const [
         'danmakuUrl',
@@ -2777,7 +2808,9 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: directUrl,
-          platform: platform,
+          platform: (platform.isNotEmpty && platform != '其他')
+              ? platform
+              : DanmakuCandidate.platformFromRawTitle(title, episodeName),
         );
       } else if (episodeId != null) {
         addCandidate(
@@ -2785,7 +2818,9 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: _commentUrlForId(episodeId, baseUrl),
-          platform: platform,
+          platform: (platform.isNotEmpty && platform != '其他')
+              ? platform
+              : DanmakuCandidate.platformFromRawTitle(title, episodeName),
         );
       } else if (animeId != null && !hasNested) {
         // Title-level hit: fetch its episode list next round.
@@ -2794,7 +2829,9 @@ abstract final class DanmakuSources {
           episodeName: episodeName,
           episodeNumber: episodeNumber,
           url: _bangumiUrlForId(animeId, baseUrl),
-          platform: platform,
+          platform: (platform.isNotEmpty && platform != '其他')
+              ? platform
+              : DanmakuCandidate.platformFromRawTitle(title, episodeName),
         );
       }
     }
@@ -3872,7 +3909,14 @@ String danmakuSeriesTitle(String raw) {
       t = t.substring(0, t.length - suf.length).trim();
     }
   }
-  t = t.replaceAll(RegExp(r'(\s*[\[\u3010(\uff08][^\]\u3011)\uff09]*[\]\u3011)\uff09]\s*)+$'), '').trim();
+  t = t
+      .replaceAll(
+        RegExp(
+          r'(\s*[\[\u3010(\uff08][^\]\u3011)\uff09]*[\]\u3011)\uff09]\s*)+$',
+        ),
+        '',
+      )
+      .trim();
   final datePart = RegExp(r'[0-9]{4}-[0-9]{2}-[0-9]{2}').firstMatch(t);
   if (datePart != null && datePart.start > 0) {
     t = t.substring(0, datePart.start).trim();
@@ -3890,10 +3934,18 @@ String danmakuSeriesTitle(String raw) {
   if (ep != null && ep.start > 0) t = t.substring(0, ep.start);
   t = t.replaceAll('《', '').replaceAll('》', '').trim();
   t = t.replaceAll(RegExp(r'[\s·・:：\-—_]+$'), '').trim();
+  t = t.replaceAll(RegExp(r'\(\d{4}\)'), '');
+  t = t.replaceAll(RegExp(r'\u3010[^\u3011]*\u3011'), '');
+  t = t.replaceAll(RegExp(r'\s+\d{1,4}\s*[:\uff1a].*$'), '');
+  t = t.replaceAll(RegExp(r'\s*[-\u2013\u2014]\s*$'), '').trim();
+  t = t.replaceAll(RegExp(r'(国产剧|电视剧|动漫|综艺|电影)\s*$'), '').trim();
   return t.isEmpty ? raw.trim() : t;
 }
 
 int? danmakuEpisodeNumberOf(DanmakuCandidate c) {
+  final colon = RegExp(r'^0*(\d{1,4})\s*[:\uff1a]')
+      .firstMatch(c.episodeName.trim());
+  if (colon != null) return int.parse(colon.group(1)!);
   if (c.episodeNumber != null && c.episodeNumber! > 0) return c.episodeNumber;
   if (c.episodeNumber != null) return c.episodeNumber;
   for (final text in [c.episodeName, c.title]) {
@@ -4044,6 +4096,7 @@ String danmakuEpisodeNameOf(DanmakuCandidate c) {
   if (series.isNotEmpty) {
     name = name.replaceAll('《$series》', '').replaceAll(series, '');
   }
+  name = name.replaceFirst(RegExp(r'^0*\d{1,4}\s*[:：]\s*'), '');
   name = name.replaceFirst(RegExp(r'^第\s*0*\d+\s*[集话期]\s*[:：、\-—]?\s*'), '');
   name = name.trim().replaceAll(RegExp(r'^[：:、\-—\s]+'), '').trim();
   if (name.isEmpty) return '第${c.episodeNumber ?? 0}集';

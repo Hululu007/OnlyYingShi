@@ -25,11 +25,11 @@ void main() {
     ];
     input.add(c('心诉(2026)国产剧 from iqiyi 第10集', ep: '第10集', n: 10));
     final groups = groupDanmakuCandidates(input);
-    expect(groups.keys, ['心诉(2026)国产剧']);
+    expect(groups.keys, ['心诉']);
     expect(groups.values.single.map(danmakuEpisodeNumberOf), [
       for (var i = 1; i <= 30; i++) i,
     ]);
-    expect(danmakuSeriesTitle('心诉(2026)国产剧 from iqiyi 第10集'), '心诉(2026)国产剧');
+    expect(danmakuSeriesTitle('心诉(2026)国产剧 from iqiyi 第10集'), '心诉');
   });
   test('three categories and platform separation', () {
     final groups = groupDanmakuCandidates([
@@ -40,12 +40,12 @@ void main() {
       c('心诉(2026)国产剧 from migu 第10集', platform: 'migu', ep: '第10集', n: 10),
       c('心诉(2026)国产剧 from iqiyi 第10集', ep: '第10集', n: 10),
     ]);
-    expect(groups['奔跑吧']!.map(danmakuEpisodeLabelOf), [
+    expect(groups[groups.keys.firstWhere((k) => k.startsWith('奔跑吧'))]!.map(danmakuEpisodeLabelOf), [
       '2026-01-02上',
       '2026-01-02中',
       '2026-01-02下',
     ]);
-    expect(groups['某电影(2026)电影']!.length, 1);
+    expect(groups[groups.keys.firstWhere((k) => k.startsWith('某电影'))]!.length, 1);
     expect(groups.keys.where((k) => k.startsWith('心诉')).length, 2);
   });
   test('phone portrait landscape and speed narrow equal width spacing', () {
